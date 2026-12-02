@@ -1,0 +1,445 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/henrik_api.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'player_page.dart';
+import 'settings_page.dart';
+
+/// 首页 / 搜索页: 顶部品牌 Logo + 导航, 中间醒目搜索框 (柔和红色发光),
+/// 搜索按钮交互动画, 下方最近查询玩家, 游戏视觉背景.
+class SearchPage extends StatefulWidget {
+  final AppState state;
+  final SharedPreferences prefs;
+  const SearchPage({super.key, required this.state, required this.prefs});
+
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  bool _pressed = false;
+  String? _inlineError;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search([String? preset]) async {
+    final input = (preset ?? _controller.text).trim();
+    if (input.isEmpty) {
+      setState(() => _inlineError = widget.state.t('enterRiotId'));
+      return;
+    }
+    if (!input.contains('#') || input.split('#').length != 2) {
+      setState(() => _inlineError = widget.state.t('invalidRiotId'));
+      return;
+    }
+    setState(() => _inlineError = null);
+    final ok = await widget.state
+        .searchPlayer(input, widget.state.region, widget.prefs);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PlayerPage(state: widget.state, prefs: widget.prefs),
+        ),
+      );
+    }
+  }
+
+  Widget _errorCard() {
+    final e = widget.state.lastError;
+    if (e == null) return const SizedBox.shrink();
+    final st = widget.state;
+    IconData icon;
+    String title;
+    String desc;
+    switch (e.kind) {
+      case HenrikErrorKind.noKey:
+        icon = Icons.key_off;
+        title = st.t('noKeyTitle');
+        desc = st.t('noKeyDesc');
+        break;
+      case HenrikErrorKind.unauthorized:
+        icon = Icons.lock_outline;
+        title = st.t('unauthorized');
+        desc = st.t('apiKeyDesc');
+        break;
+      case HenrikErrorKind.notFound:
+        icon = Icons.person_search;
+        title = st.t('notFound');
+        desc = st.t('searchHint');
+        break;
+      case HenrikErrorKind.rateLimited:
+        icon = Icons.timer_off_outlined;
+        title = st.t('rateLimited');
+        desc = e.retryAfterSeconds != null
+            ? st.t('retryAfterSeconds', params: {'s': '${e.retryAfterSeconds}'})
+            : st.t('rateLimited');
+        break;
+      case HenrikErrorKind.network:
+        icon = Icons.wifi_off;
+        title = st.t('networkError');
+        desc = st.t('networkError');
+        break;
+      case HenrikErrorKind.server:
+        icon = Icons.error_outline;
+        title = st.t('errorTitle');
+        desc = e.message;
+        break;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: StateScreen(
+        icon: icon,
+        title: title,
+        desc: desc,
+        actionLabel: e.kind == HenrikErrorKind.noKey ||
+                e.kind == HenrikErrorKind.unauthorized
+            ? st.t('goToSettings')
+            : st.t('retry'),
+        onAction: e.kind == HenrikErrorKind.noKey ||
+                e.kind == HenrikErrorKind.unauthorized
+            ? () => _openSettings()
+            : () => _search(),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(state: widget.state, prefs: widget.prefs),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    final width = MediaQuery.of(context).size.width;
+    final isDesktop = width > 1024;
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) {
+        return Scaffold(
+          body: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF16222E), AppTheme.bg, AppTheme.bg],
+                stops: [0.0, 0.45, 1.0],
+              ),
+            ),
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isDesktop ? 48 : AppTheme.pagePadding,
+                  vertical: 16,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // 顶部品牌 Logo + 导航
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const BrandLogo(size: 34),
+                            _keyChip(st),
+                          ],
+                        ),
+                        const SizedBox(height: 40),
+                        Text(
+                          st.t('tagline'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            letterSpacing: 3,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          st.t('searchPlayer'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        // 醒目搜索框: 柔和红色发光
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.valorantRed.withOpacity(
+                                    _focus.hasFocus ? 0.45 : 0.22),
+                                blurRadius: _focus.hasFocus ? 28 : 18,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: TextField(
+                            controller: _controller,
+                            focusNode: _focus,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) => _search(),
+                            onChanged: (_) {
+                              if (_inlineError != null) {
+                                setState(() => _inlineError = null);
+                              }
+                            },
+                            style: const TextStyle(
+                                fontSize: 16, color: AppTheme.textPrimary),
+                            decoration: InputDecoration(
+                              hintText: st.t('searchHint'),
+                              prefixIcon: const Icon(Icons.search,
+                                  color: AppTheme.valorantRed),
+                              suffixIcon: _controller.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear,
+                                          color: AppTheme.textSecondary),
+                                      onPressed: () {
+                                        _controller.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        if (_inlineError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              _inlineError!,
+                              style: const TextStyle(
+                                  color: AppTheme.valorantRed, fontSize: 13),
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        // 地区选择 (默认 ap 亚太; 不伪造「自动识别」——
+                        // 地区需用户手动选择, 首次默认 ap).
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final r in AppState.regions)
+                              _regionChip(st, r, r.toUpperCase()),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // 搜索按钮: 按压缩放交互动画
+                        AnimatedScale(
+                          scale: _pressed ? 0.97 : 1.0,
+                          duration: AppTheme.animFast,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: st.isLoading
+                                  ? null
+                                  : () async {
+                                      setState(() => _pressed = true);
+                                      await Future.delayed(
+                                          const Duration(milliseconds: 120));
+                                      if (mounted) {
+                                        setState(() => _pressed = false);
+                                      }
+                                      await _search();
+                                    },
+                              icon: st.isLoading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.search),
+                              label: Text(
+                                st.isLoading
+                                    ? st.t('searching')
+                                    : st.t('searchButton'),
+                                style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (st.isLoading)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 24),
+                            child: PlayerSkeleton(),
+                          )
+                        else
+                          _errorCard(),
+                        if (!st.isLoading && st.lastError == null) ...[
+                          const SizedBox(height: 32),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                st.t('recentSearches'),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              if (st.recentSearches.isNotEmpty)
+                                TextButton(
+                                  onPressed: () async {
+                                    final ok = await showDialog<bool>(
+                                      context: context,
+                                      builder: (c) => AlertDialog(
+                                        backgroundColor: AppTheme.card,
+                                        title: Text(st.t('confirmClear')),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(c, false),
+                                            child: Text(st.t('cancel')),
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(c, true),
+                                            child: Text(st.t('confirm')),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok == true) {
+                                      await st.clearRecent(widget.prefs);
+                                    }
+                                  },
+                                  child: Text(
+                                    st.t('clearAll'),
+                                    style: const TextStyle(
+                                        color: AppTheme.textSecondary),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (st.recentSearches.isEmpty)
+                            StateScreen(
+                              icon: Icons.history,
+                              title: st.t('recentSearches'),
+                              desc: st.t('noRecent'),
+                            )
+                          else
+                            ...st.recentSearches.map((r) => Padding(
+                                  padding:
+                                      const EdgeInsets.only(bottom: 8),
+                                  child: VCard(
+                                    onTap: () {
+                                      _controller.text = r;
+                                      _search(r);
+                                    },
+                                    child: Row(
+                                      children: [
+                                        const CircleAvatar(
+                                          radius: 18,
+                                          backgroundColor: AppTheme.bgSecondary,
+                                          child: Icon(Icons.person,
+                                              color: AppTheme.textSecondary),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            r,
+                                            style: AppTheme.num(15),
+                                          ),
+                                        ),
+                                        const Icon(Icons.chevron_right,
+                                            color: AppTheme.textMuted),
+                                      ],
+                                    ),
+                                  ),
+                                )),
+                        ],
+                        const SizedBox(height: 24),
+                        Center(
+                          child: Text(
+                            st.t('dataFromHenrik'),
+                            style: const TextStyle(
+                                fontSize: 11, color: AppTheme.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _keyChip(AppState st) {
+    final hasKey = st.apiKey != null && st.apiKey!.isNotEmpty;
+    return GestureDetector(
+      onTap: _openSettings,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              hasKey ? Icons.key : Icons.key_off,
+              size: 14,
+              color: hasKey ? AppTheme.defenseGreen : AppTheme.valorantRed,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              hasKey ? 'API Key ✓' : st.t('noKeyShort'),
+              style: const TextStyle(
+                  fontSize: 12, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _regionChip(AppState st, String value, String label) {
+    final isSelected = st.region == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) async {
+        await st.setRegion(value, widget.prefs);
+      },
+      selectedColor: AppTheme.valorantRed,
+      backgroundColor: AppTheme.card,
+      labelStyle: TextStyle(
+        color: isSelected ? Colors.white : AppTheme.textSecondary,
+        fontWeight: isSelected ? FontWeight.w800 : FontWeight.normal,
+      ),
+      side: const BorderSide(color: AppTheme.border),
+    );
+  }
+}

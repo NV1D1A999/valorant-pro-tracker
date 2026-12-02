@@ -1,0 +1,343 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/models.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'match_detail_page.dart';
+
+/// 历史对局: 筛选 (模式/地图/特工) + 每场独立卡片 (地图背景元素、胜负徽章、
+/// KDA/ACS/爆头率重点突出), 点击展开动画, 再点进详情.
+class HistoryPage extends StatefulWidget {
+  final AppState state;
+  final SharedPreferences prefs;
+  const HistoryPage({super.key, required this.state, required this.prefs});
+
+  @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  String? _modeFilter;
+  String? _mapFilter;
+  String? _agentFilter;
+  final Set<String> _expanded = {};
+
+  String _fmtDuration(int? ms) {
+    if (ms == null) return '—';
+    final totalSeconds = ms ~/ 1000;
+    return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  String _fmtDate(DateTime? d) {
+    if (d == null) return '';
+    return '${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) {
+        final all = st.matches;
+        final modes = <String>{};
+        final maps = <String>{};
+        final agents = <String>{};
+        for (final m in all) {
+          if (m.mode != null) modes.add(m.mode!);
+          if (m.mapName != null) maps.add(m.mapName!);
+          if (m.agentName != null) agents.add(m.agentName!);
+        }
+        final filtered = all.where((m) {
+          if (_modeFilter != null && m.mode != _modeFilter) return false;
+          if (_mapFilter != null && m.mapName != _mapFilter) return false;
+          if (_agentFilter != null && m.agentName != _agentFilter) return false;
+          return true;
+        }).toList();
+        return Scaffold(
+          appBar: AppBar(title: Text(st.t('history'))),
+          body: Column(
+            children: [
+              if (all.isNotEmpty)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding, vertical: 8),
+                  child: Row(
+                    children: [
+                      _filterChip(st, st.t('allModes'), _modeFilter,
+                          modes.toList(), (v) => setState(() => _modeFilter = v)),
+                      const SizedBox(width: 8),
+                      _filterChip(st, st.t('allMaps'), _mapFilter,
+                          maps.toList(), (v) => setState(() => _mapFilter = v)),
+                      const SizedBox(width: 8),
+                      _filterChip(st, st.t('allAgents'), _agentFilter,
+                          agents.toList(), (v) => setState(() => _agentFilter = v)),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: st.isLoading
+                    ? const PlayerSkeleton()
+                    : all.isEmpty
+                        ? StateScreen(
+                            icon: Icons.sports_esports,
+                            title: st.t('emptyMatches'),
+                            desc: st.lastError == null
+                                ? st.t('noChartData')
+                                : st.t('errorTitle'),
+                            actionLabel:
+                                st.lastError == null ? null : st.t('retry'),
+                            onAction: st.lastError == null ||
+                                    st.lastQueryRiotId == null
+                                ? null
+                                : () => st.searchPlayer(st.lastQueryRiotId!,
+                                    st.region, widget.prefs),
+                          )
+                        : filtered.isEmpty
+                            ? StateScreen(
+                                icon: Icons.filter_list_off,
+                                title: st.t('emptyMatches'),
+                                desc: st.t('noData'),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.all(
+                                    AppTheme.pagePadding),
+                                itemCount: filtered.length,
+                                itemBuilder: (context, i) =>
+                                    _matchCard(context, filtered[i]),
+                              ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _filterChip(AppState st, String allLabel, String? current,
+      List<String> options, ValueChanged<String?> onChanged) {
+    return DropdownButtonHideUnderline(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: DropdownButton<String?>(
+          value: current,
+          dropdownColor: AppTheme.card,
+          icon: const Icon(Icons.arrow_drop_down,
+              color: AppTheme.textSecondary),
+          hint: Text(allLabel,
+              style:
+                  const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+          items: [
+            DropdownMenuItem<String?>(
+                value: null, child: Text(allLabel)),
+            ...options.map((o) =>
+                DropdownMenuItem<String?>(value: o, child: Text(o))),
+          ],
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+
+  Widget _matchCard(BuildContext context, MatchSummary m) {
+    final st = widget.state;
+    final expanded = _expanded.contains(m.matchId);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: VCard(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: () => setState(() {
+            if (expanded) {
+              _expanded.remove(m.matchId);
+            } else {
+              _expanded.add(m.matchId);
+            }
+          }),
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+          child: Column(
+            children: [
+              // 地图图片作为背景元素 (低透明度) + 内容
+              Stack(
+                children: [
+                  if (m.mapImage != null)
+                    Positioned.fill(
+                      child: Opacity(
+                        opacity: 0.25,
+                        child: Image.network(
+                          m.mapImage!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 4,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: m.won == true
+                                ? AppTheme.winGreen
+                                : m.won == false
+                                    ? AppTheme.lossRed
+                                    : AppTheme.textMuted,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  WinLossBadge(
+                                    won: m.won,
+                                    winLabel: st.t('win'),
+                                    lossLabel: st.t('loss'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      m.mapName ?? st.t('noData'),
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    m.teamScore != null &&
+                                            m.enemyScore != null
+                                        ? '${m.teamScore}:${m.enemyScore}'
+                                        : '',
+                                    style: AppTheme.num(15),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${m.agentName ?? st.t('noData')} · ${m.mode ?? ''} · ${_fmtDate(m.startedAt)} · ${_fmtDuration(m.durationMs)}',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '${m.kills ?? '—'}/${m.deaths ?? '—'}/${m.assists ?? '—'}',
+                              style: AppTheme.num(15),
+                            ),
+                            Text(
+                              'K/D ${m.kdRatio?.toStringAsFixed(2) ?? '—'}',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary),
+                            ),
+                          ],
+                        ),
+                        Icon(
+                          expanded
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          color: AppTheme.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              // 点击展开动画: KDA / ACS / 爆头率重点突出
+              AnimatedSize(
+                duration: AppTheme.animFast,
+                curve: Curves.easeOut,
+                child: expanded
+                    ? Container(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Column(
+                          children: [
+                            const Divider(height: 1),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceAround,
+                              children: [
+                                _miniStat(st.t('acs'), '${m.acs ?? '—'}'),
+                                _miniStat(
+                                    st.t('kd'),
+                                    m.kdRatio?.toStringAsFixed(2) ??
+                                        st.t('noData')),
+                                _miniStat(
+                                    st.t('headshotRate'),
+                                    m.headshotPct != null
+                                        ? '${m.headshotPct!.toStringAsFixed(1)}%'
+                                        : st.t('noData')),
+                                _miniStat(st.t('duration'),
+                                    _fmtDuration(m.durationMs)),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => MatchDetailPage(
+                                          state: widget.state,
+                                          prefs: widget.prefs,
+                                          matchId: m.matchId),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.scoreboard, size: 16),
+                                label: Text(st.t('matchDetail')),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.valorantRed,
+                                  side: const BorderSide(
+                                      color: AppTheme.valorantRed),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniStat(String label, String value) {
+    return Column(
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+        const SizedBox(height: 4),
+        Text(value, style: AppTheme.num(15)),
+      ],
+    );
+  }
+}
