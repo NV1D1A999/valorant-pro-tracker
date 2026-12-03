@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../l10n/localization.dart';
@@ -69,6 +70,64 @@ class AppState extends ChangeNotifier {
   /// 设备头缓存 (首次解析后复用; 登录/注册前 await ensureDeviceHeaders).
   Map<String, String>? _deviceHeadersCache;
 
+  /// 供 _refreshAccessToken 立即持久化新 Token 用: load(prefs) 时记下,
+  /// 之后 _save 每次都会更新. 401 刷新发生在不带 prefs 参数的方法里
+  /// (如 fetchSessions), 不能临时取不到 prefs.
+  SharedPreferences? _prefs;
+
+  /// 单元测试注入: 设置后 authApi / api 改用此 Client 发请求
+  /// (MockClient 拦截); 生产代码恒为 null.
+  @visibleForTesting
+  http.Client? testHttpClient;
+
+  /// 进行中的一次 Token 刷新 (并发 401 共用同一 Future, 不重复发请求).
+  Future<String?>? _refreshInFlight;
+
+  /// 401 自动刷新 access token (15 分钟过期) 并立即持久化.
+  /// 成功返回新 Token; 刷新失败 (refresh token 被撤销/过期, 后端
+  /// 401) 时清本地登录态并返回 null, 调用方按原有 401 逻辑显示
+  /// 「后段登入已过期」. 刷新请求本身网络失败时不清登录态.
+  Future<String?> _refreshAccessToken() {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+    final f = _doRefreshAccessToken();
+    _refreshInFlight = f;
+    return f.whenComplete(() => _refreshInFlight = null);
+  }
+
+  Future<String?> _doRefreshAccessToken() async {
+    if (!useBackend || refreshToken == null || refreshToken!.trim().isEmpty) {
+      return null;
+    }
+    final api = authApi;
+    try {
+      final fresh = await api.refresh(refreshToken!);
+      if (fresh == null || fresh.isEmpty) {
+        await _clearBackendLogin();
+        return null;
+      }
+      backendToken = fresh;
+      if (_prefs != null) await _save(_prefs!);
+      notifyListeners();
+      return fresh;
+    } catch (_) {
+      // 刷新请求本身网络失败: 不清登录态, 本次调用按原 401 报错,
+      // 下次调用会再次尝试刷新.
+      return null;
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 清本地登录态 (刷新失败时调用; 不调后端 logout, 因为会话已无效).
+  Future<void> _clearBackendLogin() async {
+    backendToken = null;
+    refreshToken = null;
+    currentEmail = null;
+    if (_prefs != null) await _save(_prefs!);
+    notifyListeners();
+  }
+
   /// 登录/注册/刷新随请求带的设备头 (X-Device-Id / Name / Type).
   /// 首次调用时解析并缓存; 解析失败时返回空 (不阻塞登录).
   Future<Map<String, String>> ensureDeviceHeaders(
@@ -84,9 +143,12 @@ class AppState extends ChangeNotifier {
   }
 
   /// 邮箱认证 API (POST /api/v1/auth/*, 契约 §1.3).
+  /// 注入 _refreshAccessToken: 后端认证请求 401 时自动刷新重试一次.
   AuthApi get authApi => AuthApi(
         backendBaseUrl: effectiveBackendBaseUrl ?? '',
+        client: testHttpClient,
         deviceHeadersProvider: () => _deviceHeadersCache ?? {},
+        onRefreshToken: _refreshAccessToken,
       );
 
   bool get useBackend => effectiveBackendBaseUrl != null;
@@ -159,7 +221,9 @@ class AppState extends ChangeNotifier {
   HenrikApi get api => HenrikApi(
       apiKey: apiKey,
       backendBaseUrl: effectiveBackendBaseUrl,
-      backendToken: backendToken);
+      backendToken: backendToken,
+      onRefreshToken: _refreshAccessToken,
+      client: testHttpClient);
 
   String t(String key, {Map<String, String>? params}) =>
       tr(locale, key, params: params);
@@ -167,6 +231,7 @@ class AppState extends ChangeNotifier {
   static const List<String> regions = ['ap', 'eu', 'na', 'kr', 'latam', 'br'];
 
   Future<void> load(SharedPreferences prefs) async {
+    _prefs = prefs;
     locale = prefs.getString(_kLocale) ?? locale;
     localeManual = prefs.getBool(_kLocaleManual) ?? false;
     region = prefs.getString(_kRegion) ?? region;
@@ -182,6 +247,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _save(SharedPreferences prefs) async {
+    _prefs = prefs;
     await prefs.setString(_kLocale, locale);
     await prefs.setBool(_kLocaleManual, localeManual);
     await prefs.setString(_kRegion, region);
