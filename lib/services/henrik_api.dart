@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config.dart';
+import 'auth_api.dart';
 import 'membership.dart';
 import 'models.dart';
 
@@ -176,6 +177,12 @@ class HenrikApi {
   final String? backendBaseUrl;
   final String? backendToken;
 
+  /// 401 自动刷新回调 (AppState 注入, 见 auth_api.dart):
+  /// 后端 access token 15 分钟过期, 后端认证请求收到 401 时调它
+  /// 换新 Token 重试一次; 返回 null 表示刷新失败, 不再重试.
+  /// 直连 Henrik 请求不走此回调 (401 是 Key 问题, 刷新解决不了).
+  final TokenRefreshCallback? onRefreshToken;
+
   /// 本地直连模式开关. 默认取编译期开关 kDirectModeEnabled (默认
   /// false, 即正式版关闭). 只有显式传入 true 才能走直连路径;
   /// AppState 与任何生产代码都不传该参数, 因此正式包里直连路径
@@ -189,6 +196,7 @@ class HenrikApi {
       {required this.apiKey,
       this.backendBaseUrl,
       this.backendToken,
+      this.onRefreshToken,
       bool? directModeEnabled,
       http.Client? client})
       : directModeEnabled = directModeEnabled ?? kDirectModeEnabled,
@@ -413,6 +421,9 @@ class HenrikApi {
     final uri = Uri.parse('$base/api/v1/query');
     final endpoint = 'POST /api/v1/query (${body['endpoint']})';
     final stopwatch = Stopwatch()..start();
+    // 本次请求实际用的 Token: 401 刷新后换新值重试, 其余逻辑不变.
+    var token = backendToken!.trim();
+    var refreshed = false;
     var attempts = 0;
     while (true) {
       attempts++;
@@ -423,7 +434,7 @@ class HenrikApi {
                 headers: {
                   'Content-Type': 'application/json',
                   'Accept': 'application/json',
-                  'Authorization': 'Bearer ${backendToken!.trim()}',
+                  'Authorization': 'Bearer $token',
                 },
                 body: jsonEncode(body))
             .timeout(requestTimeout);
@@ -465,6 +476,16 @@ class HenrikApi {
               statusCode: 200, durationMs: ms, attempts: attempts);
         }
         return data;
+      }
+      // 401 (access token 15 分钟过期): 刷新一次并用新 Token 重试,
+      // 仅一次; 刷新失败时走下面原有 401 逻辑 (unauthorized).
+      if (res.statusCode == 401 && !refreshed && onRefreshToken != null) {
+        final fresh = await onRefreshToken!();
+        if (fresh != null && fresh.isNotEmpty) {
+          token = fresh;
+          refreshed = true;
+          continue;
+        }
       }
       final code = () {
         try {
@@ -527,9 +548,22 @@ class HenrikApi {
     return diff > 0 ? diff : 0;
   }
 
+  /// 一次性后端认证请求 401 时刷新 Token 重试一次 (仅限后端认证请求).
+  /// 刷新失败或重试仍 401 时返回原响应, 调用方按原有逻辑处理
+  /// (401 -> unauthorized, 其余不变). 直连 Henrik 请求不用它.
+  Future<http.Response> _authedWithRefresh(
+      Future<http.Response> Function(String token) send) async {
+    final first = await send(backendToken!.trim());
+    if (first.statusCode != 401 || onRefreshToken == null) return first;
+    final fresh = await onRefreshToken!();
+    if (fresh == null || fresh.isEmpty) return first;
+    return send(fresh);
+  }
+
   /// GET /api/v1/users/me/membership — 后端返回的剩余次数 (后端代理模式).
   /// 免费: remaining 为今日还可查询次数 (每天 5 次完整查询, 北京时间
   /// 00:00 重置); PRO: remaining 为 null (不限次).
+  /// 401 时自动刷新 Token 重试一次; 任何失败仍返回 null (不阻塞查询).
   Future<MembershipQuota?> fetchMembership() async {
     if (!useBackend ||
         backendToken == null ||
@@ -538,12 +572,12 @@ class HenrikApi {
     }
     final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
     try {
-      final res = await _client
+      final res = await _authedWithRefresh((token) => _client
           .get(Uri.parse('$base/api/v1/users/me/membership'), headers: {
             'Accept': 'application/json',
-            'Authorization': 'Bearer ${backendToken!.trim()}',
+            'Authorization': 'Bearer $token',
           })
-          .timeout(requestTimeout);
+          .timeout(requestTimeout));
       if (res.statusCode != 200) return null;
       final decoded = jsonDecode(res.body);
       if (decoded is! Map<String, dynamic>) return null;
@@ -558,12 +592,6 @@ class HenrikApi {
 
   String get _backendBase =>
       backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
-
-  Map<String, String> get _backendAuthHeaders => {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ${backendToken!.trim()}',
-      };
 
   bool get _backendAuthed =>
       useBackend &&
@@ -615,6 +643,7 @@ class HenrikApi {
   /// 销售关闭时后端返回 503 VIP_SALES_DISABLED; 套餐非法/停用 400.
   /// 金额由服务端按套餐表取, 客户端不传金额.
   /// 失败时抛 HenrikException (statusCode 带真实 HTTP 状态).
+  /// 401 时自动刷新 Token 重试一次.
   Future<VipOrder> submitOrder({
     required String planCode,
     required String paymentMethod, // 'alipay' | 'wechat'
@@ -625,9 +654,13 @@ class HenrikApi {
       throw const HenrikException(
           HenrikErrorKind.unauthorized, 'Backend login required');
     }
-    final res = await _client
+    final res = await _authedWithRefresh((token) => _client
         .post(Uri.parse('$_backendBase/api/v1/orders'),
-            headers: _backendAuthHeaders,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'planCode': planCode,
               'paymentMethod': paymentMethod,
@@ -636,7 +669,7 @@ class HenrikApi {
               if (riotId != null && riotId.trim().isNotEmpty)
                 'riotId': riotId.trim(),
             }))
-        .timeout(requestTimeout);
+        .timeout(requestTimeout));
     final decoded = _decodeJsonOrNull(res.body);
     if (res.statusCode == 201 && decoded != null) {
       return VipOrder.fromJson(decoded);
@@ -654,13 +687,16 @@ class HenrikApi {
   }
 
   /// GET /api/v1/users/me/orders (需登录): 我的申请列表.
+  /// 401 时自动刷新 Token 重试一次; 任何失败仍返回空列表.
   Future<List<VipOrder>> fetchMyOrders() async {
     if (!_backendAuthed) return [];
     try {
-      final res = await _client
-          .get(Uri.parse('$_backendBase/api/v1/users/me/orders'),
-              headers: _backendAuthHeaders)
-          .timeout(requestTimeout);
+      final res = await _authedWithRefresh((token) => _client
+          .get(Uri.parse('$_backendBase/api/v1/users/me/orders'), headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+          .timeout(requestTimeout));
       if (res.statusCode != 200) return [];
       final decoded = jsonDecode(res.body);
       if (decoded is! Map<String, dynamic>) return [];
@@ -722,6 +758,9 @@ class HenrikApi {
     final uri = Uri.parse('$base/api/v1/query/complete');
     final endpoint = 'POST /api/v1/query/complete${refresh ? ' (refresh)' : ''}';
     final stopwatch = Stopwatch()..start();
+    // 本次请求实际用的 Token: 401 刷新后换新值重试, 其余逻辑不变.
+    var token = backendToken!.trim();
+    var refreshed = false;
     var attempts = 0;
     while (true) {
       attempts++;
@@ -732,7 +771,7 @@ class HenrikApi {
                 headers: {
                   'Content-Type': 'application/json',
                   'Accept': 'application/json',
-                  'Authorization': 'Bearer ${backendToken!.trim()}',
+                  'Authorization': 'Bearer $token',
                 },
                 body: jsonEncode({
                   'riotName': name,
@@ -786,6 +825,16 @@ class HenrikApi {
             : <MatchSummary>[];
         return CompleteLookupResult(
             profile: prof, matches: list, cached: cached, quota: quota);
+      }
+      // 401 (access token 15 分钟过期): 刷新一次并用新 Token 重试,
+      // 仅一次; 刷新失败时走下面原有 401 逻辑 (unauthorized).
+      if (res.statusCode == 401 && !refreshed && onRefreshToken != null) {
+        final fresh = await onRefreshToken!();
+        if (fresh != null && fresh.isNotEmpty) {
+          token = fresh;
+          refreshed = true;
+          continue;
+        }
       }
       final code = () {
         try {
