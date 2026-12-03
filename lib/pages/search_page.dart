@@ -25,6 +25,15 @@ class _SearchPageState extends State<SearchPage> {
   String? _inlineError;
 
   @override
+  void initState() {
+    super.initState();
+    // 后端代理模式: 进查询页时拉一次剩余次数 (只显示, 不自己算).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.fetchQuota();
+    });
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     _focus.dispose();
@@ -70,7 +79,7 @@ class _SearchPageState extends State<SearchPage> {
       case HenrikErrorKind.unauthorized:
         icon = Icons.lock_outline;
         title = st.t('unauthorized');
-        desc = st.t('apiKeyDesc');
+        desc = st.t('backendNotLoggedIn');
         break;
       case HenrikErrorKind.notFound:
         icon = Icons.person_search;
@@ -79,10 +88,19 @@ class _SearchPageState extends State<SearchPage> {
         break;
       case HenrikErrorKind.rateLimited:
         icon = Icons.timer_off_outlined;
-        title = st.t('rateLimited');
-        desc = e.retryAfterSeconds != null
-            ? st.t('retryAfterSeconds', params: {'s': '${e.retryAfterSeconds}'})
-            : st.t('rateLimited');
+        // 后端 403 免费次数用完 (FREE_DAILY_LIMIT_REACHED /
+        // FREE_DAILY_QUOTA_EXCEEDED) 与普通 429 限流分开提示:
+        // 前者是今日 5 次完整查询用完了, 后者是请求太频繁.
+        if (e.message.contains('FREE_DAILY')) {
+          title = st.t('rateLimited');
+          desc = st.t('quotaExhausted');
+        } else {
+          title = st.t('rateLimited');
+          desc = e.retryAfterSeconds != null
+              ? st.t('retryAfterSeconds',
+                  params: {'s': '${e.retryAfterSeconds}'})
+              : st.t('rateLimited');
+        }
         break;
       case HenrikErrorKind.timeout:
         icon = Icons.timer_off_outlined;
@@ -307,6 +325,30 @@ class _SearchPageState extends State<SearchPage> {
                             ),
                           ),
                         ),
+                        // 剩余次数 (仅后端代理模式且已登录):
+                        // 免费显示「今日还可查询 X/5 次」, PRO 显示不限次.
+                        // 次数由后端统一计算, 这里只显示后端返回的值.
+                        if (st.useBackend &&
+                            st.backendLoggedIn &&
+                            (st.quotaRemaining != null ||
+                                st.quotaPlan == 'pro'))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              st.quotaPlan == 'pro'
+                                  ? st.t('quotaProUnlimited')
+                                  : st.t('quotaRemaining', params: {
+                                      'remaining':
+                                          '${st.quotaRemaining ?? st.quotaTotal}',
+                                      'total': '${st.quotaTotal}',
+                                    }),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
                         if (st.isLoading)
                           const Padding(
                             padding: EdgeInsets.only(top: 24),
@@ -419,8 +461,10 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  /// 右上角状态芯片 (v1.2): 显示后端登录状态, 不再显示本机 Key 状态.
+  /// 已登录后端 -> 绿色对勾; 未配置/未登录 -> 红色提示, 点开去设置页.
   Widget _keyChip(AppState st) {
-    final hasKey = st.apiKey != null && st.apiKey!.isNotEmpty;
+    final ready = st.useBackend && st.backendLoggedIn;
     return GestureDetector(
       onTap: _openSettings,
       child: Container(
@@ -434,13 +478,13 @@ class _SearchPageState extends State<SearchPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              hasKey ? Icons.key : Icons.key_off,
+              ready ? Icons.cloud_done : Icons.cloud_off,
               size: 14,
-              color: hasKey ? AppTheme.defenseGreen : AppTheme.valorantRed,
+              color: ready ? AppTheme.defenseGreen : AppTheme.valorantRed,
             ),
             const SizedBox(width: 6),
             Text(
-              hasKey ? 'API Key ✓' : st.t('noKeyShort'),
+              ready ? st.t('backendLoggedIn') : st.t('backendSetupRequired'),
               style: const TextStyle(
                   fontSize: 12, color: AppTheme.textSecondary),
             ),

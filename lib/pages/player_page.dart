@@ -46,11 +46,13 @@ class PlayerPage extends StatelessWidget {
             title: Text(profile?.riotId ?? st.t('playerHome')),
             actions: [
               IconButton(
+                // 刷新已完成页面: 读后端缓存结果, 不扣次数;
+                // 后端没有已完成结果时回退为一次新查询 (扣 1 次).
                 icon: const Icon(Icons.refresh),
                 tooltip: st.t('retry'),
                 onPressed: st.isLoading || st.lastQueryRiotId == null
                     ? null
-                    : () => st.searchPlayer(
+                    : () => st.refreshPlayer(
                         st.lastQueryRiotId!, st.region, prefs),
               ),
             ],
@@ -431,7 +433,7 @@ class PlayerPage extends StatelessWidget {
       case HenrikErrorKind.unauthorized:
         icon = Icons.lock_outline;
         title = st.t('unauthorized');
-        desc = st.t('apiKeyDesc');
+        desc = st.t('backendNotLoggedIn');
         break;
       case HenrikErrorKind.notFound:
         icon = Icons.person_search;

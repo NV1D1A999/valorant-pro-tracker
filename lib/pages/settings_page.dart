@@ -5,8 +5,9 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// 设置页: 11 种语言独立选择 (三种中文分开)、默认地区、API Key 输入
-/// (仅本机安全存储, 带说明)、缓存清理、关于/隐私 (无 IP、无实时状态).
+/// 设置页 (v1.2): 11 种语言独立选择 (三种中文分开)、默认地区、
+/// 后端地址与后端账号登录 (查询统一走云端后端, 不再提供本机 Key 入口)、
+/// 网络诊断、缓存清理、关于/隐私 (无 IP、无实时状态).
 class SettingsPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -17,18 +18,22 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final _keyController = TextEditingController();
-  bool _obscure = true;
+  final _backendUrlController = TextEditingController();
+  final _backendEmailController = TextEditingController();
+  final _backendPasswordController = TextEditingController();
+  bool _backendObscure = true;
 
   @override
   void initState() {
     super.initState();
-    _keyController.text = widget.state.apiKey ?? '';
+    _backendUrlController.text = widget.state.backendBaseUrl ?? '';
   }
 
   @override
   void dispose() {
-    _keyController.dispose();
+    _backendUrlController.dispose();
+    _backendEmailController.dispose();
+    _backendPasswordController.dispose();
     super.dispose();
   }
 
@@ -115,47 +120,30 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                // API Key (仅本机)
+                // 后端服务 (v1.2 必须): 所有查询统一走云端后端, Key 只存
+                // 服务器, 会员次数由服务器控制; 未配置后端时查询直接拒绝,
+                // 不回落直连. 登录只保存返回的 JWT, 密码不保存.
                 VCard(
                   accentTop: true,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionTitle(Icons.key, st.t('apiKey')),
+                      _sectionTitle(Icons.cloud, st.t('backendTitle')),
                       const SizedBox(height: 8),
                       Text(
-                        st.t('apiKeyDesc'),
+                        st.t('backendDesc'),
                         style: const TextStyle(
                           fontSize: 13,
                           height: 1.6,
                           color: AppTheme.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        st.t('keyHowTo'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textMuted,
-                        ),
-                      ),
                       const SizedBox(height: 12),
                       TextField(
-                        controller: _keyController,
-                        obscureText: _obscure,
+                        controller: _backendUrlController,
                         autocorrect: false,
                         decoration: InputDecoration(
-                          hintText: st.t('apiKeyHint'),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility
-                                  : Icons.visibility_off,
-                              color: AppTheme.textSecondary,
-                            ),
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                          ),
+                          hintText: st.t('backendUrlHint'),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -163,12 +151,11 @@ class _SettingsPageState extends State<SettingsPage> {
                         width: double.infinity,
                         child: ElevatedButton(
                           onPressed: () async {
-                            await st.setApiKey(
-                                _keyController.text, widget.prefs);
+                            await st.setBackendBaseUrl(
+                                _backendUrlController.text, widget.prefs);
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content: Text(st.t('apiKeySaved'))),
+                              SnackBar(content: Text(st.t('backendSaved'))),
                             );
                           },
                           child: Text(st.t('save')),
@@ -178,25 +165,102 @@ class _SettingsPageState extends State<SettingsPage> {
                       Row(
                         children: [
                           Icon(
-                            st.apiKey != null && st.apiKey!.isNotEmpty
+                            st.useBackend
                                 ? Icons.check_circle
                                 : Icons.warning_amber,
                             size: 16,
-                            color: st.apiKey != null && st.apiKey!.isNotEmpty
+                            color: st.useBackend
                                 ? AppTheme.defenseGreen
                                 : AppTheme.valorantRed,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            st.apiKey != null && st.apiKey!.isNotEmpty
-                                ? st.t('apiKeySaved')
-                                : st.t('apiKeyMissing'),
-                            style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.textSecondary),
+                          Expanded(
+                            child: Text(
+                              st.useBackend
+                                  ? st.t('backendProxyMode')
+                                  : st.t('backendNotConfigured'),
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary),
+                            ),
                           ),
                         ],
                       ),
+                      if (st.useBackend) ...[
+                        const SizedBox(height: 12),
+                        if (st.backendLoggedIn)
+                          Row(
+                            children: [
+                              const Icon(Icons.check_circle,
+                                  size: 16,
+                                  color: AppTheme.defenseGreen),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(st.t('backendLoggedIn'),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary)),
+                              ),
+                              OutlinedButton(
+                                onPressed: () async {
+                                  await st.backendLogout(widget.prefs);
+                                },
+                                child: Text(st.t('backendLogout')),
+                              ),
+                            ],
+                          )
+                        else ...[
+                          TextField(
+                            controller: _backendEmailController,
+                            autocorrect: false,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: InputDecoration(
+                              hintText: st.t('backendEmailHint'),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _backendPasswordController,
+                            obscureText: _backendObscure,
+                            autocorrect: false,
+                            decoration: InputDecoration(
+                              hintText: st.t('backendPasswordHint'),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _backendObscure
+                                      ? Icons.visibility
+                                      : Icons.visibility_off,
+                                  color: AppTheme.textSecondary,
+                                ),
+                                onPressed: () => setState(
+                                    () => _backendObscure = !_backendObscure),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () async {
+                                final err = await st.backendLogin(
+                                  _backendEmailController.text,
+                                  _backendPasswordController.text,
+                                  widget.prefs,
+                                );
+                                _backendPasswordController.clear();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(err ??
+                                        st.t('backendLoggedIn')),
+                                  ),
+                                );
+                              },
+                              child: Text(st.t('backendLogin')),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),
@@ -288,7 +352,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.1.0',
+                        '${st.t('appName')} · ${st.t('version')} 1.2.0',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
