@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自动更新: FileProvider 可分享路径. 下载的 APK 存在应用文档目录 (files-path),
+     只通过系统安装器打开, 不对外暴露. -->
+<paths>
+    <files-path name="updates" path="." />
+    <cache-path name="cache" path="." />
+</paths>
