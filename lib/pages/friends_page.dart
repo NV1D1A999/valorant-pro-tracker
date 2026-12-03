@@ -7,10 +7,13 @@ import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'player_page.dart';
 
-/// 好友列表 (v1.4.4): 只做真实存在的东西.
-/// - 好友由用户手动按 Riot ID 添加, 只存本机 SharedPreferences.
+/// 关注列表 (v1.4.8, 后端 1.2.8): 只做真实存在的东西.
+/// - 关注由用户手动按 Riot ID 添加, 以后端 /me/follows 为准
+///   (App 启动/登录时同步, 换机/重登保留); 本机 SharedPreferences
+///   只做离线缓存, 未登录或同步失败时照常用.
 /// - 每行显示轻量档案查到的真实数据: 卡面头像、Riot ID、段位 + RR、
-///   最近活跃 (= 最近一场比赛时间).
+///   最近活跃 (= 最近一场比赛时间), 以及该行数据的更新时间
+///   (轻量档案最后一次成功拉取的时间, 从未拉取显示暂无数据).
 /// - 实时在线状态: Henrik 与 Riot 官方 API 均无 presence 端点,
 ///   无法查询任何人的在线状态, 因此状态一律显示「未知」, 并在页顶
 ///   用 friendsNote 诚实说明, 绝不显示假的在线/游戏中/离线.
@@ -99,9 +102,10 @@ class _FriendsPageState extends State<FriendsPage> {
   void _open(String riotId) {
     final st = widget.state;
     // 好友行已拉到的轻量档案自带 puuid: 点人进档案优先用 puuid
-    // (身份稳定, 不受改名影响); 无缓存时用 name+tag 回退.
-    final cachedPuuid =
-        st.cachedLightProfile(riotId)?.profile.puuid;
+    // (身份稳定, 不受改名影响); 无缓存时用后端关注行的 puuid,
+    // 再没有才用 name+tag 回退.
+    final cachedPuuid = st.cachedLightProfile(riotId)?.profile.puuid ??
+        st.followRowFor(riotId)?.puuid;
     final identity = PlayerIdentity(
       puuid: (cachedPuuid == null || cachedPuuid.isEmpty)
           ? null
@@ -264,6 +268,21 @@ class _FriendsPageState extends State<FriendsPage> {
                         const SizedBox(width: 4),
                         Text(
                           '${st.t('lastActive')}: ${lastMatch != null ? _fmtDate(lastMatch) : st.t('noData')}',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Icon(Icons.update,
+                            size: 12, color: AppTheme.textMuted),
+                        const SizedBox(width: 4),
+                        Text(
+                          // 该行数据的更新时间 = 轻量档案最后成功拉取时间;
+                          // 从未拉取显示暂无数据, 不编造.
+                          '${st.t('dataUpdatedAt')}: ${st.lightProfileCachedAt(riotId) != null ? _fmtDate(st.lightProfileCachedAt(riotId)) : st.t('noData')}',
                           style: const TextStyle(
                               fontSize: 11, color: AppTheme.textMuted),
                         ),
