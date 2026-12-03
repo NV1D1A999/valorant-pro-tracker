@@ -164,6 +164,27 @@ List<FirstBloodEvent> firstBloodsOfMatch(List<KillEvent> kills) {
   return out;
 }
 
+/// 某玩家的每武器击杀统计 (v1.4.9 补漏, 选手页武器表用): 只计该
+/// 玩家为杀者的击杀, 复用 aggregateWeaponKills 的聚合逻辑 (与旧
+/// 1.4.8 武器击杀卡同一数据源: kills[] 的 damage_weapon_name).
+/// puuid 优先匹配, puuid 为空时回退名字#标签匹配. 无武器名的击杀
+/// 不计入 (aggregateWeaponKills 已跳过).
+/// 注意: Henrik 击杀事件无爆头标记、伤害事件无武器字段, 故每武器
+/// 爆头/伤害无法推导, 武器表里这两列只能显示 —, 不编数据.
+List<WeaponKillStat> playerWeaponKills(
+    List<KillEvent> kills, MatchPlayer player) {
+  final puuid = player.puuid;
+  final mine = kills.where((k) {
+    if (puuid.isNotEmpty &&
+        k.killerPuuid != null &&
+        k.killerPuuid!.isNotEmpty) {
+      return k.killerPuuid == puuid;
+    }
+    return k.killerName == player.name && k.killerTag == player.tag;
+  }).toList();
+  return aggregateWeaponKills(mine);
+}
+
 /// 按武器名聚合击杀 (只计 damage_weapon_name 已返回的击杀).
 /// 图标取该武器出现过的第一张 display_icon (响应里有才有, 没有为 null).
 List<WeaponKillStat> aggregateWeaponKills(List<KillEvent> kills) {
@@ -451,4 +472,254 @@ List<String> killWeapons(List<KillEvent> kills) {
   final out = counts.keys.toList();
   out.sort((a, b) => counts[b]!.compareTo(counts[a]!));
   return out;
+}
+
+// ---- 击杀/阵亡区分 (v1.4.9, 用户反馈: 选人后时间线只看得出击杀,
+// 阵亡混在里面认不出来) ----
+
+/// 时间线一行与选中玩家的关系: isKill = 该玩家是击杀者,
+/// isDeath = 该玩家是受害者; 两者可同时为真 (自杀/尖刺自伤等
+/// 同人击杀同人的极少数情况); 都为假表示该行与选中玩家无关.
+({bool isKill, bool isDeath}) timelineRowRelation(
+    KillEvent k, String playerKey) {
+  final killerKey = killPlayerKey(
+      puuid: k.killerPuuid, name: k.killerName, tag: k.killerTag);
+  final victimKey = killPlayerKey(
+      puuid: k.victimPuuid, name: k.victimName, tag: k.victimTag);
+  return (
+    isKill: killerKey == playerKey,
+    isDeath: victimKey == playerKey,
+  );
+}
+
+/// 已筛选时间线里选中玩家的击杀数与阵亡数 (供筛选摘要行显示).
+/// 同一事件既是击杀又是阵亡时 (自杀) 两边各计 1.
+({int kills, int deaths}) timelineKillDeathCounts(
+    List<KillEvent> filtered, String playerKey) {
+  var kills = 0;
+  var deaths = 0;
+  for (final k in filtered) {
+    final r = timelineRowRelation(k, playerKey);
+    if (r.isKill) kills++;
+    if (r.isDeath) deaths++;
+  }
+  return (kills: kills, deaths: deaths);
+}
+
+// ---- 对局详情四页签 (v1.4.9) ----
+
+/// 队伍均值 (记分板展开「个人 vs 团队均值」): 对指定字段取有值的
+/// 队员求平均; 全缺失为 null (该条不显示, 不补 0).
+double? teamMean(
+    List<MatchPlayer> team, int? Function(MatchPlayer) pick) {
+  var sum = 0;
+  var count = 0;
+  for (final p in team) {
+    final v = pick(p);
+    if (v != null) {
+      sum += v;
+      count++;
+    }
+  }
+  if (count == 0) return null;
+  return sum / count;
+}
+
+/// 单侧 (攻/守) 的 K/D/A/回合伤害 (选手页攻防分表).
+class SidePlayerStats {
+  final int rounds;
+  final int kills;
+  final int deaths;
+  final int assists;
+  final int damage;
+  const SidePlayerStats({
+    required this.rounds,
+    required this.kills,
+    required this.deaths,
+    required this.assists,
+    required this.damage,
+  });
+
+  /// 回合均伤 = 总伤害 / 回合数; 无回合时为 null (不显示, 不补 0).
+  double? get adr => rounds > 0 ? damage / rounds : null;
+}
+
+/// 某玩家按攻/守拆分的统计 (选手页攻防分表).
+class AttackDefensePlayerStats {
+  final SidePlayerStats attack;
+  final SidePlayerStats defense;
+  const AttackDefensePlayerStats({
+    required this.attack,
+    required this.defense,
+  });
+}
+
+/// 攻防分表 (v1.4.9): 某玩家按攻/守拆分的 K/D/A/回合伤害.
+/// 攻守归属与 attackDefenseSplit 同规则 (1-12 回合 Red 攻 / Blue 守,
+/// 13-24 互换, 25+ 不推导、不计入). 击杀/伤害取 rounds[] 的
+/// player_stats (kills / damageEventsSum, 缺 damageEventsSum 时用
+/// damage); 死亡取 kills[] (受害者为该玩家); 助攻取 kills[]
+/// (assistants 含该玩家 puuid). 均无数据时对应项为 0, 不编造.
+AttackDefensePlayerStats attackDefensePlayerStats(
+    List<MatchRound> rounds,
+    List<KillEvent> kills,
+    String playerPuuid,
+    String playerTeamId) {
+  const empty = SidePlayerStats(
+      rounds: 0, kills: 0, deaths: 0, assists: 0, damage: 0);
+  final team = playerTeamId.toLowerCase();
+  if (team.isEmpty || playerPuuid.isEmpty) {
+    return const AttackDefensePlayerStats(attack: empty, defense: empty);
+  }
+  // 回合号 -> 是否进攻方 (与 attackDefenseSplit 同规则).
+  bool? sideIsAttack(int roundNumber) {
+    if (roundNumber >= 1 && roundNumber <= 12) return team == 'red';
+    if (roundNumber >= 13 && roundNumber <= 24) return team == 'blue';
+    return null;
+  }
+
+  var attackRounds = 0;
+  var attackKills = 0;
+  var attackDamage = 0;
+  var defenseRounds = 0;
+  var defenseKills = 0;
+  var defenseDamage = 0;
+  for (final r in rounds) {
+    final isAttack = sideIsAttack(r.roundNumber);
+    if (isAttack == null) continue;
+    RoundPlayerStat? stat;
+    for (final s in r.playerStats) {
+      if (s.puuid == playerPuuid) {
+        stat = s;
+        break;
+      }
+    }
+    if (isAttack) {
+      attackRounds++;
+      attackKills += stat?.kills ?? 0;
+      attackDamage += stat?.damageEventsSum ?? stat?.damage ?? 0;
+    } else {
+      defenseRounds++;
+      defenseKills += stat?.kills ?? 0;
+      defenseDamage += stat?.damageEventsSum ?? stat?.damage ?? 0;
+    }
+  }
+  var attackDeaths = 0;
+  var attackAssists = 0;
+  var defenseDeaths = 0;
+  var defenseAssists = 0;
+  for (final k in kills) {
+    final isAttack = sideIsAttack(k.roundNumber);
+    if (isAttack == null) continue;
+    if (k.victimPuuid == playerPuuid) {
+      if (isAttack) {
+        attackDeaths++;
+      } else {
+        defenseDeaths++;
+      }
+    }
+    if (k.assistants.contains(playerPuuid)) {
+      if (isAttack) {
+        attackAssists++;
+      } else {
+        defenseAssists++;
+      }
+    }
+  }
+  return AttackDefensePlayerStats(
+    attack: SidePlayerStats(
+      rounds: attackRounds,
+      kills: attackKills,
+      deaths: attackDeaths,
+      assists: attackAssists,
+      damage: attackDamage,
+    ),
+    defense: SidePlayerStats(
+      rounds: defenseRounds,
+      kills: defenseKills,
+      deaths: defenseDeaths,
+      assists: defenseAssists,
+      damage: defenseDamage,
+    ),
+  );
+}
+
+/// 每回合助攻 (回合数据表 A 列): kills[] 里 assistants 含该玩家
+/// puuid 的次数, 按 (回合号 -> puuid -> 次数) 汇总. assistants
+/// 不是纯 puuid 字符串的条目 (个别 v4 形态) 匹配不上, 不计入、不猜.
+Map<int, Map<String, int>> assistsByRoundAndPlayer(
+    List<KillEvent> kills) {
+  final out = <int, Map<String, int>>{};
+  for (final k in kills) {
+    for (final a in k.assistants) {
+      if (a.isEmpty) continue;
+      final perRound = out.putIfAbsent(k.roundNumber, () => {});
+      perRound[a] = (perRound[a] ?? 0) + 1;
+    }
+  }
+  return out;
+}
+
+/// 选手页每回合击杀条: 每回合该玩家的击杀数 (rounds[]
+/// player_stats.kills; 该回合无该玩家统计行时为 null, 不补 0),
+/// 附带回合胜负 (供条颜色区分胜/负回合) 与该玩家所在队伍.
+class RoundKillCell {
+  final int roundNumber;
+  final int? kills;
+  final String? winningTeam;
+  const RoundKillCell({
+    required this.roundNumber,
+    this.kills,
+    this.winningTeam,
+  });
+}
+
+List<RoundKillCell> perRoundKills(
+    List<MatchRound> rounds, String playerPuuid) {
+  final sorted = [...rounds]
+    ..sort((a, b) => a.roundNumber.compareTo(b.roundNumber));
+  return sorted.map((r) {
+    int? kills;
+    for (final s in r.playerStats) {
+      if (s.puuid == playerPuuid) {
+        kills = s.kills;
+        break;
+      }
+    }
+    return RoundKillCell(
+      roundNumber: r.roundNumber,
+      kills: kills,
+      winningTeam: r.winningTeam,
+    );
+  }).toList();
+}
+
+/// 某玩家本场首杀次数: firstBloods 里 killer 为该玩家的条数.
+/// FirstBloodEvent 无 puuid 字段, 按 name#tag 匹配 (同源数据,
+/// 与 firstBloodCard 的 involvesMe 同规则).
+int countPlayerFirstBloods(
+    List<FirstBloodEvent> fbs, String name, String tag) {
+  var count = 0;
+  for (final fb in fbs) {
+    if (fb.killerName == name && fb.killerTag == tag) count++;
+  }
+  return count;
+}
+
+/// 某玩家本场下包/拆包次数: rounds[] plant_events / defuse_events
+/// 里 puuid 为该玩家的条数.
+({int plants, int defuses}) countPlayerSpikeEvents(
+    List<MatchRound> rounds, String playerPuuid) {
+  var plants = 0;
+  var defuses = 0;
+  if (playerPuuid.isEmpty) return (plants: 0, defuses: 0);
+  for (final r in rounds) {
+    for (final e in r.plantEvents) {
+      if (e.puuid == playerPuuid) plants++;
+    }
+    for (final e in r.defuseEvents) {
+      if (e.puuid == playerPuuid) defuses++;
+    }
+  }
+  return (plants: plants, defuses: defuses);
 }
