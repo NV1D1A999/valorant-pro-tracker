@@ -1,0 +1,312 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/models.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/agent_avatar.dart';
+import '../widgets/common.dart';
+import 'player_page.dart';
+
+/// 好友列表 (v1.4.4): 只做真实存在的东西.
+/// - 好友由用户手动按 Riot ID 添加, 只存本机 SharedPreferences.
+/// - 每行显示轻量档案查到的真实数据: 卡面头像、Riot ID、段位 + RR、
+///   最近活跃 (= 最近一场比赛时间).
+/// - 实时在线状态: Henrik 与 Riot 官方 API 均无 presence 端点,
+///   无法查询任何人的在线状态, 因此状态一律显示「未知」, 并在页顶
+///   用 friendsNote 诚实说明, 绝不显示假的在线/游戏中/离线.
+/// - 手动刷新按钮重新拉取轻量档案; 未登录/无网络时各行显示暂无数据.
+///
+/// v1.4.5 限流保护: 10 个好友 × 每次 3 次附属调用 ≈ 30 次请求,
+/// 已触免费 Key 30 req/min 上限. 因此刷新改为 AppState
+/// refreshFriendsSequentially: 顺序一个一个拉 (不并行突发),
+/// 结果进 10 分钟内存缓存, 窗口内重复刷新直接复用不发请求.
+/// 本页不再每行一个 FutureBuilder 各自并行拉取.
+class FriendsPage extends StatefulWidget {
+  final AppState state;
+  final SharedPreferences prefs;
+  const FriendsPage({super.key, required this.state, required this.prefs});
+
+  @override
+  State<FriendsPage> createState() => _FriendsPageState();
+}
+
+class _FriendsPageState extends State<FriendsPage> {
+  final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // 进页即逐个刷新 (缓存命中不发请求); 行随拉取逐个填入.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.refreshFriendsSequentially(widget.state.friends);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _fmtDate(DateTime? d) {
+    if (d == null) return '—';
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _add() async {
+    final ok =
+        await widget.state.addFriend(_controller.text, widget.prefs);
+    if (!mounted) return;
+    if (ok) {
+      _controller.clear();
+      setState(() {});
+      // 新好友立即拉取 (已在列表里的好友走缓存, 不重复发请求).
+      widget.state.refreshFriendsSequentially(widget.state.friends);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.state.t('invalidRiotId'))),
+      );
+    }
+  }
+
+  Future<void> _remove(String riotId) async {
+    final st = widget.state;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(st.t('removeFriend')),
+        content: Text(
+            st.t('confirmRemoveFriend', params: {'name': riotId})),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(st.t('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(st.t('confirm')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await st.removeFriend(riotId, widget.prefs);
+      setState(() {});
+    }
+  }
+
+  void _open(String riotId) {
+    final st = widget.state;
+    // 好友行已拉到的轻量档案自带 puuid: 点人进档案优先用 puuid
+    // (身份稳定, 不受改名影响); 无缓存时用 name+tag 回退.
+    final cachedPuuid =
+        st.cachedLightProfile(riotId)?.profile.puuid;
+    final identity = PlayerIdentity(
+      puuid: (cachedPuuid == null || cachedPuuid.isEmpty)
+          ? null
+          : cachedPuuid,
+      name: riotId.split('#').first,
+      tag: riotId.split('#').length > 1 ? riotId.split('#')[1] : '',
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerPage(
+          state: st,
+          prefs: widget.prefs,
+          identity: identity,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(st.t('friends')),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                tooltip: st.t('refresh'),
+                // 逐个刷新进行中禁用, 防止叠加突发; 10 分钟缓存窗口内
+                // 重复刷新直接复用缓存, 不发请求.
+                onPressed: st.friendsRefreshing
+                    ? null
+                    : () => st.refreshFriendsSequentially(st.friends),
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppTheme.pagePadding, 12, AppTheme.pagePadding, 4),
+                child: VCard(
+                  child: Text(
+                    st.t('friendsNote'),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.6,
+                        color: AppTheme.textSecondary),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        decoration: InputDecoration(
+                          hintText: st.t('friendRiotIdHint'),
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                        ),
+                        onSubmitted: (_) => _add(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: _add,
+                      child: Text(st.t('addFriend')),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: st.friends.isEmpty
+                    ? StateScreen(
+                        icon: Icons.group_add_outlined,
+                        title: st.t('friends'),
+                        desc: st.t('friendsEmpty'),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(AppTheme.pagePadding),
+                        itemCount: st.friends.length,
+                        itemBuilder: (context, i) =>
+                            _friendRow(st, st.friends[i]),
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _friendRow(AppState st, String riotId) {
+    // 行数据只读内存缓存: 逐个刷新由 AppState 驱动, 行随之逐个填入,
+    // 不再每行各自并行发请求.
+    final result = st.cachedLightProfile(riotId);
+    final profile = result?.profile;
+    final lastMatch = (result == null || result.matches.isEmpty)
+        ? null
+        : result.matches.first.startedAt;
+    final loading = result == null &&
+        (st.friendsRefreshing || st.isLightProfileLoading(riotId));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: VCard(
+        child: InkWell(
+          onTap: () => _open(riotId),
+          borderRadius: BorderRadius.circular(8),
+          child: Row(
+            children: [
+              CardAvatar(
+                cardSmallImage: profile?.cardSmallImage,
+                name: riotId.split('#').first,
+                size: 48,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      riotId,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    if (loading)
+                      Text(st.t('loading'),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary))
+                    else
+                      Text(
+                        profile == null
+                            ? st.t('noData')
+                            : '${profile.currentTierName ?? st.t('noData')}'
+                                '${profile.rankingInTier != null ? ' · ${profile.rankingInTier} RR' : ''}'
+                                '${profile.accountLevel != null ? ' · Lv ${profile.accountLevel}' : ''}',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Icon(Icons.schedule,
+                            size: 12, color: AppTheme.textMuted),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${st.t('lastActive')}: ${lastMatch != null ? _fmtDate(lastMatch) : st.t('noData')}',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.textMuted.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      st.t('liveUnknown'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () => _remove(riotId),
+                    child: Text(
+                      st.t('removeFriend'),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.valorantRed),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
