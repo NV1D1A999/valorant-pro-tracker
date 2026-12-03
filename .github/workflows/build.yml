@@ -68,7 +68,11 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
           "$SIGNER" verify --print-certs "$APK"
-          "$SIGNER" verify --print-certs "$APK" | grep -q "93:73:F8:12:2A:70:B0:84:C4:A3:17:CD:3B:3F:7A:A7:44:E9:27:4D:AF:30:6A:91:A0:D0:FD:25:98:59:96:F4" || (echo "SIGNATURE MISMATCH: APK 不是正式证书签名" && exit 1)
+          # 注意: apksigner 输出的 SHA-256 是连续小写十六进制 (无冒号),
+          # 与 keytool 的大写冒号格式 (93:73:F8:...) 是同一指纹的不同写法,
+          # grep 必须用小写无冒号形式, 否则即使证书正确也会误报 MISMATCH
+          # (2026-12-03 Run #44 第 3 次尝试即因此误报, 实际证书无误).
+          "$SIGNER" verify --print-certs "$APK" | grep -q "9373f8122a70b084c4a317cd3b3f7aa744e9274daf306a91a0d0fd25985996f4" || (echo "SIGNATURE MISMATCH: APK 不是正式证书签名" && exit 1)
       - name: Build web
         run: flutter build web --release --base-href /valorant-pro-tracker/
       - name: Upload APK
