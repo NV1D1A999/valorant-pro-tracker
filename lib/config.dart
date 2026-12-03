@@ -13,3 +13,12 @@
 // 直连路径的网络分类逻辑. 不要在正式版 UI 里给直连留入口.
 const bool kDirectModeEnabled =
     bool.fromEnvironment('VALORANT_DIRECT_MODE', defaultValue: false);
+
+/// 正式版内置默认后端地址 (编译期注入, GitHub Actions 用
+/// --dart-define=BACKEND_URL=<Render 地址> 传入; 为空表示未内置,
+/// 仍需用户在设置页填写).
+/// 正式发布包必须内置: 用户装好即用, 不再显示"请设定后端",
+/// 后端地址不对普通用户可见、也无需他们填写. 设置页的后端地址
+/// 栏只保留为手动覆盖 (测试用); 清空覆盖后自动回落到本默认值.
+const String kDefaultBackendUrl =
+    String.fromEnvironment('BACKEND_URL', defaultValue: '');
