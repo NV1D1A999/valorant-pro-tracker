@@ -28,6 +28,17 @@ jobs:
         with:
           flutter-version: "3.24.0"
           channel: stable
+      - name: Align Android toolchain versions
+        # flutter create 模板默认 AGP 7.3.0 + Kotlin 1.7.10 + Gradle 7.6.3,
+        # shared_preferences_android 2.4.7 需要 Kotlin 1.9.0 metadata, 否则
+        # :shared_preferences_android:compileReleaseKotlin 直接失败
+        # (首轮构建 run 46999318160 即因此失败). 固定为 Flutter 3.24 时代
+        # 的标准组合, 与教师助手 16 次成功构建同一套版本.
+        run: |
+          sed -i -E 's/id "com.android.application" version "[^"]*"/id "com.android.application" version "8.3.0"/; s/id "org.jetbrains.kotlin.android" version "[^"]*"/id "org.jetbrains.kotlin.android" version "1.9.24"/' android/settings.gradle
+          sed -i -E 's|gradle-[0-9.]+-all.zip|gradle-8.7-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
+          grep -E 'com.android.application|kotlin.android' android/settings.gradle
+          grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze
