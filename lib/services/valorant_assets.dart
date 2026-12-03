@@ -106,6 +106,16 @@ class ValorantAssets {
     }
   }
 
+  /// 玩家卡面头像 (v1.4.9, 排行榜): Henrik v3 leaderboard 只给 card
+  /// UUID, 图走 valorant-api.com media:
+  /// https://media.valorant-api.com/playercards/{uuid}/displayicon.png
+  /// (与响应自带的 assets.card.small 同源、同拼法). uuid 缺失/为空
+  /// 时返回 null (界面回退占位图, 绝不拼假地址).
+  static String? playerCardIcon(String? uuid) {
+    if (uuid == null || uuid.trim().isEmpty) return null;
+    return 'https://media.valorant-api.com/playercards/${uuid.trim()}/displayicon.png';
+  }
+
   /// 特工 displayIcon (按名字, 大小写不敏感). 未加载/未命中返回 null.
   String? agentIcon(String? agentName) {
     if (agentName == null || agentName.isEmpty) return null;
