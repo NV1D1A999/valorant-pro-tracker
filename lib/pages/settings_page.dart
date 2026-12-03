@@ -201,6 +201,37 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // 网络诊断 (v1.1): 最后一次请求的错误类型 + 耗时 + 尝试次数,
+                // 仅存本机, 方便用户截图排查; 无请求记录时显示“暂无请求记录”.
+                VCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _sectionTitle(Icons.network_check, st.t('netDiag')),
+                      const SizedBox(height: 8),
+                      Text(
+                        st.netDiagText(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.6,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      if (st.lastNetDiag?.detail != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          st.lastNetDiag!.detail!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 // 缓存
                 VCard(
                   child: Row(
@@ -257,7 +288,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.0.0',
+                        '${st.t('appName')} · ${st.t('version')} 1.1.0',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),

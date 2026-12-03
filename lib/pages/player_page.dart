@@ -445,6 +445,26 @@ class PlayerPage extends StatelessWidget {
             ? st.t('retryAfterSeconds', params: {'s': '${e.retryAfterSeconds}'})
             : st.t('rateLimited');
         break;
+      case HenrikErrorKind.timeout:
+        icon = Icons.timer_off_outlined;
+        title = st.t('errTimeout');
+        desc = st.t('errTimeoutDesc');
+        break;
+      case HenrikErrorKind.dns:
+        icon = Icons.dns_outlined;
+        title = st.t('errDns');
+        desc = st.t('errDnsDesc');
+        break;
+      case HenrikErrorKind.tls:
+        icon = Icons.security_outlined;
+        title = st.t('errTls');
+        desc = st.t('errTlsDesc');
+        break;
+      case HenrikErrorKind.forbidden:
+        icon = Icons.block_outlined;
+        title = st.t('errForbidden');
+        desc = st.t('errForbiddenDesc');
+        break;
       case HenrikErrorKind.network:
         icon = Icons.wifi_off;
         title = st.t('networkError');
@@ -455,6 +475,10 @@ class PlayerPage extends StatelessWidget {
         title = st.t('errorTitle');
         desc = e.message;
         break;
+    }
+    // 报错下方附网络诊断小字 (错误类型 + 耗时 + 尝试次数), 方便截图排查.
+    if (st.lastNetDiag != null) {
+      desc = '$desc\n${st.t('netDiag')}：${st.netDiagText()}';
     }
     return StateScreen(
       icon: icon,
