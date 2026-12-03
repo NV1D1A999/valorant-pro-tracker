@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/history_filters.dart';
 import '../services/models.dart';
+import '../services/season_table.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
@@ -27,6 +29,18 @@ class HistoryPage extends StatefulWidget {
   /// 为 null 时读共享 AppState.dataUpdatedAt, 再为 null 时不显示该行.
   final DateTime? dataUpdatedAt;
 
+  /// v1.4.8 (跳转链路修复): 这批对局属于哪位玩家 (name/tag),
+  /// 点进详情时供「本人」判定; 不传时回退共享档案.
+  final String? playerName;
+  final String? playerTag;
+
+  /// Phase 5 (截图问题 6): 覆盖列表的「加载更多」— PlayerPage 传入
+  /// 回调后, 覆盖列表末尾同样显示加载更多行 (之前只有共享档案页有,
+  /// 点开别人的历史最多只看到 20 场); 不传时覆盖列表没有加载更多.
+  final Future<void> Function()? onLoadMoreOverride;
+  final bool hasMoreOverride;
+  final bool loadingMoreOverride;
+
   const HistoryPage({
     super.key,
     required this.state,
@@ -34,6 +48,11 @@ class HistoryPage extends StatefulWidget {
     this.matchesOverride,
     this.playerLabel,
     this.dataUpdatedAt,
+    this.playerName,
+    this.playerTag,
+    this.onLoadMoreOverride,
+    this.hasMoreOverride = true,
+    this.loadingMoreOverride = false,
   });
 
   @override
@@ -44,6 +63,11 @@ class _HistoryPageState extends State<HistoryPage> {
   String? _modeFilter;
   String? _mapFilter;
   String? _agentFilter;
+  // Phase 3: 胜负筛选 + 日期筛选 + 赛季筛选 (赛季按比赛开赛时间对照
+  // 赛季表归属, 见 season_table.dart 的诚实边界说明).
+  WinLossFilter _resultFilter = WinLossFilter.all;
+  DateRangeFilter _dateFilter = DateRangeFilter.all;
+  SeasonAct? _seasonFilter;
   final Set<String> _expanded = {};
 
   String _fmtDuration(int? ms) {
@@ -81,12 +105,41 @@ class _HistoryPageState extends State<HistoryPage> {
           if (m.mapName != null) maps.add(m.mapName!);
           if (m.agentName != null) agents.add(m.agentName!);
         }
-        final filtered = all.where((m) {
-          if (_modeFilter != null && m.mode != _modeFilter) return false;
-          if (_mapFilter != null && m.mapName != _mapFilter) return false;
-          if (_agentFilter != null && m.agentName != _agentFilter) return false;
-          return true;
-        }).toList();
+        // Phase 3: 胜负 + 日期 + 赛季筛选 (在模式/地图/特工筛选之后再过滤).
+        // 赛季下拉只列实际出现过的赛季; 所选赛季若不在当前表里
+        // (赛季表刷新后) 视为未选, 不让下拉因值对不上而报错.
+        final seasonOptions =
+            HistoryFilters.seasonsPresent(all, st.seasonTable.acts);
+        // 所选赛季若不在当前表里 (赛季表刷新后) 视为未选, 不让下拉
+        // 因值对不上而报错.
+        SeasonAct? effectiveSeason;
+        if (_seasonFilter != null) {
+          for (final a in seasonOptions) {
+            if (a.uuid == _seasonFilter!.uuid) effectiveSeason = a;
+          }
+        }
+        final baseFiltered = HistoryFilters.apply(
+          all.where((m) {
+            if (_modeFilter != null && m.mode != _modeFilter) return false;
+            if (_mapFilter != null && m.mapName != _mapFilter) return false;
+            if (_agentFilter != null && m.agentName != _agentFilter) {
+              return false;
+            }
+            return true;
+          }).toList(),
+          winLoss: _resultFilter,
+          dateRange: _dateFilter,
+        );
+        final filtered = effectiveSeason == null
+            ? baseFiltered
+            : HistoryFilters.apply(
+                baseFiltered,
+                season: effectiveSeason,
+                seasonActs: st.seasonTable.acts,
+              );
+        // 赛季筛选启用的当下, 因赛季待定/未知被排除的场次 (诚实告知).
+        final seasonExcluded =
+            effectiveSeason == null ? 0 : baseFiltered.length - filtered.length;
         return Scaffold(
           appBar: AppBar(
               title: Text(widget.playerLabel ?? st.t('history'))),
@@ -108,6 +161,86 @@ class _HistoryPageState extends State<HistoryPage> {
                       _filterChip(st, st.t('allAgents'), _agentFilter,
                           agents.toList(), (v) => setState(() => _agentFilter = v)),
                     ],
+                  ),
+                ),
+              // Phase 3: 胜负筛选 + 日期筛选 (第二排). 日期筛选启用时,
+              // startedAt 缺失的场次无法证明在范围内, 会被排除.
+              if (all.isNotEmpty)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding, vertical: 4),
+                  child: Row(
+                    children: [
+                      _enumChip<WinLossFilter>(
+                        st,
+                        value: _resultFilter,
+                        options: const [
+                          WinLossFilter.all,
+                          WinLossFilter.win,
+                          WinLossFilter.loss,
+                          WinLossFilter.draw,
+                        ],
+                        label: (v) => switch (v) {
+                          WinLossFilter.all => st.t('allResults'),
+                          WinLossFilter.win => st.t('winOnly'),
+                          WinLossFilter.loss => st.t('lossOnly'),
+                          WinLossFilter.draw => st.t('drawOnly'),
+                        },
+                        onChanged: (v) => setState(() {
+                          if (v != null) _resultFilter = v;
+                        }),
+                      ),
+                      const SizedBox(width: 8),
+                      _enumChip<DateRangeFilter>(
+                        st,
+                        value: _dateFilter,
+                        options: const [
+                          DateRangeFilter.all,
+                          DateRangeFilter.days7,
+                          DateRangeFilter.days30,
+                          DateRangeFilter.days90,
+                        ],
+                        label: (v) => switch (v) {
+                          DateRangeFilter.all => st.t('dateAll'),
+                          DateRangeFilter.days7 => st.t('date7days'),
+                          DateRangeFilter.days30 => st.t('date30days'),
+                          DateRangeFilter.days90 => st.t('date90days'),
+                        },
+                        onChanged: (v) => setState(() {
+                          if (v != null) _dateFilter = v;
+                        }),
+                      ),
+                      // 赛季筛选: 只列实际出现过的赛季 (无比赛的赛季不凑数).
+                      if (seasonOptions.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        _enumChip<SeasonAct?>(
+                          st,
+                          value: effectiveSeason,
+                          options: [null, ...seasonOptions],
+                          label: (v) =>
+                              v == null ? st.t('seasonAll') : v.label,
+                          onChanged: (v) =>
+                              setState(() => _seasonFilter = v),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              // 赛季筛选启用时说明归属口径 + 待定场次 (不硬塞, 要让用户看见).
+              if (effectiveSeason != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      seasonExcluded > 0
+                          ? '${st.t('seasonNote')} ${st.t('seasonExcluded', params: {'n': '$seasonExcluded'})}'
+                          : st.t('seasonNote'),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textMuted),
+                    ),
                   ),
                 ),
               // v1.4.6: 数据更新时间 (后端拉取时间); 未知时显示暂无数据.
@@ -155,15 +288,139 @@ class _HistoryPageState extends State<HistoryPage> {
                             : ListView.builder(
                                 padding: const EdgeInsets.all(
                                     AppTheme.pagePadding),
-                                itemCount: filtered.length,
-                                itemBuilder: (context, i) =>
-                                    _matchCard(context, filtered[i]),
+                                // Phase 3: 末尾加「加载更多」行 (共享档案页);
+                                // Phase 5: 覆盖列表传入回调后同样加 (玩家页).
+                                itemCount: filtered.length +
+                                    ((widget.matchesOverride == null &&
+                                            st.matchesHasMore)
+                                        ? 1
+                                        : (widget.matchesOverride != null &&
+                                                widget.onLoadMoreOverride !=
+                                                    null &&
+                                                widget.hasMoreOverride)
+                                            ? 1
+                                            : 0),
+                                itemBuilder: (context, i) {
+                                  if (i >= filtered.length) {
+                                    return widget.matchesOverride == null
+                                        ? _loadMoreFooter(context)
+                                        : _loadMoreFooterOverride(context);
+                                  }
+                                  return _matchCard(context, filtered[i]);
+                                },
                               ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  /// Phase 3: 「加载更多」页脚 — 已加载笔数 + 接口上限说明 + 按钮.
+  /// 到顶 (50 场) 后按钮消失, 只留笔数与上限说明, 不假装还能翻页.
+  Widget _loadMoreFooter(BuildContext context) {
+    final st = widget.state;
+    final loaded = st.matches.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        children: [
+          Text(
+            st.t('matchesLoaded', params: {'n': '$loaded'}),
+            style: const TextStyle(
+                fontSize: 12, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            st.t('matchesCapNote'),
+            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          if (st.matchesHasMore)
+            OutlinedButton(
+              onPressed: st.matchesLoadingMore
+                  ? null
+                  : () async {
+                      final riotId = st.lastQueryRiotId ??
+                          st.profile?.riotId;
+                      if (riotId == null) return;
+                      await st.loadMoreMatches(
+                          riotId, st.region, widget.prefs);
+                    },
+              child: Text(st.matchesLoadingMore
+                  ? st.t('loadingMore')
+                  : st.t('loadMore')),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Phase 5: 覆盖列表 (玩家页) 的「加载更多」页脚 — 已加载笔数 +
+  /// 接口上限说明 + 按钮; 到顶 (50 场) 后按钮消失, 只留笔数与上限说明.
+  Widget _loadMoreFooterOverride(BuildContext context) {
+    final st = widget.state;
+    final loaded = widget.matchesOverride?.length ?? 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        children: [
+          Text(
+            st.t('matchesLoaded', params: {'n': '$loaded'}),
+            style: const TextStyle(
+                fontSize: 12, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            st.t('matchesCapNote'),
+            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          if (widget.hasMoreOverride)
+            OutlinedButton(
+              onPressed: widget.loadingMoreOverride
+                  ? null
+                  : () => widget.onLoadMoreOverride?.call(),
+              child: Text(widget.loadingMoreOverride
+                  ? st.t('loadingMore')
+                  : st.t('loadMore')),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 枚举筛选下拉 (胜负 / 日期范围共用).
+  Widget _enumChip<T>(
+    AppState st, {
+    required T value,
+    required List<T> options,
+    required String Function(T) label,
+    required ValueChanged<T?> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          dropdownColor: AppTheme.card,
+          icon: const Icon(Icons.arrow_drop_down,
+              color: AppTheme.textSecondary),
+          items: options
+              .map((o) => DropdownMenuItem<T>(
+                  value: o, child: Text(label(o))))
+              .toList(),
+          onChanged: onChanged,
+        ),
+      ),
     );
   }
 
@@ -343,6 +600,12 @@ class _HistoryPageState extends State<HistoryPage> {
                                     m.headshotPct != null
                                         ? '${m.headshotPct!.toStringAsFixed(1)}%'
                                         : st.t('noData')),
+                                // Phase 3: 每场 ADR (总伤害/回合数).
+                                _miniStat(
+                                    st.t('adr'),
+                                    m.adr != null
+                                        ? m.adr!.toStringAsFixed(0)
+                                        : st.t('noData')),
                                 _miniStat(st.t('duration'),
                                     _fmtDuration(m.durationMs)),
                               ],
@@ -357,7 +620,9 @@ class _HistoryPageState extends State<HistoryPage> {
                                       builder: (_) => MatchDetailPage(
                                           state: widget.state,
                                           prefs: widget.prefs,
-                                          matchId: m.matchId),
+                                          matchId: m.matchId,
+                                          currentName: widget.playerName,
+                                          currentTag: widget.playerTag),
                                     ),
                                   );
                                 },
