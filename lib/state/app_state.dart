@@ -8,11 +8,14 @@ import '../l10n/localization.dart';
 import '../services/auth_api.dart';
 import '../services/auth_models.dart';
 import '../services/device_info.dart';
+import '../services/friends_store.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
 import '../services/proxy_client.dart';
+import '../services/proxy_probe.dart';
 import '../services/system_proxy.dart';
 import '../services/update_checker.dart';
+import '../services/valorant_assets.dart';
 
 /// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
 /// 最近查询 (仅本机) / 查询结果.
@@ -160,6 +163,14 @@ class AppState extends ChangeNotifier {
   bool saveRecent = true;
   List<String> recentSearches = [];
 
+  /// 特工/地图图片 (valorant-api.com, 免费无需 Key; 内存 + 本地缓存).
+  /// 查询页/历史页/详情页共用同一实例.
+  final ValorantAssets valorantAssets = ValorantAssets();
+
+  /// 好友列表 (v1.4.4): 用户手动添加的 Riot ID, 只存本机.
+  /// 无任何在线状态 (无公开 API 可查, 见 friends_page.dart).
+  List<String> friends = [];
+
   // 当前查询结果 (全部来自真实 API; 未查询时为 null -> 空状态/骨架屏).
   PlayerProfile? profile;
   List<MatchSummary> matches = [];
@@ -208,17 +219,20 @@ class AppState extends ChangeNotifier {
   }
 
   /// 网络诊断小字 (本地化): 成功显示耗时, 失败显示错误类型 + 耗时 + 尝试次数.
+  /// v1.4.4: 後面附上最近一次請求實際走的路徑 (直連 / 經代理 /
+  /// 代理失敗後直連), 失敗時不再只看到直連的 DNS 錯誤.
   String netDiagText() {
     final d = lastNetDiag;
     if (d == null) return t('netDiagNone');
-    if (d.kind == null) {
-      return t('netDiagOk', params: {'ms': '${d.durationMs}'});
-    }
-    return t('netDiagLine', params: {
-      'detail': t(d.kind!.titleKey),
-      'ms': '${d.durationMs}',
-      'tries': '${d.attempts}',
-    });
+    final base = d.kind == null
+        ? t('netDiagOk', params: {'ms': '${d.durationMs}'})
+        : t('netDiagLine', params: {
+            'detail': t(d.kind!.titleKey),
+            'ms': '${d.durationMs}',
+            'tries': '${d.attempts}',
+          });
+    final route = proxyRouteText();
+    return route.isEmpty ? base : '$base\n$route';
   }
 
   HenrikApi get api => HenrikApi(
@@ -246,18 +260,18 @@ class AppState extends ChangeNotifier {
     saveRecent = prefs.getBool(_kSaveRecent) ?? true;
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
+    friends = FriendsStore.load(prefs);
+    // 特工/地图图片预热 (读本地缓存, 不阻塞; 联网失败静默回退占位).
+    unawaited(valorantAssets.warmUp(prefs));
     // 本機代理設定 (v1.4.2): 讀入共用實例 (原地更新, 引用不變),
     // 之後每次請求都即時讀它, 改完立即生效, 不用重啟 App.
     ProxyConfig.shared.loadFrom(ProxyConfig.fromPrefs(prefs));
-    // 系統代理偵測 (v1.4.3): best-effort, 不 await、不阻塞載入、
-    // 不拋錯 (refreshInto 內部已處理全部異常, 含 2 秒超時);
-    // 讀到後後續請求即時生效.
-    unawaited(
-      SystemProxy.refreshInto(ProxyConfig.shared).then(
-        (_) {},
-        onError: (_) {},
-      ),
-    );
+    // 代理偵測 (v1.4.4): 啟動時建立一次共用 Future, fire-and-forget,
+    // 不阻塞載入、不阻塞啟動 (系統代理讀取 2 秒超時, 無系統代理時
+    // 再探測本機端口, 見 _detectProxy). 登錄/查詢入口與
+    // ProxyHttpClient.send 會 await 它 (見 ensureProxyDetected),
+    // 保證第一個請求發出前偵測已完成, 殺死登錄頁競態.
+    _startProxyDetection(prefs);
     notifyListeners();
   }
 
@@ -307,13 +321,110 @@ class AppState extends ChangeNotifier {
   /// 改完後續請求立即生效, 不用重啟 App.
   ProxyConfig get proxyConfig => ProxyConfig.shared;
 
+  /// 代理偵測進行中的 Future (v1.4.4): load() 時建立一次, 之後
+  /// 所有入口共用同一 Future; 已完成後再 await 立即返回.
+  /// 偵測永不拋錯 (內部已處理全部異常與超時).
+  Future<void>? _proxyDetectionFuture;
+
+  /// 等待代理偵測完成 (登錄/查詢入口呼叫): 偵測進行中時等它,
+  /// 已完成/未開始時立即返回. 絕不拋錯.
+  Future<void> ensureProxyDetected() async {
+    final f = _proxyDetectionFuture;
+    if (f == null) return;
+    try {
+      await f;
+    } catch (_) {
+      // 偵測永不拋錯, 此處只防萬一.
+    }
+  }
+
+  /// 代理偵測流程 (v1.4.4, 啟動與設定頁重探測共用):
+  /// 先讀系統代理 (ProxySelector, 2 秒超時); 有系統代理就用它,
+  /// 不探測; 無系統代理且為 auto 模式時, 探測本機常用代理端口
+  /// (已存端口先重驗, 失敗再全量探測, 見 ProxyProbe).
+  /// 全程 best-effort, 絕不拋錯; 完成後 notifyListeners,
+  /// 讓登錄頁/設定頁的診斷行更新.
+  Future<void> _detectProxy(SharedPreferences prefs) async {
+    try {
+      await SystemProxy.refreshInto(ProxyConfig.shared);
+      if (ProxyConfig.shared.systemHost != null) return;
+      final base = effectiveBackendBaseUrl;
+      if (base == null || base.isEmpty) return;
+      final health = Uri.parse(base).replace(path: '/health');
+      await ProxyProbe.detectAndApply(ProxyConfig.shared, health, prefs);
+    } catch (_) {
+      // best-effort: 偵測失敗就用目前已知的設定繼續.
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  /// 啟動時建立共用偵測 Future (fire-and-forget, 不阻塞載入).
+  void _startProxyDetection(SharedPreferences prefs) {
+    _proxyDetectionFuture = _detectProxy(prefs);
+    ProxyConfig.shared.detectionFuture = _proxyDetectionFuture;
+    unawaited(_proxyDetectionFuture!.then((_) {}, onError: (_) {}));
+  }
+
+  /// 代理重探測 (v1.4.4): 設定頁「重新探測」用. 重新建立偵測
+  /// Future 並等它完成 (已完成時立即返回); 全程 best-effort,
+  /// 絕不拋錯.
+  Future<void> redetectProxy(SharedPreferences prefs) async {
+    _startProxyDetection(prefs);
+    await ensureProxyDetected();
+  }
+
+  /// 代理診斷行 (v1.4.4): 登錄頁頁尾與設定頁代理區共用,
+  /// 顯示偵測到的代理 (來源: 系統 / 已探測 / 無)、模式與啟用狀態,
+  /// 下次出問題一張截圖就能診斷. 偵測完成後經 notifyListeners 更新.
+  String proxyStatusText() {
+    final c = ProxyConfig.shared;
+    if (!c.enabled) return t('proxyDiagOff');
+    if (c.mode == ProxyMode.manual) {
+      return t('proxyDiagManual',
+          params: {'host': c.host, 'port': '${c.port}'});
+    }
+    if (c.systemHost != null && c.systemPort != null) {
+      return t('proxyDiagAutoSystem',
+          params: {'host': c.systemHost!, 'port': '${c.systemPort!}'});
+    }
+    if (c.probedPort != null) {
+      return t('proxyDiagAutoProbed', params: {
+        'host': '127.0.0.1',
+        'port': '${c.probedPort!}',
+      });
+    }
+    return t('proxyDiagAutoNone');
+  }
+
+  /// 最近一次請求實際走的路徑 (v1.4.4, 診斷用):
+  /// 未發過請求時回 ''; 直連 / 經代理 / 代理失敗後直連重試三種.
+  /// 代理失敗時回傳的文案會附在登錄錯誤與網路診斷後面,
+  /// 不讓直連的 DNS 錯誤掩蓋真正的代理失敗.
+  String proxyRouteText() {
+    final c = ProxyConfig.shared;
+    if (!c.lastRouteKnown) return '';
+    final host = c.lastRouteHost;
+    final port = c.lastRoutePort;
+    if (host == null || port == null) return t('proxyRouteDirect');
+    if (c.lastProxyFailed) {
+      return t('proxyRouteProxyFailed',
+          params: {'host': host, 'port': '$port'});
+    }
+    return t('proxyRouteProxy', params: {'host': host, 'port': '$port'});
+  }
+
+  /// 最近一次請求是否代理失敗後直連重試過 (v1.4.4, 登錄頁錯誤提示用).
+  bool get lastProxyFailed => ProxyConfig.shared.lastProxyFailed;
+
   Future<void> setProxyEnabled(bool value, SharedPreferences prefs) async {
     ProxyConfig.shared.enabled = value;
     await ProxyConfig.shared.save(prefs);
     notifyListeners();
   }
 
-  /// 代理模式切換 (v1.4.3): auto 跟隨系統代理 / manual 手動主機端口.
+  /// 代理模式切換 (v1.4.3, v1.4.4): auto 先用系統代理, 讀不到時
+  /// 探測本機端口作備援 (見 proxy_probe.dart); manual 手動主機端口.
   Future<void> setProxyMode(ProxyMode mode, SharedPreferences prefs) async {
     ProxyConfig.shared.mode = mode;
     await ProxyConfig.shared.save(prefs);
@@ -339,6 +450,8 @@ class AppState extends ChangeNotifier {
   Future<RegisterResult> register(
       String email, String password, SharedPreferences prefs) async {
     if (!useBackend) throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    // v1.4.4: 先等代理偵測完成再發請求 (殺死登錄頁競態).
+    await ensureProxyDetected();
     await ensureDeviceHeaders(prefs);
     final api = authApi;
     try {
@@ -354,6 +467,9 @@ class AppState extends ChangeNotifier {
   Future<LoginResult> loginWithEmail(
       String email, String password, SharedPreferences prefs) async {
     if (!useBackend) throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    // v1.4.4: 先等代理偵測完成再發請求 (殺死登錄頁競態:
+    // 使用者一點登錄就發請求時, 系統代理可能還沒讀到).
+    await ensureProxyDetected();
     await ensureDeviceHeaders(prefs);
     final api = authApi;
     try {
@@ -554,6 +670,9 @@ class AppState extends ChangeNotifier {
     lastError = null;
     lastQueryRiotId = null;
     lastNetDiag = null;
+    // 好友轻量档案缓存一并清除 (下次刷新重新拉取).
+    _lightProfileCache.clear();
+    _lightProfileCachedAt.clear();
     notifyListeners();
   }
 
@@ -565,6 +684,246 @@ class AppState extends ChangeNotifier {
       recentSearches = recentSearches.sublist(0, 10);
     }
     prefs.setStringList(_kRecent, recentSearches);
+  }
+
+  /// 好友: 添加 (格式不对返回 false, 不抛错).
+  Future<bool> addFriend(String raw, SharedPreferences prefs) async {
+    final riotId = FriendsStore.normalize(raw);
+    if (riotId == null) return false;
+    friends = FriendsStore.add(friends, riotId);
+    await FriendsStore.save(prefs, friends);
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> removeFriend(
+      String riotId, SharedPreferences prefs) async {
+    friends = FriendsStore.remove(friends, riotId);
+    await FriendsStore.save(prefs, friends);
+    notifyListeners();
+  }
+
+  /// 轻量档案缓存 (v1.4.5): 好友刷新缓存 + 错峰.
+  /// 10 个好友 × 每次 3 次附属调用 ≈ 30 次请求, 已触免费 Key
+  /// 30 req/min 上限. 缓存为进程内内存缓存, TTL 10 分钟:
+  /// 窗口内重复刷新直接复用, 不再发请求; 只缓存成功结果,
+  /// 失败不缓存 (下次刷新可重试). key 为小写 Riot ID.
+  static const Duration lightProfileCacheTtl = Duration(minutes: 10);
+
+  /// 好友逐个刷新时间隔 (v1.4.5): 只有真实发了网络请求才停顿,
+  /// 缓存命中不等待; 避免 10 人并行突发冲爆限流.
+  static const Duration friendsRefreshGap = Duration(milliseconds: 400);
+
+  final Map<String, LightProfileResult> _lightProfileCache = {};
+  final Map<String, DateTime> _lightProfileCachedAt = {};
+  final Map<String, Future<LightProfileResult?>> _lightProfileInFlight = {};
+
+  /// 好友逐个刷新进行中 (行逐个填入, 刷新按钮期间禁用).
+  bool friendsRefreshing = false;
+
+  String _lightCacheKey(String riotId) => riotId.trim().toLowerCase();
+
+  /// 取未过期的缓存轻量档案; 无缓存 / 已过期 / 失败未缓存时返回 null.
+  LightProfileResult? cachedLightProfile(String riotId) {
+    final key = _lightCacheKey(riotId);
+    final at = _lightProfileCachedAt[key];
+    if (at == null) return null;
+    if (DateTime.now().difference(at) >= lightProfileCacheTtl) return null;
+    return _lightProfileCache[key];
+  }
+
+  /// 某好友的轻量档案是否正在请求中 (行显示加载态用).
+  bool isLightProfileLoading(String riotId) =>
+      _lightProfileInFlight.containsKey(_lightCacheKey(riotId));
+
+  /// 轻量档案 (v1.4.4): account + MMR v2 + matches, 走附属 /query
+  /// 调用, 不扣完整查询次数, 也不改当前档案 (好友行刷新用).
+  /// v1.4.5: 先读 10 分钟内存缓存, 命中直接返回不发请求; 未命中时
+  /// 同一 Riot ID 的并发调用共用同一个在途 Future, 不重复发请求.
+  /// 失败 (含后端守卫 403: 该玩家未出现在请求者的已完成查询里)
+  /// 返回 null, 调用方按需回退完整查询.
+  Future<LightProfileResult?> fetchLightProfile(String riotId) async {
+    final cached = cachedLightProfile(riotId);
+    if (cached != null) return cached;
+    final key = _lightCacheKey(riotId);
+    final inFlight = _lightProfileInFlight[key];
+    if (inFlight != null) return inFlight;
+    final parts = riotId.split('#');
+    if (parts.length != 2 ||
+        parts[0].trim().isEmpty ||
+        parts[1].trim().isEmpty) {
+      return null;
+    }
+    if (!useBackend || !backendLoggedIn) return null;
+    final future = _fetchLightProfileNetwork(
+        parts[0].trim(), parts[1].trim());
+    _lightProfileInFlight[key] = future;
+    try {
+      final result = await future;
+      if (result != null) {
+        _lightProfileCache[key] = result;
+        _lightProfileCachedAt[key] = DateTime.now();
+      }
+      return result;
+    } finally {
+      _lightProfileInFlight.remove(key);
+    }
+  }
+
+  Future<LightProfileResult?> _fetchLightProfileNetwork(
+      String name, String tag) async {
+    final client = api;
+    try {
+      final result = await client.getLightProfile(name, tag, region);
+      lastNetDiag = client.lastDiag;
+      return result;
+    } catch (_) {
+      lastNetDiag = client.lastDiag;
+      return null;
+    } finally {
+      client.dispose();
+    }
+  }
+
+  /// 好友逐个刷新 (v1.4.5): 顺序一个一个拉, 不并行突发;
+  /// 每拉完一人立即 notifyListeners, 行逐个填入;
+  /// 只有真实发了网络请求才停顿 friendsRefreshGap,
+  /// 缓存命中的好友不等待也不发请求. 刷新进行中再次调用直接返回.
+  Future<void> refreshFriendsSequentially(List<String> riotIds,
+      {Duration gap = friendsRefreshGap}) async {
+    if (friendsRefreshing) return;
+    if (riotIds.isEmpty) return;
+    friendsRefreshing = true;
+    notifyListeners();
+    try {
+      for (final riotId in riotIds) {
+        final hadFreshCache = cachedLightProfile(riotId) != null;
+        await fetchLightProfile(riotId);
+        notifyListeners();
+        if (!hadFreshCache) {
+          await Future.delayed(gap);
+        }
+      }
+    } finally {
+      friendsRefreshing = false;
+      notifyListeners();
+    }
+  }
+
+  /// 仅测试用: 把某好友的缓存记为已过期, 供 TTL 失效测试使用.
+  @visibleForTesting
+  void expireLightProfileCacheForTest(String riotId) {
+    final key = _lightCacheKey(riotId);
+    if (_lightProfileCachedAt.containsKey(key)) {
+      _lightProfileCachedAt[key] = DateTime.now()
+          .subtract(lightProfileCacheTtl + const Duration(minutes: 1));
+    }
+  }
+
+  void _applyQuota(MembershipQuota? quota) {
+    if (quota == null) return;
+    quotaRemaining = quota.remaining;
+    quotaTotal = quota.total;
+    quotaPlan = quota.plan;
+  }
+
+  PlayerPageData _toPageData(LightProfileResult r, String riotId,
+      SharedPreferences prefs) {
+    _addRecent(riotId, prefs);
+    return PlayerPageData(
+      profile: r.profile,
+      matches: r.matches,
+      stats: _aggregate(r.matches),
+    );
+  }
+
+  /// 取一页玩家档案 (v1.4.5): 返回该页自持的 PlayerPageData,
+  /// 不写共享 profile/matches/stats (多页返回时各页数据互不覆盖).
+  /// 路径: puuid 优先 (by-puuid 附属调用, 不扣次) -> name+tag 轻量
+  /// (不扣次) -> 守卫 403 时回退完整查询 (扣 1 次).
+  /// by-puuid 403/404 与 name+tag 403 都继续回退, 其它错误直接抛出,
+  /// 由 PlayerPage 显示专属错误页.
+  Future<PlayerPageData> fetchPlayerPage(PlayerIdentity identity,
+      String regionCode, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    // v1.4.4: 先等代理偵測完成再發請求 (同登錄頁競態).
+    await ensureProxyDetected();
+    final client = api;
+    try {
+      if (identity.hasPuuid) {
+        try {
+          final r = await client.getLightProfileByPuuid(
+              identity.puuid!, regionCode);
+          lastNetDiag = client.lastDiag;
+          return _toPageData(r, identity.riotId, prefs);
+        } on HenrikException catch (e) {
+          if (e.statusCode != 403 && e.statusCode != 404) rethrow;
+          // 守卫拒绝 / 后端暂无该端点 -> 回退 name+tag 路径.
+        }
+      }
+      try {
+        final r = await client.getLightProfile(
+            identity.name, identity.tag, regionCode);
+        lastNetDiag = client.lastDiag;
+        return _toPageData(r, identity.riotId, prefs);
+      } on HenrikException catch (e) {
+        if (e.statusCode != 403) rethrow;
+        // 守卫拒绝 -> 回退完整查询 (扣 1 次).
+        final result = await client.lookupComplete(
+            identity.name, identity.tag, regionCode);
+        _applyQuota(result.quota);
+        lastNetDiag = client.lastDiag;
+        return PlayerPageData(
+          profile: result.profile,
+          matches: result.matches,
+          stats: _aggregate(result.matches),
+        );
+      }
+    } finally {
+      lastNetDiag = client.lastDiag;
+      client.dispose();
+    }
+  }
+
+  /// 刷新一页玩家档案 (v1.4.5): 读已完成的查询结果, 不扣次数;
+  /// 后端没有该玩家的已完成结果 (404) 时回退为一次新查询.
+  /// 同 fetchPlayerPage, 返回该页自持的数据, 不写共享档案.
+  Future<PlayerPageData> refreshPlayerPage(PlayerIdentity identity,
+      String regionCode, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      return fetchPlayerPage(identity, regionCode, prefs);
+    }
+    // v1.4.4: 先等代理偵測完成再發請求 (同登錄頁競態).
+    await ensureProxyDetected();
+    final client = api;
+    var fellBack = false;
+    try {
+      final result = await client.lookupComplete(
+          identity.name, identity.tag, regionCode,
+          refresh: true);
+      _applyQuota(result.quota);
+      lastNetDiag = client.lastDiag;
+      return PlayerPageData(
+        profile: result.profile,
+        matches: result.matches,
+        stats: _aggregate(result.matches),
+      );
+    } on HenrikException catch (e) {
+      // 404 (后端无已完成结果) 时回退为一次新查询; 其余错误直接抛出.
+      if (e.kind == HenrikErrorKind.notFound) {
+        fellBack = true;
+        return fetchPlayerPage(identity, regionCode, prefs);
+      }
+      rethrow;
+    } finally {
+      if (!fellBack) {
+        lastNetDiag = client.lastDiag;
+        client.dispose();
+      }
+    }
   }
 
   /// 查询玩家 (一次新的主动查询).
@@ -599,6 +958,8 @@ class AppState extends ChangeNotifier {
     lastError = null;
     lastQueryRiotId = riotId;
     notifyListeners();
+    // v1.4.4: 先等代理偵測完成再發請求 (同登錄頁競態).
+    await ensureProxyDetected();
     final client = api;
     try {
       final result =
@@ -642,6 +1003,8 @@ class AppState extends ChangeNotifier {
     isLoading = true;
     lastError = null;
     notifyListeners();
+    // v1.4.4: 先等代理偵測完成再發請求 (同登錄頁競態).
+    await ensureProxyDetected();
     final client = api;
     var fellBack = false;
     try {
@@ -688,6 +1051,7 @@ class AppState extends ChangeNotifier {
     final mapWins = <String, int>{};
     final mapTotal = <String, int>{};
     final agentCount = <String, int>{};
+    final agentWins = <String, int>{};
     double? hsSum;
     var hsCount = 0;
     for (final m in list) {
@@ -709,6 +1073,9 @@ class AppState extends ChangeNotifier {
       }
       if (m.agentName != null) {
         agentCount[m.agentName!] = (agentCount[m.agentName!] ?? 0) + 1;
+        if (m.won == true) {
+          agentWins[m.agentName!] = (agentWins[m.agentName!] ?? 0) + 1;
+        }
       }
       if (m.headshotPct != null) {
         hsSum = (hsSum ?? 0) + m.headshotPct!;
@@ -731,6 +1098,7 @@ class AppState extends ChangeNotifier {
       mapMatches: mapTotal,
       agentUsage: agentUsage,
       agentMatches: agentCount,
+      agentWins: agentWins,
       winRate: list.isEmpty ? null : wins / list.length,
       totalMatches: list.length,
       wins: wins,
