@@ -1,24 +1,47 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/localization.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
 
-/// 全局应用状态: 语言 / 地区 / API Key (仅本机) / 最近查询 (仅本机) / 查询结果.
-/// API Key 绝不硬编码、绝不上传; 最近查询仅在用户允许时本地保存.
+/// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
+/// 最近查询 (仅本机) / 查询结果.
+/// v1.2: 所有查询统一走云端后端, 次数由服务器控制; 本机不再保存
+/// Henrik Key 作查询用途 (旧版 v1.1 保存的 Key 在新版里不再被使用).
+/// 最近查询仅在用户允许时本地保存.
 class AppState extends ChangeNotifier {
   static const String _kLocale = 'locale';
   static const String _kLocaleManual = 'locale_manual';
   static const String _kRegion = 'region';
   static const String _kApiKey = 'henrik_api_key';
+  static const String _kBackendUrl = 'backend_base_url';
+  static const String _kBackendToken = 'backend_user_token';
   static const String _kRecent = 'recent_searches';
   static const String _kSaveRecent = 'save_recent';
 
   String locale = 'zh-Hans';
   bool localeManual = false;
   String region = 'ap'; // ap / eu / na / kr / latam / br
+
+  /// 旧版 v1.1 遗留的本机 Henrik Key. v1.2 正式版不再用它查询
+  /// (查询只走后端), 仅开发者测试模式 (编译开关打开时) 会用到.
+  /// 正式版 UI 不提供填写入口; 旧 Key 留在本地存储里是惰性的,
+  /// 不会被读取、不会上传, 升级说明见 UPGRADE.md.
   String? apiKey;
+
+  /// v1.2 必须配置: 查询统一走云端后端, Henrik Key 只存服务器,
+  /// 会员次数由服务器控制. 未配置时查询直接拒绝, 不回落直连.
+  String? backendBaseUrl;
+
+  /// 后端用户登录后得到的 JWT (仅存本机). 密码本身绝不保存.
+  String? backendToken;
+
+  bool get useBackend =>
+      backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty;
+  bool get backendLoggedIn =>
+      backendToken != null && backendToken!.trim().isNotEmpty;
   bool saveRecent = true;
   List<String> recentSearches = [];
 
@@ -29,6 +52,33 @@ class AppState extends ChangeNotifier {
   bool isLoading = false;
   HenrikException? lastError;
   String? lastQueryRiotId;
+
+  /// 后端返回的会员次数 (v1.2 只有后端模式).
+  /// 免费: quotaRemaining 为今日还可查询的完整查询次数 (每天 5 次,
+  /// 北京时间 00:00 重置); PRO: quotaRemaining 为 null (不限次).
+  /// 次数由后端统一计算, 客户端只显示, 不自己算.
+  int? quotaRemaining;
+  int quotaTotal = 5;
+  String? quotaPlan;
+
+  /// 从后端拉取最新剩余次数 (后端代理模式且已登录时).
+  Future<void> fetchQuota() async {
+    if (!useBackend || !backendLoggedIn) return;
+    final client = api;
+    try {
+      final q = await client.fetchMembership();
+      if (q != null) {
+        quotaRemaining = q.remaining;
+        quotaTotal = q.total;
+        quotaPlan = q.plan;
+        notifyListeners();
+      }
+    } catch (_) {
+      // 取不到不阻塞查询: 次数显示缺省即可.
+    } finally {
+      client.dispose();
+    }
+  }
 
   /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供报错页/设置页展示).
   NetworkDiag? lastNetDiag;
@@ -47,7 +97,10 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  HenrikApi get api => HenrikApi(apiKey: apiKey);
+  HenrikApi get api => HenrikApi(
+      apiKey: apiKey,
+      backendBaseUrl: backendBaseUrl,
+      backendToken: backendToken);
 
   String t(String key, {Map<String, String>? params}) =>
       tr(locale, key, params: params);
@@ -59,6 +112,8 @@ class AppState extends ChangeNotifier {
     localeManual = prefs.getBool(_kLocaleManual) ?? false;
     region = prefs.getString(_kRegion) ?? region;
     apiKey = prefs.getString(_kApiKey);
+    backendBaseUrl = prefs.getString(_kBackendUrl);
+    backendToken = prefs.getString(_kBackendToken);
     saveRecent = prefs.getBool(_kSaveRecent) ?? true;
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
@@ -76,6 +131,62 @@ class AppState extends ChangeNotifier {
     } else {
       await prefs.setString(_kApiKey, apiKey!);
     }
+    if (backendBaseUrl == null) {
+      await prefs.remove(_kBackendUrl);
+    } else {
+      await prefs.setString(_kBackendUrl, backendBaseUrl!);
+    }
+    if (backendToken == null) {
+      await prefs.remove(_kBackendToken);
+    } else {
+      await prefs.setString(_kBackendToken, backendToken!);
+    }
+  }
+
+  Future<void> setBackendBaseUrl(String? url, SharedPreferences prefs) async {
+    backendBaseUrl =
+        (url == null || url.trim().isEmpty) ? null : url.trim();
+    await _save(prefs);
+    notifyListeners();
+  }
+
+  /// 后端用户登录: POST {baseUrl}/api/v1/users/login.
+  /// 成功只保存返回的 JWT, 密码不保存、不留痕.
+  /// 返回 null 表示成功, 否则返回错误说明 (英文原文截断, 供界面展示).
+  Future<String?> backendLogin(
+      String email, String password, SharedPreferences prefs) async {
+    if (!useBackend) return 'Backend URL not set';
+    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    try {
+      final res = await http
+          .post(Uri.parse('$base/api/v1/users/login'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: jsonEncode({'email': email.trim(), 'password': password}))
+          .timeout(const Duration(seconds: 60));
+      if (res.statusCode != 200) {
+        return 'HTTP ${res.statusCode}';
+      }
+      final decoded = jsonDecode(res.body);
+      final token = decoded is Map<String, dynamic>
+          ? decoded['accessToken'] as String?
+          : null;
+      if (token == null || token.isEmpty) return 'No access token returned';
+      backendToken = token;
+      await _save(prefs);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString().replaceAll('\n', ' ').trim();
+    }
+  }
+
+  Future<void> backendLogout(SharedPreferences prefs) async {
+    backendToken = null;
+    await _save(prefs);
+    notifyListeners();
   }
 
   Future<void> setLocale(String code, SharedPreferences prefs) async {
@@ -98,6 +209,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 仅开发者测试模式使用 (编译开关 VALORANT_DIRECT_MODE 打开时).
+  /// 正式版 UI 不调用本方法, 也不提供填写本机 Key 的入口.
+  /// 保留本方法是为了不丢失旧版已保存的值、以及测试覆盖直连路径.
   Future<void> setApiKey(String? key, SharedPreferences prefs) async {
     apiKey = (key == null || key.trim().isEmpty) ? null : key.trim();
     await _save(prefs);
@@ -138,13 +252,29 @@ class AppState extends ChangeNotifier {
     prefs.setStringList(_kRecent, recentSearches);
   }
 
-  /// 查询玩家: 账号 -> MMR -> 历史对局. 任一步失败即按错误种类显示专属界面.
-  /// 无 Key 时直接报 noKey, 不发任何请求.
+  /// 查询玩家 (一次新的主动查询).
+  /// v1.2: 走一次完整查询 POST /api/v1/query/complete, 成功扣
+  /// 1 次 (免费每天 5 次完整查询, 北京时间 00:00 重置); 失败不扣次.
+  /// 未配置后端地址、或未登录后端账号时直接拒绝, 不发任何请求,
+  /// 不回落直连. 任一步失败即按错误种类显示专属界面.
   Future<bool> searchPlayer(
       String riotId, String regionCode, SharedPreferences prefs) async {
     final parts = riotId.split('#');
     if (parts.length != 2 || parts[0].trim().isEmpty || parts[1].trim().isEmpty) {
       lastError = HenrikException(HenrikErrorKind.server, t('invalidRiotId'));
+      notifyListeners();
+      return false;
+    }
+    // 后端-only 门禁: 未配置/未登录时不发任何请求.
+    if (!useBackend) {
+      lastError = const HenrikException(
+          HenrikErrorKind.noKey, 'Backend required (backend-only build)');
+      notifyListeners();
+      return false;
+    }
+    if (!backendLoggedIn) {
+      lastError = const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
       notifyListeners();
       return false;
     }
@@ -156,16 +286,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final client = api;
     try {
-      var prof = await client.getAccount(name, tag);
-      try {
-        prof = await client.getMmr(prof, regionCode, name, tag);
-      } catch (_) {
-        // MMR 失败不阻塞主流程: 段位记为暂无数据, 其余继续.
+      final result =
+          await client.lookupComplete(name, tag, regionCode);
+      profile = result.profile;
+      matches = result.matches;
+      stats = _aggregate(result.matches);
+      if (result.quota != null) {
+        quotaRemaining = result.quota!.remaining;
+        quotaTotal = result.quota!.total;
+        quotaPlan = result.quota!.plan;
       }
-      final list = await client.getMatches(regionCode, name, tag, size: 20);
-      profile = prof;
-      matches = list;
-      stats = _aggregate(list);
       _addRecent(riotId, prefs);
       return true;
     } on HenrikException catch (e) {
@@ -176,6 +306,57 @@ class AppState extends ChangeNotifier {
       lastNetDiag = client.lastDiag;
       client.dispose();
       notifyListeners();
+    }
+  }
+
+  /// 刷新已完成的查询页面 (玩家页右上角刷新按钮).
+  /// 读已完成的查询结果, 不扣次数 (refresh=true, 后端不调 Henrik);
+  /// 若后端没有该玩家的已完成结果, 回退为一次新查询.
+  /// 未配置后端/未登录时直接拒绝 (与 searchPlayer 同样的门禁).
+  Future<bool> refreshPlayer(
+      String riotId, String regionCode, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      return searchPlayer(riotId, regionCode, prefs);
+    }
+    final parts = riotId.split('#');
+    if (parts.length != 2 || parts[0].trim().isEmpty || parts[1].trim().isEmpty) {
+      return searchPlayer(riotId, regionCode, prefs);
+    }
+    final name = parts[0].trim();
+    final tag = parts[1].trim();
+    isLoading = true;
+    lastError = null;
+    notifyListeners();
+    final client = api;
+    var fellBack = false;
+    try {
+      final result = await client.lookupComplete(name, tag, regionCode,
+          refresh: true);
+      profile = result.profile;
+      matches = result.matches;
+      stats = _aggregate(result.matches);
+      if (result.quota != null) {
+        quotaRemaining = result.quota!.remaining;
+        quotaTotal = result.quota!.total;
+        quotaPlan = result.quota!.plan;
+      }
+      return true;
+    } on HenrikException catch (e) {
+      // 404 (后端无已完成结果) 时回退为一次新查询; 其余错误直接显示.
+      if (e.kind == HenrikErrorKind.notFound) {
+        fellBack = true;
+        client.dispose();
+        return searchPlayer(riotId, regionCode, prefs);
+      }
+      lastError = e;
+      return false;
+    } finally {
+      if (!fellBack) {
+        isLoading = false;
+        lastNetDiag = client.lastDiag;
+        client.dispose();
+        notifyListeners();
+      }
     }
   }
 
