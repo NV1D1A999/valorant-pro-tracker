@@ -30,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            // 正式签名: CI 通过环境变量传入 (KEYSTORE_PATH 由 KEYSTORE_BASE64
+            // secret 解码得到). 密钥库本身永不进仓库, 只存在 GitHub Secrets
+            // 与机主本地备份 ~/workspace/projects/valorant-signing/ 中.
+            // 换密钥会导致已安装用户无法覆盖安装, 所以此配置一经启用永不更换.
+            storeFile = System.getenv("KEYSTORE_PATH") ? file(System.getenv("KEYSTORE_PATH")) : null
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            // 有 KEYSTORE_PATH 时用正式签名; 本地开发无密钥时沿用 debug 签名,
+            // 保证 `flutter run --release` 仍可工作.
+            signingConfig = System.getenv("KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug
         }
     }
 }
