@@ -1,4 +1,5 @@
-// 本機代理端口自動探測 (v1.4.4) —— 僅作備援, 絕非首選.
+// 本機代理端口自動探測 (v1.4.4, v1.4.5 啟動並行探測) —— 僅作備援,
+// 絕非首選.
 //
 // 背景 (已驗證, 勿再誤判): Clash VPN (TUN) 模式本身並不會設定
 // Android 系統 HTTP 代理, 它在 IP 層攔截流量; 但系統代理仍可能
@@ -8,6 +9,9 @@
 // 回空 (本機沒有系統代理) 時, 才探測本機常用代理端口: 直連
 // onrender.com 會因本地 DNS 污染失敗, 經本機代理才能通.
 // Chrome 能通是因為它的流量走 TUN 介面, 不是因為有系統代理.
+// v1.4.5: 系統代理也可能「讀得到、連不上」(如 127.84.9.12:41825
+// EPERM), 所以啟動時也並行探測本機端口先快取起來 (見 detectAndApply
+// 的 probeEvenWithSystemProxy), 供代理失敗時的備援鏈用.
 //
 // 驗證標準: HTTP 200 且 body 同時含 '"ok":true' 與
 // 'valorant-pro-tracker-backend' (後端健康 JSON 的特徵), 隨便一個
@@ -79,7 +83,12 @@ class ProxyProbe {
   }
 
   /// 探測並寫入 config + 持久化 (啟動與設定頁「重新探測」共用):
-  /// - 僅 auto 模式、已啟用、且無系統代理時才探測; 否則不動.
+  /// - 僅 auto 模式、已啟用時才探測; 否則不動.
+  /// - 預設 (probeEvenWithSystemProxy=false): 有系統代理時不探測
+  ///   (系統代理就是首選, 探測只是無系統代理時的備援).
+  /// - v1.4.5: probeEvenWithSystemProxy=true 時, 有系統代理也探測
+  ///   —— 系統代理可能讀得到、連不上 (如 127.84.9.12:41825 EPERM),
+  ///   備援鏈需要已探測端口先快取好; 啟動時與系統代理讀取並行跑.
   /// - 已有持久化端口時先單獨重驗: 成功就保留 (fast path);
   ///   失敗則清除已存端口, 再全量探測.
   /// - 全量探測成功寫入 config.probedPort 並持久化; 失敗則保持無端口.
@@ -89,11 +98,14 @@ class ProxyProbe {
     Uri healthUrl,
     SharedPreferences prefs, {
     ProxyProbeAttempt? attempt,
+    bool probeEvenWithSystemProxy = false,
   }) async {
     try {
       if (kIsWeb) return null;
       if (!config.enabled || config.mode != ProxyMode.auto) return null;
-      if (config.systemHost != null && config.systemPort != null) {
+      if (!probeEvenWithSystemProxy &&
+          config.systemHost != null &&
+          config.systemPort != null) {
         return null;
       }
       final stored = config.probedPort;
