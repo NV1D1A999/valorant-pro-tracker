@@ -347,6 +347,60 @@ List<KillEvent> filterKills(
   }).toList();
 }
 
+/// 击杀事件按回合分组 (v1.4.8, 用户 2026-12-04 要求: 每回合点开
+/// 就要看到这回合的击杀). 每组内按回合内时间升序, 无时间的排最后;
+/// roundNumber <= 0 的事件归入 0 号组 (不丢弃, 界面不显示为某回合).
+/// 返回 Map<回合号, 该回合击杀列表>.
+Map<int, List<KillEvent>> groupKillsByRound(List<KillEvent> kills) {
+  final grouped = <int, List<KillEvent>>{};
+  for (final k in sortKillsChronologically(kills)) {
+    grouped.putIfAbsent(k.roundNumber, () => []).add(k);
+  }
+  return grouped;
+}
+
+/// 单回合事件流里的一条 (v1.4.8): 击杀或安包/拆包, 二选一.
+/// 时间一律是回合内相对时间 (毫秒), 缺失为 null (排在最后, 界面
+/// 显示暂无数据, 不编造).
+class RoundEventItem {
+  final int? timeInRoundMs;
+  final KillEvent? kill;
+  final SpikeEvent? spike;
+  const RoundEventItem._(this.timeInRoundMs, this.kill, this.spike);
+  RoundEventItem.kill(KillEvent k)
+      : this._(k.timeInRoundMs, k, null);
+  RoundEventItem.spike(SpikeEvent s)
+      : this._(s.timeInRoundMs, null, s);
+}
+
+/// 某回合的统一事件流 (v1.4.8): 本回合击杀 + 安包/拆包事件按回合内
+/// 时间排成一条; 无时间的事件排在最后. kills 里 roundNumber 与本回合
+/// 不符的事件不计入 (不串回合).
+List<RoundEventItem> buildRoundEvents(
+    MatchRound round, List<KillEvent> allKills) {
+  final items = <RoundEventItem>[];
+  for (final k in allKills) {
+    if (k.roundNumber == round.roundNumber) {
+      items.add(RoundEventItem.kill(k));
+    }
+  }
+  for (final s in round.plantEvents) {
+    items.add(RoundEventItem.spike(s));
+  }
+  for (final s in round.defuseEvents) {
+    items.add(RoundEventItem.spike(s));
+  }
+  items.sort((a, b) {
+    final ta = a.timeInRoundMs;
+    final tb = b.timeInRoundMs;
+    if (ta == null && tb == null) return 0;
+    if (ta == null) return 1;
+    if (tb == null) return -1;
+    return ta.compareTo(tb);
+  });
+  return items;
+}
+
 /// 时间线里出现过的回合 (升序去重, 供回合筛选下拉用).
 List<int> killRounds(List<KillEvent> kills) {
   final rounds = kills.map((k) => k.roundNumber).toSet().toList()..sort();
