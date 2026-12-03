@@ -30,6 +30,23 @@ class AppState extends ChangeNotifier {
   HenrikException? lastError;
   String? lastQueryRiotId;
 
+  /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供报错页/设置页展示).
+  NetworkDiag? lastNetDiag;
+
+  /// 网络诊断小字 (本地化): 成功显示耗时, 失败显示错误类型 + 耗时 + 尝试次数.
+  String netDiagText() {
+    final d = lastNetDiag;
+    if (d == null) return t('netDiagNone');
+    if (d.kind == null) {
+      return t('netDiagOk', params: {'ms': '${d.durationMs}'});
+    }
+    return t('netDiagLine', params: {
+      'detail': t(d.kind!.titleKey),
+      'ms': '${d.durationMs}',
+      'tries': '${d.attempts}',
+    });
+  }
+
   HenrikApi get api => HenrikApi(apiKey: apiKey);
 
   String t(String key, {Map<String, String>? params}) =>
@@ -107,6 +124,7 @@ class AppState extends ChangeNotifier {
     stats = const PlayerStats();
     lastError = null;
     lastQueryRiotId = null;
+    lastNetDiag = null;
     notifyListeners();
   }
 
@@ -155,6 +173,7 @@ class AppState extends ChangeNotifier {
       return false;
     } finally {
       isLoading = false;
+      lastNetDiag = client.lastDiag;
       client.dispose();
       notifyListeners();
     }
@@ -234,8 +253,15 @@ class AppState extends ChangeNotifier {
     }
     final client = api;
     try {
-      return await client.getMatchDetail(matchId,
+      final detail = await client.getMatchDetail(matchId,
           currentName: profile!.name, currentTag: profile!.tag);
+      lastNetDiag = client.lastDiag;
+      notifyListeners();
+      return detail;
+    } catch (e) {
+      lastNetDiag = client.lastDiag;
+      notifyListeners();
+      rethrow;
     } finally {
       client.dispose();
     }
