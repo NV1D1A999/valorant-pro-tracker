@@ -1,7 +1,7 @@
 name: valorant_pro_tracker
 description: "VALORANT PRO TRACKER — professional esports data platform for VALORANT player stats (Flutter web + Android + iOS). v1.2: backend-only — all queries go through the cloud backend (Node.js + PostgreSQL), quota enforced server-side. No fake data, no IP, no faked live status."
 publish_to: "none"
-version: 1.4.5+12
+version: 1.4.6+13
 
 environment:
   sdk: ^3.5.0
