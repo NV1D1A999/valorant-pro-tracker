@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/localization.dart';
+import '../services/auth_api.dart';
+import '../services/auth_models.dart';
+import '../services/device_info.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
+import '../services/update_checker.dart';
 
 /// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
 /// 最近查询 (仅本机) / 查询结果.
@@ -18,6 +21,8 @@ class AppState extends ChangeNotifier {
   static const String _kApiKey = 'henrik_api_key';
   static const String _kBackendUrl = 'backend_base_url';
   static const String _kBackendToken = 'backend_user_token';
+  static const String _kBackendRefreshToken = 'backend_refresh_token';
+  static const String _kBackendEmail = 'backend_user_email';
   static const String _kRecent = 'recent_searches';
   static const String _kSaveRecent = 'save_recent';
 
@@ -37,6 +42,35 @@ class AppState extends ChangeNotifier {
 
   /// 后端用户登录后得到的 JWT (仅存本机). 密码本身绝不保存.
   String? backendToken;
+
+  /// 刷新 Token (仅存本机, 用于登出时撤销会话; 密码本身绝不保存).
+  String? refreshToken;
+
+  /// 当前登录账号邮箱 (仅存本机, 用于个人中心展示与改邮箱流程).
+  String? currentEmail;
+
+  /// 设备头缓存 (首次解析后复用; 登录/注册前 await ensureDeviceHeaders).
+  Map<String, String>? _deviceHeadersCache;
+
+  /// 登录/注册/刷新随请求带的设备头 (X-Device-Id / Name / Type).
+  /// 首次调用时解析并缓存; 解析失败时返回空 (不阻塞登录).
+  Future<Map<String, String>> ensureDeviceHeaders(
+      SharedPreferences prefs) async {
+    if (_deviceHeadersCache != null) return _deviceHeadersCache!;
+    try {
+      final info = DeviceInfo(prefs);
+      _deviceHeadersCache = await info.headers();
+    } catch (_) {
+      _deviceHeadersCache = {};
+    }
+    return _deviceHeadersCache!;
+  }
+
+  /// 邮箱认证 API (POST /api/v1/auth/*, 契约 §1.3).
+  AuthApi get authApi => AuthApi(
+        backendBaseUrl: backendBaseUrl ?? '',
+        deviceHeadersProvider: () => _deviceHeadersCache ?? {},
+      );
 
   bool get useBackend =>
       backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty;
@@ -83,6 +117,15 @@ class AppState extends ChangeNotifier {
   /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供报错页/设置页展示).
   NetworkDiag? lastNetDiag;
 
+  /// 待处理的更新 (启动检查发现新版后设置; 强制更新时主界面显示横幅).
+  /// 普通更新用户点「稍后再说」后清除, 下次启动重新检查 (不持久化"不再提醒").
+  UpdateInfo? pendingUpdate;
+
+  void setPendingUpdate(UpdateInfo? info) {
+    pendingUpdate = info;
+    notifyListeners();
+  }
+
   /// 网络诊断小字 (本地化): 成功显示耗时, 失败显示错误类型 + 耗时 + 尝试次数.
   String netDiagText() {
     final d = lastNetDiag;
@@ -114,6 +157,8 @@ class AppState extends ChangeNotifier {
     apiKey = prefs.getString(_kApiKey);
     backendBaseUrl = prefs.getString(_kBackendUrl);
     backendToken = prefs.getString(_kBackendToken);
+    refreshToken = prefs.getString(_kBackendRefreshToken);
+    currentEmail = prefs.getString(_kBackendEmail);
     saveRecent = prefs.getBool(_kSaveRecent) ?? true;
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
@@ -141,6 +186,16 @@ class AppState extends ChangeNotifier {
     } else {
       await prefs.setString(_kBackendToken, backendToken!);
     }
+    if (refreshToken == null) {
+      await prefs.remove(_kBackendRefreshToken);
+    } else {
+      await prefs.setString(_kBackendRefreshToken, refreshToken!);
+    }
+    if (currentEmail == null) {
+      await prefs.remove(_kBackendEmail);
+    } else {
+      await prefs.setString(_kBackendEmail, currentEmail!);
+    }
   }
 
   Future<void> setBackendBaseUrl(String? url, SharedPreferences prefs) async {
@@ -150,43 +205,175 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 后端用户登录: POST {baseUrl}/api/v1/users/login.
-  /// 成功只保存返回的 JWT, 密码不保存、不留痕.
-  /// 返回 null 表示成功, 否则返回错误说明 (英文原文截断, 供界面展示).
-  Future<String?> backendLogin(
+  /// 后端用户注册: POST /api/v1/auth/register (带设备头).
+  /// 成功只返回验证信息, 不直接登录 (必须先验证邮箱).
+  /// 失败抛 AuthException (调用方按码显示真实文案).
+  Future<RegisterResult> register(
       String email, String password, SharedPreferences prefs) async {
-    if (!useBackend) return 'Backend URL not set';
-    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    if (!useBackend) throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    await ensureDeviceHeaders(prefs);
+    final api = authApi;
     try {
-      final res = await http
-          .post(Uri.parse('$base/api/v1/users/login'),
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-              },
-              body: jsonEncode({'email': email.trim(), 'password': password}))
-          .timeout(const Duration(seconds: 60));
-      if (res.statusCode != 200) {
-        return 'HTTP ${res.statusCode}';
-      }
-      final decoded = jsonDecode(res.body);
-      final token = decoded is Map<String, dynamic>
-          ? decoded['accessToken'] as String?
-          : null;
-      if (token == null || token.isEmpty) return 'No access token returned';
-      backendToken = token;
+      return await api.register(email, password);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 后端用户登录: POST /api/v1/auth/login (带设备头).
+  /// 成功只保存返回的 access/refresh Token 与邮箱, 密码不保存、不留痕.
+  /// 未验证邮箱抛 403 EMAIL_NOT_VERIFIED (调用方引导去验证).
+  Future<LoginResult> loginWithEmail(
+      String email, String password, SharedPreferences prefs) async {
+    if (!useBackend) throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    await ensureDeviceHeaders(prefs);
+    final api = authApi;
+    try {
+      final result = await api.login(email, password);
+      backendToken = result.accessToken;
+      refreshToken = result.refreshToken;
+      currentEmail = result.email ?? email.trim();
       await _save(prefs);
       notifyListeners();
+      return result;
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 旧版 backendLogin 兼容壳: 返回 null 表示成功, 否则返回错误说明.
+  /// 新页面优先用 loginWithEmail (抛 AuthException, 可按码处理).
+  Future<String?> backendLogin(
+      String email, String password, SharedPreferences prefs) async {
+    try {
+      await loginWithEmail(email, password, prefs);
       return null;
+    } on AuthException catch (e) {
+      return e.message;
     } catch (e) {
       return e.toString().replaceAll('\n', ' ').trim();
     }
   }
 
+  /// 后端用户退出: 先调 POST /api/v1/auth/logout 撤销服务端会话
+  /// (尽力调用, 失败也不阻塞), 再清本地 Token 与邮箱.
   Future<void> backendLogout(SharedPreferences prefs) async {
+    final api = authApi;
+    try {
+      await api.logout(refreshToken);
+    } finally {
+      api.dispose();
+    }
     backendToken = null;
+    refreshToken = null;
+    currentEmail = null;
     await _save(prefs);
     notifyListeners();
+  }
+
+  /// 我的设备会话列表 (GET /api/v1/users/me/sessions).
+  Future<List<UserSession>> fetchSessions() async {
+    if (!useBackend || !backendLoggedIn) return [];
+    final api = authApi;
+    try {
+      return await api.fetchSessions(backendToken!);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 撤销一个自己的会话. 返回 true 表示被撤销的是当前会话,
+  /// 调用方据此清本地登录态 (退出登录).
+  Future<bool> revokeSession(
+      String sessionId, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) return false;
+    final api = authApi;
+    try {
+      final revokedCurrent =
+          await api.revokeSession(backendToken!, sessionId);
+      if (revokedCurrent) {
+        backendToken = null;
+        refreshToken = null;
+        currentEmail = null;
+        await _save(prefs);
+        notifyListeners();
+      }
+      return revokedCurrent;
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 修改绑定邮箱第 1 步: 向当前邮箱发验证码 (purpose=change_email).
+  Future<void> requestEmailChange(String newEmail) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      await api.requestEmailChange(backendToken!, newEmail);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 修改绑定邮箱第 2 步: 验证当前邮箱验证码 (10 分钟内有效).
+  Future<void> verifyCurrentEmail(String code) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      await api.verifyCurrentEmail(backendToken!, code);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 修改绑定邮箱第 3 步 (前半): 向新邮箱发验证码.
+  /// 返回 resendAfterSeconds (60 秒内重发受限).
+  Future<int> sendNewEmailCode(String newEmail) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      return await api.sendNewEmailCode(backendToken!, newEmail);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 修改绑定邮箱第 3 步 (后半): 验新邮箱码 + 改邮箱.
+  /// 成功后更新本地绑定邮箱; user id、会员、订单、查询记录不受影响.
+  Future<void> confirmEmailChange(
+      String newEmail, String code, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      await api.confirmEmailChange(backendToken!, newEmail, code);
+      currentEmail = newEmail.trim();
+      await _save(prefs);
+      notifyListeners();
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 系统公告 (GET /api/v1/notices?audience=tracker, 公开).
+  /// 拉不到时返回空列表 (不阻塞个人中心), 不编造公告.
+  Future<List<SystemNotice>> fetchNotices() async {
+    if (!useBackend) return [];
+    final api = authApi;
+    try {
+      return await api.fetchNotices(audience: 'tracker');
+    } catch (_) {
+      return [];
+    } finally {
+      api.dispose();
+    }
   }
 
   Future<void> setLocale(String code, SharedPreferences prefs) async {
