@@ -1,14 +1,19 @@
+import 'dart:async';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/localization.dart';
 import 'pages/history_page.dart';
 import 'pages/search_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/stats_page.dart';
+import 'services/update_checker.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'widgets/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +27,8 @@ void main() async {
         systemLocale.languageCode, systemLocale.countryCode),
     prefs,
   );
+  // 设备头预解析 (不阻塞启动; 登录/注册前会再次确保已解析).
+  unawaited(state.ensureDeviceHeaders(prefs));
   runApp(ValorantProTrackerApp(state: state, prefs: prefs));
 }
 
@@ -95,6 +102,62 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _updateChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 启动后首帧检查更新 (v1.3): 有新版才弹窗/横幅, 无新版与检查失败均静默跳过.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
+  }
+
+  Future<void> _checkUpdate() async {
+    if (_updateChecked) return;
+    _updateChecked = true;
+    final st = widget.state;
+    if (!st.useBackend) return; // 未配置后端时不检查
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final buildNumber = int.tryParse(info.buildNumber) ?? 0;
+      final checker =
+          UpdateChecker(backendBaseUrl: st.backendBaseUrl!);
+      final update = await checker.check(buildNumber: buildNumber);
+      checker.dispose();
+      if (update == null || !mounted) return;
+      st.setPendingUpdate(update);
+      if (kIsWeb) return; // Web 只显示顶部横幅提示刷新, 不弹窗
+      await showUpdateDialog(
+        context: context,
+        info: update,
+        currentVersion: info.version,
+        currentBuildNumber: buildNumber,
+        checker: UpdateChecker(backendBaseUrl: st.backendBaseUrl!),
+      );
+      // 普通更新用户点「稍后再说」后清除待处理标记, 下次启动重新检查
+      // (不持久化"不再提醒"); 强制更新与 Web 横幅保留.
+      if (mounted && !update.forceUpdate) {
+        st.setPendingUpdate(null);
+      }
+    } catch (_) {
+      // 检查失败静默跳过.
+    }
+  }
+
+  void _showPendingUpdate() {
+    final st = widget.state;
+    final update = st.pendingUpdate;
+    if (update == null || !st.useBackend) return;
+    PackageInfo.fromPlatform().then((info) {
+      if (!mounted) return;
+      showUpdateDialog(
+        context: context,
+        info: update,
+        currentVersion: info.version,
+        currentBuildNumber: int.tryParse(info.buildNumber) ?? 0,
+        checker: UpdateChecker(backendBaseUrl: st.backendBaseUrl!),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,8 +171,20 @@ class _HomeShellState extends State<HomeShell> {
     return AnimatedBuilder(
       animation: st,
       builder: (context, _) {
+        // 更新横幅: Web 有新版即显示; Android/iOS 只在强制更新时持续显示.
+        final pending = st.pendingUpdate;
+        final showBanner = pending != null &&
+            (kIsWeb || pending.forceUpdate);
         return Scaffold(
-          body: IndexedStack(index: _index, children: pages),
+          body: Column(
+            children: [
+              if (showBanner)
+                UpdateBanner(info: pending, onTap: _showPendingUpdate),
+              Expanded(
+                child: IndexedStack(index: _index, children: pages),
+              ),
+            ],
+          ),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _index,
             onTap: (i) => setState(() => _index = i),
