@@ -1661,8 +1661,14 @@ class HenrikApi {
       if (headshots != null && totalShots > 0) {
         hsPct = headshots / totalShots * 100;
       }
-      // 伤害: v3 stats.damage_made; v4 stats.damage.dealt.
-      final damageMade = _asNum(stats?['damage_made'])?.toInt() ??
+      // 伤害 (v1.4.9, 缺陷 A): 真实 v3/v2 响应里 damage_made 在玩家
+      // 对象顶层 (与 stats 同级, 见 Henrik issue #62 真实响应),
+      // 不是 stats 里面 — 旧代码只读 stats.damage_made, 真机
+      // damage 恒为 null, 个人页场均 ADR 恒为「尚无资料」.
+      // 宽容读取: 顶层优先, 再兜底 stats 内各形态 (v4 damage.dealt).
+      final damageMade = _asNum(me?['damage_made'])?.toInt() ??
+          _asNum(_asMap(me?['damage'])?['dealt'])?.toInt() ??
+          _asNum(stats?['damage_made'])?.toInt() ??
           _asNum(_asMap(stats?['damage'])?['dealt'])?.toInt() ??
           _asNum(stats?['damage_dealt'])?.toInt();
       final mode = _readModeName(meta);
@@ -2080,6 +2086,12 @@ class HenrikApi {
       final deaths = _asNum(stats?['deaths'])?.toInt();
       final score = _asNum(stats?['score'])?.toInt();
       final puuid = (p['puuid'] ?? '').toString();
+      // 该局段位 (v1.4.9, 记分板队员行): v2/v3 响应自带 currenttier
+      // (数字) 与 currenttier_patched (名字); 有名字优先用名字,
+      // 只有数字时按段位表回退; 都没有为 null (不显示段位, 不猜).
+      final currentTier = _asNum(p['currenttier'])?.toInt();
+      final currentTierName = _asString(p['currenttier_patched']) ??
+          (currentTier != null ? tierNameFromId(currentTier) : null);
       // 特工图与卡面: 直接取响应里的 assets (无需 UUID 查表).
       final assets = _asMap(p['assets']);
       final agentAssets = _asMap(assets?['agent']);
@@ -2088,11 +2100,15 @@ class HenrikApi {
       final spent = _asMap(economy?['spent']);
       final loadout = _asMap(economy?['loadout_value']);
       // 伤害: rounds damage_events 求和优先 (更准), 无逐回合数据时
-      // 回退 stats.damage_made; 两者都没有则为 null (暂无数据).
+      // 回退玩家顶层 damage_made (真实 v2 响应位置, 见 Henrik
+      // issue #62), 再兜底 stats 内各形态; 都没有则为 null (暂无数据).
       final fromRounds = hasDamageEvents.contains(puuid);
       final damageMade = fromRounds
           ? roundsDamageByPuuid[puuid]
-          : _asNum(stats?['damage_made'])?.toInt();
+          : _asNum(p['damage_made'])?.toInt() ??
+              _asNum(_asMap(p['damage'])?['dealt'])?.toInt() ??
+              _asNum(stats?['damage_made'])?.toInt() ??
+              _asNum(_asMap(stats?['damage'])?['dealt'])?.toInt();
       parsed.add(MatchPlayer(
         name: (p['name'] ?? '').toString(),
         tag: (p['tag'] ?? '').toString(),
@@ -2109,9 +2125,14 @@ class HenrikApi {
         acs: computeAcs(score, roundsPlayed),
         combatScore: score,
         damageMade: damageMade,
-        damageReceived: _asNum(stats?['damage_received'])?.toInt(),
+        damageReceived: _asNum(p['damage_received'])?.toInt() ??
+            _asNum(_asMap(p['damage'])?['received'])?.toInt() ??
+            _asNum(stats?['damage_received'])?.toInt() ??
+            _asNum(_asMap(stats?['damage'])?['received'])?.toInt(),
         roundsDamage:
             fromRounds ? roundsDamageByPuuid[puuid] : null,
+        currentTier: currentTier,
+        currentTierName: currentTierName,
         damageFromRounds: fromRounds,
         headShots: headshots,
         bodyShots: body,
@@ -2153,6 +2174,8 @@ class HenrikApi {
               damageReceived: p.damageReceived,
               roundsDamage: p.roundsDamage,
               damageFromRounds: p.damageFromRounds,
+              currentTier: p.currentTier,
+              currentTierName: p.currentTierName,
               kd: p.kd,
               headshotPct: p.headshotPct,
               headShots: p.headShots,
@@ -2188,6 +2211,9 @@ class HenrikApi {
       matchId: matchId,
       mapName: _asString(meta['map']),
       mode: _asString(meta['mode']),
+      // 游戏时间 (v1.4.9, 记分板头): metadata.game_start (秒级时间戳).
+      startedAt: _parseGameStart(
+          meta['game_start'] ?? meta['game_start_patched']),
       // Phase 5 (截图问题 5): game_length 以秒为单位, 统一换算成毫秒
       // (之前直接当毫秒用, 对局详情页顶的时长同样显示成 0:02).
       durationMs: _gameLengthToMs(meta['game_length']),
