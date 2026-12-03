@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
+import '../services/match_stats.dart';
 import '../services/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/agent_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
+import '../widgets/kill_timeline.dart';
 import 'player_page.dart';
 
 /// 单局详情: 专业电竞记分板设计.
 /// 红 = 进攻方, 绿 = 防守方 (用户确认, 不是红蓝).
-/// 双方共 10 名玩家 (5v5), MVP 特殊标识, 点击玩家进其个人资料.
-/// 胜负用文字徽章 + 图标, 不单靠颜色 (避免与队伍红/绿混淆).
+/// 按实际 team 分组渲染, 非 5v5 模式按实际人数, 不强制 5v5.
+/// ACS = 总战斗分 / 回合数 (v1.4.4 修正, 之前误把 score 总分当 ACS).
+/// 特工图取 assets.agent.small, 头像取 assets.card.small.
+/// 伤害优先用 rounds[] damage_events 求和 (口径说明见 match_stats).
 class MatchDetailPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -31,6 +36,8 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
   MatchDetail? _detail;
   HenrikException? _error;
   bool _loading = true;
+  final Set<int> _expandedRounds = {};
+  bool _roundsExpanded = false;
 
   @override
   void initState() {
@@ -57,6 +64,12 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     if (ms == null) return '—';
     final totalSeconds = ms ~/ 1000;
     return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  String _fmtTimeInRound(int ms) {
+    final s = ms ~/ 1000;
+    final tenths = (ms % 1000) ~/ 100;
+    return '$s.$tenths s';
   }
 
   @override
@@ -95,54 +108,75 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
               .where((p) => p.isCurrentUser)
               .cast<MatchPlayer?>()
               .firstWhere((p) => p != null, orElse: () => null);
+          final groups = groupPlayersByTeam(d.allPlayers);
+          final totals = teamTotals(d.allPlayers);
           return SingleChildScrollView(
             padding: const EdgeInsets.all(AppTheme.pagePadding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 记分板头: 地图 / 模式 / 时长 / 总击杀
+                // 记分板头: 地图 splash 背景 + 地图 / 模式 / 时长 / 比分
                 VCard(
-                  accentTop: true,
-                  child: Column(
-                    children: [
-                      Text(
-                        d.mapName ?? st.t('noData'),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
+                  padding: EdgeInsets.zero,
+                  child: ClipRRect(
+                    borderRadius:
+                        BorderRadius.circular(AppTheme.cardRadius),
+                    child: Stack(
+                      children: [
+                        MapSplashBackground(
+                          mapName: d.mapName,
+                          mapImage: d.mapImage,
+                          assets: st.valorantAssets,
+                          opacity: 0.22,
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${d.mode ?? ''} · ${_fmtDuration(d.durationMs)}',
-                        style: const TextStyle(
-                            color: AppTheme.textSecondary, fontSize: 13),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _teamScoreBox(
-                              st.t('attack'), attackScore, AppTheme.attackRed),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(':',
-                                style: TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppTheme.textMuted)),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              Text(
+                                d.mapName ?? st.t('noData'),
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${d.mode ?? ''} · ${_fmtDuration(d.durationMs)}',
+                                style: const TextStyle(
+                                    color: AppTheme.textSecondary,
+                                    fontSize: 13),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  _teamScoreBox(st.t('attack'), attackScore,
+                                      AppTheme.attackRed),
+                                  const Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 12),
+                                    child: Text(':',
+                                        style: TextStyle(
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.textMuted)),
+                                  ),
+                                  _teamScoreBox(st.t('defense'),
+                                      defenseScore, AppTheme.defenseGreen),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                st.t('redAttackGreenDefense'),
+                                style: const TextStyle(
+                                    fontSize: 11, color: AppTheme.textMuted),
+                              ),
+                            ],
                           ),
-                          _teamScoreBox(st.t('defense'), defenseScore,
-                              AppTheme.defenseGreen),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        st.t('redAttackGreenDefense'),
-                        style: const TextStyle(
-                            fontSize: 11, color: AppTheme.textMuted),
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -153,28 +187,19 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                       fontSize: 11, color: AppTheme.textMuted),
                 ),
                 const SizedBox(height: 12),
-                if (sideBySide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                          child: _teamColumn(
-                              st, d.attackers, st.t('attack'),
-                              AppTheme.attackRed)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                          child: _teamColumn(
-                              st, d.defenders, st.t('defense'),
-                              AppTheme.defenseGreen)),
-                    ],
-                  )
-                else ...[
-                  _teamColumn(st, d.attackers, st.t('attack'),
-                      AppTheme.attackRed),
+                // 个人总览 (查询玩家本人)
+                if (me != null) ...[
+                  _personalCard(st, d, me),
                   const SizedBox(height: 12),
-                  _teamColumn(st, d.defenders, st.t('defense'),
-                      AppTheme.defenseGreen),
                 ],
+                // 队伍对比
+                if (totals.length >= 2) ...[
+                  _teamComparisonCard(st, totals),
+                  const SizedBox(height: 12),
+                ],
+                // 队伍分栏: 按实际 team 分组, 红/蓝两栏并排 (宽屏),
+                // 其它队伍 (非 5v5 模式) 另起一栏.
+                ..._teamColumns(st, groups, sideBySide),
                 // 命中分布 (当前玩家的真实 shots 数据; 无则空状态)
                 if (me != null) ...[
                   const SizedBox(height: 12),
@@ -219,6 +244,41 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                     ),
                   ),
                 ],
+                // 武器击杀统计
+                if (d.weaponKills.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _weaponKillsCard(st, d),
+                ],
+                // 首杀 (每回合最早击杀推导)
+                if (d.firstBloods.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _firstBloodCard(st, d, me),
+                ],
+                // 击杀时间线 (v1.4.5): kills[] 逐条时间线, 回合/玩家/武器筛选,
+                // 时间均为回合内相对时间; 无击杀数据时卡片内显示暂无数据.
+                const SizedBox(height: 12),
+                KillTimelineCard(kills: d.kills, t: st.t),
+                // 逐回合 (查询玩家 + 点开看全员)
+                if (d.rounds.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _roundsCard(st, d, me),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  VCard(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.replay,
+                            size: 18, color: AppTheme.textSecondary),
+                        const SizedBox(width: 10),
+                        Text(
+                          '${st.t('perRound')}: ${st.t('noData')}',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppTheme.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Center(
                   child: Text(
@@ -246,10 +306,207 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     );
   }
 
+  /// 个人总览: K/D/A、ACS、战斗分、伤害、经济、攻守拆分.
+  Widget _personalCard(AppState st, MatchDetail d, MatchPlayer me) {
+    final split = me.teamId.isEmpty
+        ? null
+        : attackDefenseSplit(d.rounds, me.teamId);
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CardAvatar(
+                  cardSmallImage: me.cardSmallImage,
+                  name: me.name,
+                  size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      st.t('personalOverall'),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      me.riotId,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              AgentAvatar(
+                agentName: me.agentName,
+                imageUrl: me.agentImage,
+                assets: st.valorantAssets,
+                size: 40,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _miniStat(st.t('acs'), '${me.acs ?? '—'}'),
+              _miniStat(st.t('kd'), me.kd?.toStringAsFixed(2) ?? '—'),
+              _miniStat('${me.kills ?? '—'}/${me.deaths ?? '—'}/${me.assists ?? '—'}',
+                  st.t('kills')),
+              _miniStat(st.t('damage'), '${me.damageMade ?? '—'}'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _miniStat(st.t('combatScore'), '${me.combatScore ?? '—'}'),
+              _miniStat(st.t('economy'),
+                  me.economySpent != null ? '${me.economySpent}' : '—'),
+              _miniStat(st.t('loadoutValue'),
+                  me.loadoutValue != null ? '${me.loadoutValue}' : '—'),
+              _miniStat(
+                  st.t('headshotRate'),
+                  me.headshotPct != null
+                      ? '${me.headshotPct!.toStringAsFixed(0)}%'
+                      : '—'),
+            ],
+          ),
+          if (split != null &&
+              (split.attackRounds > 0 || split.defenseRounds > 0)) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _miniStat(st.t('attackSplit'),
+                    '${split.attackWon}/${split.attackRounds}'),
+                _miniStat(st.t('defenseSplit'),
+                    '${split.defenseWon}/${split.defenseRounds}'),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              // 攻守由 rounds[] 的 winning_team + 所在队伍推导 (加时回合不计入).
+              '${st.t('attackSplit')} ${split.attackWon}/${split.attackRounds} · ${st.t('defenseSplit')} ${split.defenseWon}/${split.defenseRounds}',
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textMuted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStat(String label, String value) {
+    return Column(
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+        const SizedBox(height: 4),
+        Text(value, style: AppTheme.num(15)),
+      ],
+    );
+  }
+
+  /// 队伍对比: 每队击杀 / 伤害 / 平均 ACS 合计.
+  Widget _teamComparisonCard(
+      AppState st, Map<String, TeamTotals> totals) {
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            st.t('teamComparison'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          ...totals.values.map((t) {
+            final color = t.teamId.toLowerCase() == 'red'
+                ? AppTheme.attackRed
+                : t.teamId.toLowerCase() == 'blue'
+                    ? AppTheme.defenseGreen
+                    : AppTheme.textSecondary;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                          color: color, shape: BoxShape.circle)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      t.teamId.isEmpty
+                          ? st.t('noData')
+                          : '${t.teamId} · ${t.playerCount}',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Text(
+                    '${st.t('kills')} ${t.kills ?? '—'} · ${st.t('damage')} ${t.damage ?? '—'} · ACS ${t.avgAcs?.toStringAsFixed(0) ?? '—'}',
+                    style: AppTheme.num(12),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// 队伍分栏: 红/蓝两栏 (宽屏并排), 其它队伍另起一栏.
+  List<Widget> _teamColumns(AppState st,
+      Map<String, List<MatchPlayer>> groups, bool sideBySide) {
+    final red = groups['Red'] ?? groups['red'] ?? [];
+    final blue = groups['Blue'] ?? groups['blue'] ?? [];
+    final others = groups.entries
+        .where((e) =>
+            e.key.toLowerCase() != 'red' && e.key.toLowerCase() != 'blue')
+        .expand((e) => e.value)
+        .toList();
+    final widgets = <Widget>[];
+    Widget redCol = _teamColumn(
+        st, red, st.t('attack'), AppTheme.attackRed);
+    Widget blueCol = _teamColumn(
+        st, blue, st.t('defense'), AppTheme.defenseGreen);
+    if (sideBySide && red.isNotEmpty && blue.isNotEmpty) {
+      widgets.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: redCol),
+          const SizedBox(width: 12),
+          Expanded(child: blueCol),
+        ],
+      ));
+    } else {
+      if (red.isNotEmpty) widgets.add(redCol);
+      if (red.isNotEmpty && blue.isNotEmpty) {
+        widgets.add(const SizedBox(height: 12));
+      }
+      if (blue.isNotEmpty) widgets.add(blueCol);
+    }
+    if (others.isNotEmpty) {
+      widgets.add(const SizedBox(height: 12));
+      widgets.add(_teamColumn(
+          st, others, st.t('playerHome'), AppTheme.textSecondary));
+    }
+    return widgets;
+  }
+
   Widget _teamColumn(
       AppState st, List<MatchPlayer> players, String title, Color color) {
     final sorted = [...players]
       ..sort((a, b) => (b.acs ?? -1).compareTo(a.acs ?? -1));
+    final isOwnTeam = players.any((p) => p.isCurrentUser);
     return VCard(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -258,7 +515,8 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
           Row(
             children: [
               Container(
-                  width: 8, height: 8,
+                  width: 8,
+                  height: 8,
                   decoration: BoxDecoration(
                       color: color, shape: BoxShape.circle)),
               const SizedBox(width: 8),
@@ -270,6 +528,24 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                   color: color,
                 ),
               ),
+              if (isOwnTeam) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppTheme.valorantRed.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    st.t('ownTeam'),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.valorantRed),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -288,30 +564,43 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
       children: [
         const SizedBox(width: 40),
         Expanded(child: Text(st.t('playerHome'), style: style)),
-        SizedBox(width: 52, child: Text(st.t('acs'), style: style, textAlign: TextAlign.right)),
-        SizedBox(width: 62, child: Text(st.t('kd'), style: style, textAlign: TextAlign.right)),
-        SizedBox(width: 52, child: Text(st.t('headshotRate'), style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 52,
+            child: Text(st.t('acs'),
+                style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 62,
+            child: Text(st.t('kd'),
+                style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 52,
+            child: Text(st.t('headshotRate'),
+                style: style, textAlign: TextAlign.right)),
       ],
     );
   }
 
   Widget _playerRow(BuildContext context, AppState st, MatchPlayer p) {
     return InkWell(
-      onTap: () async {
-        // 点击玩家进其个人资料: 查该 Riot ID.
-        final ok = await st.searchPlayer(p.riotId, st.region, widget.prefs);
-        if (!context.mounted) return;
-        if (ok) {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => PlayerPage(state: st, prefs: widget.prefs),
+      // 点人进档案 (v1.4.5): 只传身份进 PlayerPage, 由该页按 puuid
+      // (优先) 或 name+tag 自行加载并自持数据; 不再先写共享 AppState
+      // (旧 openPlayerLight 会覆盖当前档案, 导致返回后页面串位).
+      // 无 puuid 时 (极少数旧数据) 用 name+tag 回退.
+      onTap: () {
+        final identity = PlayerIdentity(
+          puuid: p.puuid.isEmpty ? null : p.puuid,
+          name: p.name,
+          tag: p.tag,
+        );
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => PlayerPage(
+              state: st,
+              prefs: widget.prefs,
+              identity: identity,
             ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(st.t('notFound'))),
-          );
-        }
+          ),
+        );
       },
       borderRadius: BorderRadius.circular(8),
       child: Container(
@@ -326,24 +615,11 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
             : null,
         child: Row(
           children: [
-            // 特工头像 (首字母占位; 真实特工图待 content 接口接入)
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: AppTheme.bgSecondary,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.border),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                (p.agentName ?? '?').isNotEmpty
-                    ? (p.agentName ?? '?')[0].toUpperCase()
-                    : '?',
-                style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.valorantRed),
-              ),
+            // 头像: 玩家卡面小图 (assets.card.small), 失败回退首字母.
+            CardAvatar(
+              cardSmallImage: p.cardSmallImage,
+              name: p.name,
+              size: 32,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -372,14 +648,35 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                       ],
                     ],
                   ),
-                  Text(
-                    '${p.agentName ?? st.t('noData')} · ${p.kills ?? '—'}/${p.deaths ?? '—'}/${p.assists ?? '—'}',
-                    style: const TextStyle(
-                        fontSize: 11, color: AppTheme.textSecondary),
+                  Row(
+                    children: [
+                      AgentAvatar(
+                        agentName: p.agentName,
+                        imageUrl: p.agentImage,
+                        assets: st.valorantAssets,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '#${p.tag} · ${p.agentName ?? st.t('noData')} · ${p.kills ?? '—'}/${p.deaths ?? '—'}/${p.assists ?? '—'}',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textSecondary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
-                  if (p.economySpent != null)
+                  if (p.economySpent != null || p.loadoutValue != null)
                     Text(
-                      '${st.t('economy')}: ${p.economySpent}',
+                      '${st.t('economy')}: ${p.economySpent ?? '—'} · ${st.t('loadoutValue')}: ${p.loadoutValue ?? '—'}',
+                      style: const TextStyle(
+                          fontSize: 10, color: AppTheme.textMuted),
+                    ),
+                  if (p.damageMade != null)
+                    Text(
+                      '${st.t('damage')}: ${p.damageMade}',
                       style: const TextStyle(
                           fontSize: 10, color: AppTheme.textMuted),
                     ),
@@ -411,6 +708,240 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 武器击杀统计 (全场 kills[] 按武器聚合, 图标来自响应自带资产).
+  Widget _weaponKillsCard(AppState st, MatchDetail d) {
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            st.t('weaponKills'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          ...d.weaponKills.take(8).map((w) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    if (w.iconUrl != null)
+                      Image.network(
+                        w.iconUrl!,
+                        width: 48,
+                        height: 18,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) =>
+                            const SizedBox(width: 48, height: 18),
+                      )
+                    else
+                      const SizedBox(width: 48, height: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(w.weaponName,
+                          style: const TextStyle(fontSize: 13)),
+                    ),
+                    Text('${w.kills}',
+                        style: AppTheme.num(13, w: FontWeight.w700)),
+                  ],
+                ),
+              )),
+        ],
+      ),
+    );
+  }
+
+  /// 首杀列表 (每回合 kills[] 最早 time_in_round 推导, 非原生字段).
+  Widget _firstBloodCard(AppState st, MatchDetail d, MatchPlayer? me) {
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            st.t('firstBlood'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          ...d.firstBloods.map((fb) {
+            final involvesMe = me != null &&
+                ((fb.killerName == me.name && fb.killerTag == me.tag) ||
+                    (fb.victimName == me.name && fb.victimTag == me.tag));
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 44,
+                    child: Text('R${fb.roundNumber}',
+                        style: AppTheme.num(12)),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${fb.killerName ?? '—'}#${fb.killerTag ?? ''} → ${fb.victimName ?? '—'}#${fb.victimTag ?? ''}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: involvesMe
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                        color: involvesMe
+                            ? AppTheme.valorantRed
+                            : AppTheme.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(_fmtTimeInRound(fb.timeInRoundMs),
+                      style: AppTheme.num(11)),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// 逐回合: 查询玩家的 damage / kills / score / economy, 点开看全员.
+  Widget _roundsCard(AppState st, MatchDetail d, MatchPlayer? me) {
+    return VCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () =>
+                setState(() => _roundsExpanded = !_roundsExpanded),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${st.t('perRound')} (${d.rounds.length})',
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Icon(
+                  _roundsExpanded
+                      ? Icons.expand_less
+                      : Icons.expand_more,
+                  color: AppTheme.textMuted,
+                ),
+              ],
+            ),
+          ),
+          if (_roundsExpanded) ...[
+            const SizedBox(height: 8),
+            ...d.rounds.map((r) {
+              final myStat = me == null
+                  ? null
+                  : r.playerStats
+                      .where((s) => s.puuid == me.puuid)
+                      .cast<RoundPlayerStat?>()
+                      .firstWhere((s) => s != null, orElse: () => null);
+              final expanded = _expandedRounds.contains(r.roundNumber);
+              return Column(
+                children: [
+                  InkWell(
+                    onTap: () => setState(() {
+                      if (expanded) {
+                        _expandedRounds.remove(r.roundNumber);
+                      } else {
+                        _expandedRounds.add(r.roundNumber);
+                      }
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 40,
+                            child: Text('${st.t('round')} ${r.roundNumber}',
+                                style: AppTheme.num(12)),
+                          ),
+                          Icon(
+                            r.winningTeam?.toLowerCase() == 'red'
+                                ? Icons.circle
+                                : Icons.circle_outlined,
+                            size: 10,
+                            color: r.winningTeam?.toLowerCase() == 'red'
+                                ? AppTheme.attackRed
+                                : AppTheme.defenseGreen,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              r.endType ?? '',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (myStat != null)
+                            Text(
+                              '${st.t('damage')} ${myStat.damageEventsSum ?? myStat.damage ?? '—'} · ${st.t('kills')} ${myStat.kills ?? '—'} · ACS ${myStat.score ?? '—'}',
+                              style: AppTheme.num(11),
+                            )
+                          else
+                            Text(st.t('noData'),
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.textMuted)),
+                          const SizedBox(width: 4),
+                          Icon(
+                            expanded
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 16,
+                            color: AppTheme.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (expanded)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8, bottom: 8),
+                      child: Column(
+                        children: r.playerStats.map((s) {
+                          final isMe = me != null && s.puuid == me.puuid;
+                          return Padding(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${s.name ?? '—'}#${s.tag ?? ''}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: isMe
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  '${st.t('damage')} ${s.damageEventsSum ?? s.damage ?? '—'} · ${st.t('kills')} ${s.kills ?? '—'} · ${s.score ?? '—'} · ${s.weapon ?? ''}',
+                                  style: AppTheme.num(11),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                ],
+              );
+            }),
+          ],
+        ],
       ),
     );
   }
