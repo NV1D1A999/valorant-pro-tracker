@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config.dart';
+import 'membership.dart';
 import 'models.dart';
 
 // HenrikDev API v4.6.0 (Swagger, 2026-12-03 已验证).
@@ -72,18 +73,29 @@ extension HenrikErrorKindLabel on HenrikErrorKind {
 
 /// 后端返回的会员次数 (GET /api/v1/users/me/membership).
 /// remaining 为 null 表示 PRO (不限次, 但仍受每分钟防刷限制).
+/// v1.3 补: 到期日 / 剩余天数 / 暂停 / 到期提醒 (契约 §1.4).
 class MembershipQuota {
   final String plan; // 'free' | 'pro'
   final int used;
   final int? remaining;
   final int total;
   final String? resetAt; // 下次北京时间 00:00 重置 (UTC ISO)
+  final DateTime? expiresAt;
+  final int daysRemaining; // 已过期为 0
+  final bool suspended; // 暂停中的会员视为免费
+  final bool remind3Days; // 剩余 <= 3 天且未过期
+  final bool remind1Day; // 剩余 <= 1 天且未过期
   const MembershipQuota({
     required this.plan,
     required this.used,
     required this.remaining,
     required this.total,
     this.resetAt,
+    this.expiresAt,
+    this.daysRemaining = 0,
+    this.suspended = false,
+    this.remind3Days = false,
+    this.remind1Day = false,
   });
   factory MembershipQuota.fromJson(Map<String, dynamic> j) =>
       MembershipQuota(
@@ -92,7 +104,18 @@ class MembershipQuota {
         remaining: (j['queriesRemainingToday'] as num?)?.toInt(),
         total: (j['dailyLimit'] as num?)?.toInt() ?? 5,
         resetAt: j['resetAt'] as String?,
+        expiresAt: j['expiresAt'] == null
+            ? null
+            : DateTime.tryParse(j['expiresAt'].toString()),
+        daysRemaining: (j['daysRemaining'] as num?)?.toInt() ?? 0,
+        suspended: j['suspended'] == true,
+        remind3Days: j['remind3Days'] == true,
+        remind1Day: j['remind1Day'] == true,
       );
+
+  /// 是否为有效 PRO (未暂停、未过期). 到期后后端自动返回 plan='free',
+  /// 客户端只按服务端返回判断, 不自己算过期.
+  bool get isProActive => plan == 'pro' && !suspended;
 }
 
 /// 一次完整查询的结果 (POST /api/v1/query/complete).
@@ -525,6 +548,137 @@ class HenrikApi {
       final decoded = jsonDecode(res.body);
       if (decoded is! Map<String, dynamic>) return null;
       return MembershipQuota.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- 会员系统 v1.3 (契约 §1.3-1.4) ----
+  // 价格、有效期、联系方式一律来自后端; 销售关闭时下单返回 503.
+
+  String get _backendBase =>
+      backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+
+  Map<String, String> get _backendAuthHeaders => {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ${backendToken!.trim()}',
+      };
+
+  bool get _backendAuthed =>
+      useBackend &&
+      backendToken != null &&
+      backendToken!.trim().isNotEmpty;
+
+  /// GET /api/v1/membership-plans (公开, 无需登录).
+  /// 只返回 enabled=true 的套餐. 未配置后端时返回 null.
+  Future<MembershipPlansResult?> fetchMembershipPlans() async {
+    if (!useBackend) return null;
+    try {
+      final res = await _client
+          .get(Uri.parse('$_backendBase/api/v1/membership-plans'),
+              headers: {'Accept': 'application/json'})
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      return MembershipPlansResult.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// GET /api/v1/contact-methods (公开, 无需登录).
+  /// 顺序固定 discord -> wechat -> qq. 未配置后端时返回 null.
+  Future<List<ContactMethod>?> fetchContactMethods() async {
+    if (!useBackend) return null;
+    try {
+      final res = await _client
+          .get(Uri.parse('$_backendBase/api/v1/contact-methods'),
+              headers: {'Accept': 'application/json'})
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final raw = decoded['contacts'] as List<dynamic>? ?? [];
+      final contacts = raw
+          .map((e) => ContactMethod.fromJson(e as Map<String, dynamic>))
+          .toList();
+      return sortContacts(contacts);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// POST /api/v1/orders (需登录).
+  /// 成功 201 返回订单 (含 applicationNo, 如 VIP-20261203-XXXXXX).
+  /// 销售关闭时后端返回 503 VIP_SALES_DISABLED; 套餐非法/停用 400.
+  /// 金额由服务端按套餐表取, 客户端不传金额.
+  /// 失败时抛 HenrikException (statusCode 带真实 HTTP 状态).
+  Future<VipOrder> submitOrder({
+    required String planCode,
+    required String paymentMethod, // 'alipay' | 'wechat'
+    String? paymentRef,
+    String? riotId,
+  }) async {
+    if (!_backendAuthed) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    final res = await _client
+        .post(Uri.parse('$_backendBase/api/v1/orders'),
+            headers: _backendAuthHeaders,
+            body: jsonEncode({
+              'planCode': planCode,
+              'paymentMethod': paymentMethod,
+              if (paymentRef != null && paymentRef.trim().isNotEmpty)
+                'paymentRef': paymentRef.trim(),
+              if (riotId != null && riotId.trim().isNotEmpty)
+                'riotId': riotId.trim(),
+            }))
+        .timeout(requestTimeout);
+    final decoded = _decodeJsonOrNull(res.body);
+    if (res.statusCode == 201 && decoded != null) {
+      return VipOrder.fromJson(decoded);
+    }
+    final code = decoded?['error']?.toString();
+    throw HenrikException(
+      res.statusCode == 503
+          ? HenrikErrorKind.server
+          : res.statusCode == 401
+              ? HenrikErrorKind.unauthorized
+              : HenrikErrorKind.server,
+      code ?? 'HTTP ${res.statusCode}',
+      statusCode: res.statusCode,
+    );
+  }
+
+  /// GET /api/v1/users/me/orders (需登录): 我的申请列表.
+  Future<List<VipOrder>> fetchMyOrders() async {
+    if (!_backendAuthed) return [];
+    try {
+      final res = await _client
+          .get(Uri.parse('$_backendBase/api/v1/users/me/orders'),
+              headers: _backendAuthHeaders)
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) return [];
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return [];
+      final raw = decoded['orders'] as List<dynamic>? ??
+          (decoded['data'] as List<dynamic>?) ??
+          [];
+      return raw
+          .map((e) => VipOrder.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Map<String, dynamic>? _decodeJsonOrNull(String body) {
+    try {
+      final d = jsonDecode(body);
+      return d is Map<String, dynamic> ? d : null;
     } catch (_) {
       return null;
     }
