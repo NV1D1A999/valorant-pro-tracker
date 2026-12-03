@@ -6,6 +6,7 @@
 // POST 重試正確、非連線錯誤不重試、設定讀寫預設值與持久化 (含模式).
 // MockClient 攔截全部請求, 不發真實請求.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -55,6 +56,27 @@ void main() {
       expect(
         proxyForUri(ProxyConfig(mode: ProxyMode.manual), _uri),
         'PROXY 127.0.0.1:7890',
+      );
+    });
+
+    test('auto 且無系統代理但有探測端口時用探測端口 (v1.4.4)', () {
+      expect(
+        proxyForUri(ProxyConfig(probedPort: 7897), _uri),
+        'PROXY 127.0.0.1:7897',
+      );
+    });
+
+    test('auto 時系統代理優先於探測端口 (v1.4.4)', () {
+      expect(
+        proxyForUri(
+          ProxyConfig(
+            systemHost: '10.0.0.1',
+            systemPort: 8080,
+            probedPort: 7897,
+          ),
+          _uri,
+        ),
+        'PROXY 10.0.0.1:8080',
       );
     });
 
@@ -272,6 +294,77 @@ void main() {
         utf8.decode((retried as http.Request).bodyBytes),
         body,
       );
+      client.close();
+    });
+  });
+
+  group('ProxyHttpClient.send: 偵測等待與路徑記錄 (v1.4.4)', () {
+    test('detectionFuture 未完成時不發請求, 完成後才發', () async {
+      final completer = Completer<void>();
+      final config = ProxyConfig();
+      config.detectionFuture = completer.future;
+      DateTime? proxyCalledAt;
+      final client = ProxyHttpClient(
+        config: config,
+        proxyClient: MockClient((_) async {
+          proxyCalledAt = DateTime.now();
+          return _ok('{}');
+        }),
+        directClient: MockClient((_) async => _ok('{}')),
+      );
+      final pending = client.get(_uri);
+      await Future.delayed(const Duration(milliseconds: 150));
+      expect(proxyCalledAt, isNull);
+      completer.complete();
+      final res = await pending;
+      expect(res.statusCode, 200);
+      expect(proxyCalledAt, isNotNull);
+      client.close();
+    });
+
+    test('經代理成功: 記錄代理路徑, 無失敗標記', () async {
+      final config = ProxyConfig(systemHost: '127.0.0.1', systemPort: 7891);
+      final client = ProxyHttpClient(
+        config: config,
+        proxyClient: MockClient((_) async => _ok('{}')),
+        directClient: MockClient((_) async => _ok('{}')),
+      );
+      await client.get(_uri);
+      expect(config.lastRouteKnown, isTrue);
+      expect(config.lastRouteHost, '127.0.0.1');
+      expect(config.lastRoutePort, 7891);
+      expect(config.lastProxyFailed, isFalse);
+      client.close();
+    });
+
+    test('代理失敗後直連重試成功: 記錄代理失敗, 保留代理路徑', () async {
+      final config = ProxyConfig(systemHost: '127.0.0.1', systemPort: 7891);
+      final client = ProxyHttpClient(
+        config: config,
+        proxyClient: MockClient((_) async {
+          throw const SocketException('proxy down');
+        }),
+        directClient: MockClient((_) async => _ok('{"ok":true}')),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 200);
+      expect(config.lastRouteHost, '127.0.0.1');
+      expect(config.lastRoutePort, 7891);
+      expect(config.lastProxyFailed, isTrue);
+      client.close();
+    });
+
+    test('直連: 路徑為空, 無失敗標記', () async {
+      final config = ProxyConfig();
+      final client = ProxyHttpClient(
+        config: config,
+        proxyClient: MockClient((_) async => _ok('{}')),
+        directClient: MockClient((_) async => _ok('{}')),
+      );
+      await client.get(_uri);
+      expect(config.lastRouteKnown, isTrue);
+      expect(config.lastRouteHost, isNull);
+      expect(config.lastProxyFailed, isFalse);
       client.close();
     });
   });
