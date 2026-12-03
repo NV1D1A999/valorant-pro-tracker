@@ -79,11 +79,19 @@ class PlayerProfile {
   final String? peakTierName;
   final int? peakTier;
   final int? elo; // v2/v3
+  /// MMR 端点是否成功返回过数据 (v1.4.8, 截图问题: 区分「未定级」
+  /// 与「没拉到」— 404 无记录时 withMmrUnranked() 置 true;
+  /// 其它失败 (网络/限流) 保持 false, 界面仍显示「暂无数据」).
+  final bool mmrLoaded;
 
   // MMR v2 by_season (当前赛季与历史最高是两个独立字段, 界面分别标注赛季).
   final String? currentSeasonId;
   final SeasonStats? currentSeason; // 当前赛季统计 (by_season 中取到的那一项)
   final String? peakSeasonId; // highest_rank.season (历史最高所属赛季)
+  /// v1.4.8 (Phase 3): by_season 全表 — 不再只保留当前赛季.
+  /// 按场次降序排列 (当前赛季通常场次最多, 排在最前面);
+  /// 为空表示上游未返回赛季数据, 界面显示「暂无数据」, 不编造.
+  final List<SeasonStats> seasons;
 
   const PlayerProfile({
     required this.name,
@@ -100,9 +108,11 @@ class PlayerProfile {
     this.peakTierName,
     this.peakTier,
     this.elo,
+    this.mmrLoaded = false,
     this.currentSeasonId,
     this.currentSeason,
     this.peakSeasonId,
+    this.seasons = const [],
   });
 
   String get riotId => '$name#$tag';
@@ -126,29 +136,97 @@ class PlayerProfile {
     );
   }
 
+  /// MMR 404 (无记录) 时的档案: 已确认该玩家没有段位记录,
+  /// 界面显示「未定级」而不是「暂无数据」.
+  PlayerProfile withMmrUnranked() {
+    return PlayerProfile(
+      name: name,
+      tag: tag,
+      puuid: puuid,
+      cardImage: cardImage,
+      cardSmallImage: cardSmallImage,
+      accountLevel: accountLevel,
+      region: region,
+      currentTier: 0,
+      currentTierName: _tierName(0),
+      mmrLoaded: true,
+    );
+  }
+
   PlayerProfile withMmr(Map<String, dynamic> j) {
     final data = _asMap(j['data']) ?? {};
-    final current = _asMap(data['current_data']);
-    final peak = _asMap(data['highest_rank']);
+    // v2 形态: current_data / highest_rank / by_season (map).
+    // v3 形态 (Henrik PHP SDK DTO 佐证: current.tier.name、
+    // peak.season): current / peak / seasons; 任一缺失即回退,
+    // 全程只用安全读取, 绝不 `as` 强制转型 (畸形 MMR 不能拖垮
+    // 整次查询 — _lookupCompleteViaBackend 里 withMmr 不在 try 内).
+    final current = _asMap(data['current_data']) ?? _asMap(data['current']);
+    final peak = _asMap(data['highest_rank']) ?? _asMap(data['peak']);
     String? tierName(int? id) => id == null ? null : _tierName(id);
-    // by_season: {seasonId: {wins, number_of_games, final_rank, ...}}.
-    // 当前赛季 id: current_data.season_id (v2 有时给 season); 没有时取
-    // 场次最多的赛季作为当前赛季 (启发式, 界面只标注赛季 id, 不编造名称).
-    final bySeasonRaw = _asMap(data['by_season']) ?? {};
-    final bySeason = <String, SeasonStats>{};
-    for (final entry in bySeasonRaw.entries) {
-      final s = _asMap(entry.value) ?? {};
-      final finalRank = (s['final_rank'] as num?)?.toInt();
-      bySeason[entry.key] = SeasonStats(
-        seasonId: entry.key,
-        wins: (s['wins'] as num?)?.toInt(),
-        games: (s['number_of_games'] as num?)?.toInt(),
-        finalRank: finalRank,
-        finalRankName: tierName(finalRank),
-      );
+    int? asInt(dynamic v) => v is num ? v.toInt() : null;
+    String? asStr(dynamic v) => v is String ? v : null;
+    // 当前段位 id: v2 currenttier; v3 current.tier.id 或 tier 名反查.
+    var currentTier = asInt(current?['currenttier']);
+    var currentTierName = tierName(currentTier);
+    final currentTierObj = _asMap(current?['tier']);
+    if (currentTier == null && currentTierObj != null) {
+      currentTier = asInt(currentTierObj['id']) ??
+          asInt(currentTierObj['tier']) ??
+          _tierIdByName(asStr(currentTierObj['name']));
+      currentTierName = asStr(currentTierObj['name']) ?? tierName(currentTier);
     }
-    var seasonId =
-        (current?['season_id'] ?? current?['season']) as String?;
+    // 当前段位名: v2 currenttierpatched; v3 tier.name (上面已取).
+    currentTierName ??= asStr(current?['currenttierpatched']);
+    // RR: v2 ranking_in_tier; v3 rr / ranking_in_tier.
+    final rankingInTier = asInt(current?['ranking_in_tier']) ??
+        asInt(current?['rr']);
+    // 最高段位: v2 highest_rank.tier (num); v3 peak.tier.id 或名反查.
+    var peakTier = asInt(peak?['tier']);
+    var peakTierName = tierName(peakTier);
+    final peakTierObj = _asMap(peak?['tier']);
+    if (peakTier == null && peakTierObj != null) {
+      peakTier = asInt(peakTierObj['id']) ??
+          asInt(peakTierObj['tier']) ??
+          _tierIdByName(asStr(peakTierObj['name']));
+      peakTierName = asStr(peakTierObj['name']) ?? tierName(peakTier);
+    }
+    peakTierName ??= asStr(peak?['patched_tier']);
+    final peakSeasonRaw = peak?['season'] ?? peak?['season_id'];
+    final peakSeasonId = asStr(peakSeasonRaw) ??
+        asStr(_asMap(peakSeasonRaw)?['id']) ??
+        asStr(_asMap(peakSeasonRaw)?['short']);
+    // by_season: v2 是 {seasonId: {...}}; v3 可能是 [{season_id, ...}].
+    final bySeason = <String, SeasonStats>{};
+    final bySeasonRaw = _asMap(data['by_season']);
+    if (bySeasonRaw != null) {
+      for (final entry in bySeasonRaw.entries) {
+        final s = _asMap(entry.value) ?? {};
+        final finalRank = asInt(s['final_rank']);
+        bySeason[entry.key] = SeasonStats(
+          seasonId: entry.key,
+          wins: asInt(s['wins']),
+          games: asInt(s['number_of_games']),
+          finalRank: finalRank,
+          finalRankName: tierName(finalRank),
+        );
+      }
+    } else {
+      for (final raw in _asList(data['seasons'])) {
+        final s = _asMap(raw);
+        if (s == null) continue;
+        final sid = asStr(s['season_id']) ?? asStr(s['season']);
+        if (sid == null) continue;
+        final finalRank = asInt(s['final_rank']);
+        bySeason[sid] = SeasonStats(
+          seasonId: sid,
+          wins: asInt(s['wins']),
+          games: asInt(s['number_of_games']),
+          finalRank: finalRank,
+          finalRankName: tierName(finalRank),
+        );
+      }
+    }
+    var seasonId = asStr(current?['season_id']) ?? asStr(current?['season']);
     SeasonStats? season;
     if (seasonId != null && bySeason.containsKey(seasonId)) {
       season = bySeason[seasonId];
@@ -158,6 +236,10 @@ class PlayerProfile {
           (b.games ?? 0) > (a.games ?? 0) ? b : a);
       seasonId = season.seasonId;
     }
+    // v1.4.8 (Phase 3): 保留 by_season 全表 (按场次降序), 供
+    // 「历史赛季表现」使用; 只保留当前赛季是 Phase 2 之前的做法.
+    final seasons = bySeason.values.toList()
+      ..sort((a, b) => (b.games ?? 0).compareTo(a.games ?? 0));
     return PlayerProfile(
       name: name,
       tag: tag,
@@ -166,18 +248,33 @@ class PlayerProfile {
       cardSmallImage: cardSmallImage,
       accountLevel: accountLevel,
       region: region,
-      currentTier: (current?['currenttier'] as num?)?.toInt(),
-      currentTierName: tierName((current?['currenttier'] as num?)?.toInt()),
-      rankingInTier: (current?['ranking_in_tier'] as num?)?.toInt(),
-      mmrChangeToLastGame:
-          (current?['mmr_change_to_last_game'] as num?)?.toInt(),
-      elo: (current?['elo'] as num?)?.toInt(),
-      peakTier: (peak?['tier'] as num?)?.toInt(),
-      peakTierName: tierName((peak?['tier'] as num?)?.toInt()),
-      peakSeasonId: (peak?['season'] ?? peak?['season_id']) as String?,
+      currentTier: currentTier,
+      currentTierName: currentTierName,
+      rankingInTier: rankingInTier,
+      mmrChangeToLastGame: asInt(current?['mmr_change_to_last_game']),
+      elo: asInt(current?['elo']),
+      peakTier: peakTier,
+      peakTierName: peakTierName,
+      peakSeasonId: peakSeasonId,
       currentSeasonId: seasonId,
       currentSeason: season,
+      seasons: seasons,
+      mmrLoaded: true,
     );
+  }
+
+  static List<dynamic> _asList(dynamic v) =>
+      v is List ? v : <dynamic>[];
+
+  /// 段位名 -> id 反查 (v3 MMR 只给 tier 名时用; 名称唯一, 精确匹配,
+  /// 忽略大小写; 查不到返回 null, 不猜).
+  static int? _tierIdByName(String? name) {
+    if (name == null || name.isEmpty) return null;
+    final lower = name.toLowerCase();
+    for (var i = 0; i < 28; i++) {
+      if (_tierName(i).toLowerCase() == lower) return i;
+    }
+    return null;
   }
 
   // 段位 id -> 名称 (Henrik v3 currenttier; 名称以 valorant-api.com / content 为准).
@@ -224,6 +321,9 @@ class MatchSummary {
   final int? combatScore; // stats.score 原始总战斗分 (ACS = 它 / 回合数)
   final int? roundsPlayed; // 双方 rounds_won 之和
   final int? damageMade; // v3 stats.damage_made (若返回)
+  /// 队伍模式 (v1.4.8): 死斗 / 升级模式等自由混战没有队伍胜负,
+  /// won 为 null 时不计入平局 (见 _aggregate); 未知模式默认按队伍模式.
+  final bool isTeamMode;
 
   const MatchSummary({
     required this.matchId,
@@ -249,6 +349,7 @@ class MatchSummary {
     this.combatScore,
     this.roundsPlayed,
     this.damageMade,
+    this.isTeamMode = true,
   });
 
   double? get kdRatio {
@@ -257,6 +358,15 @@ class MatchSummary {
       return kills! / deaths!;
     }
     return null;
+  }
+
+  /// 每场 ADR = 总伤害 / 回合数 (Phase 3, v1.4.8).
+  /// damage_made 或回合数缺失时为 null (暂无数据), 不用 0 冒充.
+  double? get adr {
+    if (damageMade == null || roundsPlayed == null || roundsPlayed! <= 0) {
+      return null;
+    }
+    return damageMade! / roundsPlayed!;
   }
 }
 
@@ -476,6 +586,11 @@ class MatchRound {
   final bool bombPlanted;
   final bool bombDefused;
   final List<RoundPlayerStat> playerStats;
+  /// v1.4.8: 安包/拆包事件 (rounds[].plant_events / defuse_events).
+  /// 每条含安装者/拆除者、位置 (点位字母)、回合内时间; 任一字段
+  /// 缺失即为 null, 界面只显示有的部分, 不编造.
+  final List<SpikeEvent> plantEvents;
+  final List<SpikeEvent> defuseEvents;
   const MatchRound({
     required this.roundNumber,
     this.winningTeam,
@@ -483,7 +598,39 @@ class MatchRound {
     this.bombPlanted = false,
     this.bombDefused = false,
     this.playerStats = const [],
+    this.plantEvents = const [],
+    this.defuseEvents = const [],
   });
+}
+
+/// 安包/拆包事件 (rounds[].plant_events / defuse_events 中的一条).
+/// isPlant=true 为安包, false 为拆包. timeInRoundMs 为回合内相对
+/// 时间 (毫秒); 位置只取点位字母 (A/B/C), 原始 x/y 坐标不对用户
+/// 显示 (无地图对照时坐标本身没有意义).
+class SpikeEvent {
+  final bool isPlant;
+  final String? puuid;
+  final String? playerName;
+  final String? playerTag;
+  final String? site;
+  final int? timeInRoundMs;
+  const SpikeEvent({
+    required this.isPlant,
+    this.puuid,
+    this.playerName,
+    this.playerTag,
+    this.site,
+    this.timeInRoundMs,
+  });
+
+  String get playerLabel {
+    if (playerName != null && playerName!.isNotEmpty) {
+      return playerTag != null && playerTag!.isNotEmpty
+          ? '$playerName#$playerTag'
+          : playerName!;
+    }
+    return '';
+  }
 }
 
 /// 图表用的聚合数据 (全部来自真实对局, 无数据时为空列表 -> 空状态).
@@ -505,6 +652,11 @@ class PlayerStats {
   final double? avgAcs;
   final double? headshotPct; // 待字段验证
   final double? avgKills;
+  /// Phase 3 (v1.4.8): 均 ADR / 均死亡 / 均助攻 — 均来自真实对局
+  /// 的 damage_made 与 K/D/A; 缺失时为 null (暂无数据).
+  final double? avgAdr;
+  final double? avgDeaths;
+  final double? avgAssists;
 
   const PlayerStats({
     this.kdTrend = const [],
@@ -524,6 +676,9 @@ class PlayerStats {
     this.avgAcs,
     this.headshotPct,
     this.avgKills,
+    this.avgAdr,
+    this.avgDeaths,
+    this.avgAssists,
   });
 
   bool get hasData => totalMatches > 0;
