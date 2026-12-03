@@ -27,14 +27,19 @@ class PlayerIdentity {
 
 /// 一页玩家档案的数据快照 (v1.4.5): PlayerPage 每页自持,
 /// 不写共享 AppState, 返回时上层页面数据不受影响.
+/// dataUpdatedAt: 这份数据最后一次从服务器取回的时间 (v1.4.6, 用于
+/// 「数据更新于」显示; 后端返回 completed_lookups.updated_at, 轻量
+/// 档案取本次拉取完成时间).
 class PlayerPageData {
   final PlayerProfile profile;
   final List<MatchSummary> matches;
   final PlayerStats stats;
+  final DateTime? dataUpdatedAt;
   const PlayerPageData({
     required this.profile,
     required this.matches,
     required this.stats,
+    this.dataUpdatedAt,
   });
 }
 
@@ -213,6 +218,9 @@ class MatchSummary {
   final double? kd;
   final int? acs; // score per round (score / rounds), 四舍五入取整
   final double? headshotPct; // 待字段验证: 若 API 未返回则为 null
+  final int? headShots; // shots.head (命中头部数, 用于加权总爆头率)
+  final int? bodyShots; // shots.body
+  final int? legShots; // shots.leg
   final int? combatScore; // stats.score 原始总战斗分 (ACS = 它 / 回合数)
   final int? roundsPlayed; // 双方 rounds_won 之和
   final int? damageMade; // v3 stats.damage_made (若返回)
@@ -235,6 +243,9 @@ class MatchSummary {
     this.kd,
     this.acs,
     this.headshotPct,
+    this.headShots,
+    this.bodyShots,
+    this.legShots,
     this.combatScore,
     this.roundsPlayed,
     this.damageMade,
@@ -331,6 +342,10 @@ class MatchDetail {
   final List<KillEvent> kills;
   final List<WeaponKillStat> weaponKills; // 全场按武器聚合
   final List<FirstBloodEvent> firstBloods; // 每回合首杀 (推导)
+  /// 响应是否携带安包/拆除事件字段 (v1.4.6): rounds[] 任意一回合含
+  /// bomb_planted/bomb_defused 键即为 true; 为 false 时页面显示
+  /// 「无事件数据」, 而不是把「没有安包」当成「有安包但未拆除」.
+  final bool bombEventsAvailable;
 
   const MatchDetail({
     required this.matchId,
@@ -348,6 +363,7 @@ class MatchDetail {
     this.kills = const [],
     this.weaponKills = const [],
     this.firstBloods = const [],
+    this.bombEventsAvailable = false,
   });
 
   List<MatchPlayer> get allPlayers => [...attackers, ...defenders];
@@ -484,6 +500,7 @@ class PlayerStats {
   final int totalMatches;
   final int wins;
   final int losses;
+  final int draws; // 平局/无结果 (won == null), 不计入败场 (v1.4.6)
   final double? avgKd;
   final double? avgAcs;
   final double? headshotPct; // 待字段验证
@@ -502,6 +519,7 @@ class PlayerStats {
     this.totalMatches = 0,
     this.wins = 0,
     this.losses = 0,
+    this.draws = 0,
     this.avgKd,
     this.avgAcs,
     this.headshotPct,
