@@ -3,6 +3,9 @@
 // 绝不显示真实时钟时间; 时间缺失显示「暂无数据」, 不编造.
 // 筛选: 回合 / 玩家 / 武器 (下拉, 可组合); 点击杀者或受害者名字
 // 即按该玩家筛选 (击杀者或受害者任一侧都算该玩家的事件).
+// v1.4.9: 选定玩家时每行标 击杀/阵亡 徽章 (同人击杀同人时双徽章),
+// 并在列表上方显示该玩家在当前筛选下的 击杀数 · 阵亡数 —— 阵亡
+// 事件本身一直都在 (filterKills 双侧匹配), 之前只是看不出区别.
 import 'package:flutter/material.dart';
 import '../services/match_stats.dart';
 import '../services/models.dart';
@@ -122,6 +125,28 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
               ],
             ),
             const SizedBox(height: 8),
+            // 选定玩家时: 该玩家在当前筛选下的击杀数 · 阵亡数 (v1.4.9).
+            if (_playerFilter != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Builder(builder: (context) {
+                  final counts = timelineKillDeathCounts(
+                      filtered, _playerFilter!);
+                  return Row(
+                    children: [
+                      _badge(t('timelineKill'), AppTheme.valorantRed),
+                      const SizedBox(width: 4),
+                      Text('${counts.kills}',
+                          style: AppTheme.num(13)),
+                      const SizedBox(width: 12),
+                      _badge(t('timelineDeath'), AppTheme.textSecondary),
+                      const SizedBox(width: 4),
+                      Text('${counts.deaths}',
+                          style: AppTheme.num(13)),
+                    ],
+                  );
+                }),
+              ),
             if (filtered.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -186,6 +211,12 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
               style: AppTheme.num(12),
             ),
           ),
+          // 选定玩家时: 击杀/阵亡徽章 (v1.4.9, 用户反馈).
+          if (_playerFilter != null) ...[
+            _relationBadge(
+                t, timelineRowRelation(k, _playerFilter!)),
+            const SizedBox(width: 6),
+          ],
           // Phase 5 (截图问题 7): 杀者/受害者上下两行排, 各占整行宽度,
           // 全名看得清 (之前左右并排挤在约一半宽度里, 全被截成
           // Sov... / NV1...); 点名字仍按该玩家筛选.
@@ -246,6 +277,48 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 击杀/阵亡徽章 (v1.4.9): 选定玩家时标在每行左侧; 既是击杀又是
+  /// 阵亡 (自杀/尖刺自伤) 时两个徽章上下并排; 与选中玩家无关的行
+  /// (正常筛选下不会出现) 不标徽章, 只占位保持对齐.
+  Widget _relationBadge(
+      KillTimelineTranslator t, ({bool isKill, bool isDeath}) rel) {
+    final chips = <Widget>[];
+    if (rel.isKill) {
+      chips.add(_badge(t('timelineKill'), AppTheme.valorantRed));
+    }
+    if (rel.isDeath) {
+      chips.add(_badge(t('timelineDeath'), AppTheme.textSecondary));
+    }
+    if (chips.isEmpty) return const SizedBox(width: 44);
+    return SizedBox(
+      width: 44,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: chips,
+      ),
+    );
+  }
+
+  Widget _badge(String label, Color color) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.15),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: color.withOpacity(0.5)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: color)),
       ),
     );
   }
