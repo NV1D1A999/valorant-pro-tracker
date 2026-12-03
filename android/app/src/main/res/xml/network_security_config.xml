@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网络安全配置 (v1.4.7): 香港 VPS 测试后端目前只有 HTTP (无域名、无 HTTPS),
+     Android 默认禁止明文流量, 须显式放行该 IP. 仅放行 47.82.110.117 这一个
+     地址, 其他地址仍走默认策略. 拿到域名并启用 HTTPS 后, 删除本文件并移除
+     AndroidManifest 里的 networkSecurityConfig 引用. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">47.82.110.117</domain>
+    </domain-config>
+</network-security-config>
