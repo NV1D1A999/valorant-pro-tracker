@@ -11,6 +11,13 @@ int? computeAcs(int? score, int? roundsPlayed) {
   return (score / roundsPlayed).round();
 }
 
+/// ADR = 总伤害 / 回合数, 四舍五入取整.
+/// damage 或 roundsPlayed 缺失 / 回合数 <= 0 时返回 null (暂无数据).
+int? computeAdr(int? damage, int? roundsPlayed) {
+  if (damage == null || roundsPlayed == null || roundsPlayed <= 0) return null;
+  return (damage / roundsPlayed).round();
+}
+
 /// 某场比赛的回合数 = 双方 rounds_won 之和.
 /// 任一队缺失时按已知的那队计, 两队都缺失返回 null.
 int? roundsPlayedFromTeams(int? redWon, int? blueWon) {
