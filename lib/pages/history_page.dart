@@ -23,12 +23,17 @@ class HistoryPage extends StatefulWidget {
   /// 覆盖显示时的标题 (玩家 Riot ID); 为 null 时显示「历史」.
   final String? playerLabel;
 
+  /// v1.4.6: 这批对局数据的更新时间 (后端 completed_lookups.updated_at);
+  /// 为 null 时读共享 AppState.dataUpdatedAt, 再为 null 时不显示该行.
+  final DateTime? dataUpdatedAt;
+
   const HistoryPage({
     super.key,
     required this.state,
     required this.prefs,
     this.matchesOverride,
     this.playerLabel,
+    this.dataUpdatedAt,
   });
 
   @override
@@ -52,14 +57,22 @@ class _HistoryPageState extends State<HistoryPage> {
     return '${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
+  /// 数据更新时间 (年月日 时:分, 供页顶「数据更新于」行).
+  String _fmtDateTime(DateTime? d) {
+    if (d == null) return '';
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final st = widget.state;
     return AnimatedBuilder(
       animation: st,
       builder: (context, _) {
-        // v1.4.5: 有覆盖列表时用它 (某玩家页自己的对局), 否则读共享档案.
+        // v1.4.6: 有覆盖列表时用它 (某玩家页自己的对局), 否则读共享档案.
         final all = widget.matchesOverride ?? st.matches;
+        // v1.4.6: 数据更新时间 — 覆盖列表优先用传入值, 否则读共享档案.
+        final updatedAt = widget.dataUpdatedAt ?? st.dataUpdatedAt;
         final modes = <String>{};
         final maps = <String>{};
         final agents = <String>{};
@@ -95,6 +108,20 @@ class _HistoryPageState extends State<HistoryPage> {
                       _filterChip(st, st.t('allAgents'), _agentFilter,
                           agents.toList(), (v) => setState(() => _agentFilter = v)),
                     ],
+                  ),
+                ),
+              // v1.4.6: 数据更新时间 (后端拉取时间); 未知时显示暂无数据.
+              if (all.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pagePadding),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${st.t('dataUpdatedAt')} ${updatedAt != null ? _fmtDateTime(updatedAt) : st.t('noData')}',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textMuted),
+                    ),
                   ),
                 ),
               Expanded(
