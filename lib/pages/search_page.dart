@@ -75,6 +75,11 @@ class _SearchPageState extends State<SearchPage> {
                     profile: prof,
                     matches: widget.state.matches,
                     stats: widget.state.stats,
+                    // Phase 5 (截图问题 4): 之前漏传 dataUpdatedAt, 搜完
+                    // 打开的个人页「资料更新于」永远是「尚无资料」, 而
+                    // 历史页因回退读共享 AppState.dataUpdatedAt 反而能
+                    // 显示 — 两页自相矛盾的根因就在这里.
+                    dataUpdatedAt: widget.state.dataUpdatedAt,
                   ),
           ),
         ),
