@@ -1,0 +1,458 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/henrik_api.dart';
+import '../services/models.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'player_page.dart';
+
+/// 排行榜页 (v1.4.8, 后端 1.2.8): 每赛区前 500 名 Radiant.
+///
+/// - 数据只来自后端快照 (GET /api/v1/leaderboard/{region}), App 不直连
+///   Henrik; 读榜不扣配额. 首次点开从未查过的玩家走完整查询扣 1 次,
+///   点之前用弹窗明说 (免费显示今日剩余次数, PRO 显示不限次).
+/// - 赛区 AP / NA / EU / KR / BR / LATAM 可切换, 赛区之间绝不混排;
+///   只显示当前赛季 (Henrik 排行榜无 Act 参数, 历史赛季未接入).
+/// - 排名变化只能由后端最近两次快照按 puuid 对比得出; 只有一笔快照时
+///   显示 "—" 并在页脚注明. 匿名行 (无 puuid、无名字) 置灰、不可点.
+/// - 初始载入前 100 名, 点"加载更多"每次 +100, 直至 500; 搜寻框只在
+///   已载入的 500 名内做本地过滤, 不发请求.
+/// - 商用许可未确认 (Henrik ticket-01342, 用户尚未确认发出): 本页只
+///   展示公开榜单快照, 不做批量玩家分析, 不拉取 500 名玩家的战绩.
+/// - 榜单是当前赛季快照, 不是生涯终身数据; 页脚标明数据来源与更新时间.
+class LeaderboardPage extends StatefulWidget {
+  final AppState state;
+  final SharedPreferences prefs;
+  const LeaderboardPage({super.key, required this.state, required this.prefs});
+
+  @override
+  State<LeaderboardPage> createState() => _LeaderboardPageState();
+}
+
+const _kRegions = ['ap', 'na', 'eu', 'kr', 'br', 'latam'];
+
+/// 段位 id -> 名称 (与 models.dart PlayerProfile._tierName 同表;
+/// 榜单前 500 名原则上全是 Radiant, 但以实际 tier 值为准, 不硬写).
+String _tierName(int? id) {
+  const tiers = [
+    'Unranked', 'Unranked', 'Unranked', // 0-2
+    'Iron 1', 'Iron 2', 'Iron 3',
+    'Bronze 1', 'Bronze 2', 'Bronze 3',
+    'Silver 1', 'Silver 2', 'Silver 3',
+    'Gold 1', 'Gold 2', 'Gold 3',
+    'Platinum 1', 'Platinum 2', 'Platinum 3',
+    'Diamond 1', 'Diamond 2', 'Diamond 3',
+    'Ascendant 1', 'Ascendant 2', 'Ascendant 3',
+    'Immortal 1', 'Immortal 2', 'Immortal 3',
+    'Radiant',
+  ];
+  if (id == null) return 'Unranked';
+  if (id >= 0 && id < tiers.length) return tiers[id];
+  return 'Unranked';
+}
+
+class _LeaderboardPageState extends State<LeaderboardPage> {
+  late String _region;
+  LeaderboardSnapshot? _snapshot;
+  bool _loading = true;
+  bool _loadFailed = false;
+  String _query = '';
+  int _visibleCount = 100;
+  DateTime? _lastRefreshAt;
+  final _searchController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _region = widget.state.region;
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    final snap = await widget.state.api.fetchLeaderboard(_region);
+    if (!mounted) return;
+    setState(() {
+      _snapshot = snap;
+      _loading = false;
+      _loadFailed = snap == null;
+      _visibleCount = 100;
+      _lastRefreshAt = DateTime.now();
+    });
+  }
+
+  void _switchRegion(String region) {
+    if (region == _region) return;
+    setState(() {
+      _region = region;
+      _query = '';
+      _searchController.clear();
+    });
+    widget.state.setRegion(region, widget.prefs);
+    _load();
+  }
+
+  /// 手动刷新节流: 10 秒内只能按一次 (后端读接口本身只读快照,
+  /// 过期才由后端在后台触发同步, 频繁按也不会多打 Henrik).
+  void _refresh() {
+    final last = _lastRefreshAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 10)) {
+      return;
+    }
+    _load();
+  }
+
+  List<LeaderboardEntry> get _filtered {
+    final snap = _snapshot;
+    if (snap == null) return const [];
+    return filterLeaderboardEntries(snap.players, _query);
+  }
+
+  String _fmtTime(DateTime? d) {
+    if (d == null) return '—';
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} '
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// 点榜单玩家进个人页: 先弹窗明说要扣 1 次查询 (免费显示今日剩余,
+  /// PRO 显示不限次; 剩余次数未知时只说扣 1 次, 不编数字).
+  /// 匿名行不调用本方法 (行本身不可点).
+  Future<void> _openPlayer(LeaderboardEntry entry) async {
+    final st = widget.state;
+    final isPro = st.quotaPlan == 'pro';
+    final remaining = st.quotaRemaining;
+    final String message;
+    if (isPro) {
+      message = st.t('leaderboardQuotaPro');
+    } else if (remaining != null) {
+      message = st.t('leaderboardQuotaCost', params: {
+        'remaining': '$remaining',
+        'total': '${st.quotaTotal}',
+      });
+    } else {
+      message = st.t('leaderboardQuotaCostUnknown');
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(entry.riotId),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(st.t('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(st.t('confirm')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final identity = PlayerIdentity(
+      puuid: (entry.puuid == null || entry.puuid!.isEmpty)
+          ? null
+          : entry.puuid,
+      name: entry.gameName ?? '',
+      tag: entry.tagLine ?? '',
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerPage(
+          state: st,
+          prefs: widget.prefs,
+          identity: identity,
+          region: _region,
+          leaderboardRank: entry.rank,
+          leaderboardRegion: _region,
+        ),
+      ),
+    );
+  }
+
+  Widget _rankChangeChip(LeaderboardEntry e) {
+    final st = widget.state;
+    if (e.isNew) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppTheme.valorantRed.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          st.t('leaderboardNew'),
+          style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.valorantRed),
+        ),
+      );
+    }
+    final c = e.rankChange;
+    if (c == null) return const Text('—', style: TextStyle(fontSize: 12, color: AppTheme.textMuted));
+    if (c == 0) return const Text('—', style: TextStyle(fontSize: 12, color: AppTheme.textMuted));
+    final up = c > 0;
+    return Text(
+      up ? '▲ $c' : '▼ ${-c}',
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: up ? Colors.green : Colors.red,
+      ),
+    );
+  }
+
+  Widget _row(LeaderboardEntry e, int index) {
+    final st = widget.state;
+    final isTop3 = e.rank <= 3 && _query.isEmpty;
+    final rankColor = e.rank == 1
+        ? const Color(0xFFFFD700)
+        : e.rank == 2
+            ? const Color(0xFFC0C0C0)
+            : e.rank == 3
+                ? const Color(0xFFCD7F32)
+                : AppTheme.textPrimary;
+    final name = e.isAnonymous
+        ? st.t('leaderboardAnonymous')
+        : e.riotId;
+    final tile = ListTile(
+      leading: SizedBox(
+        width: 36,
+        child: Text(
+          '#${e.rank}',
+          style: TextStyle(
+            fontSize: isTop3 ? 17 : 15,
+            fontWeight: FontWeight.w900,
+            color: rankColor,
+          ),
+        ),
+      ),
+      title: Text(
+        name,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: e.isAnonymous ? AppTheme.textMuted : AppTheme.textPrimary,
+        ),
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        '${_tierName(e.tier)} · ${st.t('leaderboardWins')} ${e.wins ?? '—'}',
+        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${e.rr} RR',
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary),
+              ),
+              _rankChangeChip(e),
+            ],
+          ),
+          if (!e.isAnonymous) ...[
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right,
+                size: 18, color: AppTheme.textMuted),
+          ],
+        ],
+      ),
+      onTap: e.isAnonymous ? null : () => _openPlayer(e),
+    );
+    return Opacity(opacity: e.isAnonymous ? 0.6 : 1.0, child: tile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) {
+        final snap = _snapshot;
+        final filtered = _filtered;
+        final searching = _query.isNotEmpty;
+        final shown =
+            searching ? filtered : filtered.take(_visibleCount).toList();
+        final canLoadMore =
+            !searching && filtered.length > _visibleCount;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(st.t('leaderboard')),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                tooltip: st.t('refresh'),
+                onPressed: _loading ? null : _refresh,
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              // 赛区切换 (六区, 绝不混排); 默认用 AppState 当前赛区.
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding, vertical: 8),
+                child: Row(
+                  children: _kRegions.map((r) {
+                    final selected = r == _region;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(r.toUpperCase()),
+                        selected: selected,
+                        onSelected: (_) => _switchRegion(r),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              // 搜寻框: 只在已载入的 500 名内本地过滤.
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding, vertical: 4),
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: st.t('leaderboardSearchHint'),
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 20),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              // 状态行: 当前赛季 + 更新时间 (+ 数据较旧提示).
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.pagePadding, vertical: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      st.t('leaderboardCurrentSeason'),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        snap == null
+                            ? ''
+                            : st.t('leaderboardUpdatedAt', params: {
+                                'time': _fmtTime(snap.fetchedAt),
+                              }),
+                        style: const TextStyle(
+                            fontSize: 12, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                    if (snap != null && snap.stale)
+                      Text(
+                        st.t('leaderboardStaleNote'),
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.orange),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _loadFailed
+                        ? StateScreen(
+                            icon: Icons.leaderboard,
+                            title: st.t('leaderboardLoadError'),
+                            desc: st.t('leaderboardSyncing'),
+                            actionLabel: st.t('leaderboardRetry'),
+                            onAction: _load,
+                          )
+                        : snap != null && snap.status == 'syncing'
+                            ? StateScreen(
+                                icon: Icons.leaderboard,
+                                title: st.t('leaderboardSyncing'),
+                                desc: st.t('leaderboardSourceNote'),
+                              )
+                            : searching && filtered.isEmpty
+                                ? StateScreen(
+                                    icon: Icons.search_off,
+                                    title:
+                                        st.t('leaderboardSearchNoResult'),
+                                    desc: '',
+                                  )
+                                : ListView.builder(
+                                    itemCount: shown.length +
+                                        (canLoadMore ? 1 : 0) +
+                                        1,
+                                    itemBuilder: (context, i) {
+                                      if (i < shown.length) {
+                                        return _row(shown[i], i);
+                                      }
+                                      if (canLoadMore && i == shown.length) {
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 12),
+                                          child: Center(
+                                            child: OutlinedButton(
+                                              onPressed: () => setState(() {
+                                                _visibleCount += 100;
+                                              }),
+                                              child: Text(st.t(
+                                                  'leaderboardLoadMore')),
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      // 页脚: 数据来源 + 排名变化说明 (诚实标注,
+                                      // 不是生涯终身数据, 只是当前赛季快照).
+                                      return Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            AppTheme.pagePadding,
+                                            12,
+                                            AppTheme.pagePadding,
+                                            24),
+                                        child: Text(
+                                          '${st.t('leaderboardSourceNote')}\n${st.t('leaderboardRankChangeNote')}',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              height: 1.6,
+                                              color: AppTheme.textMuted),
+                                        ),
+                                      );
+                                    },
+                                  ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
