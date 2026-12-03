@@ -17,6 +17,15 @@ http.Client createProxiedClient(ProxyConfig config) {
   return _ProxiedIoClient(inner);
 }
 
+/// 用固定代理字串建立客戶端 (v1.4.5 備援鏈用): findProxy 固定回傳
+/// [proxyString] ('PROXY host:port'), 不讀 ProxyConfig, 供一次重試
+/// 嘗試專用; 呼叫方用完即關閉 (見 ProxyHttpClient._sendViaProxy).
+http.Client createProxiedClientForProxy(String proxyString) {
+  final inner = io.HttpClient();
+  inner.findProxy = (_) => proxyString;
+  return _ProxiedIoClient(inner);
+}
+
 /// dart:io HttpClient 的薄包裝 (只轉發 method/url/headers/body,
 /// 回傳 StreamedResponse; 連線錯誤原樣拋出, 不包裝).
 class _ProxiedIoClient extends http.BaseClient {
