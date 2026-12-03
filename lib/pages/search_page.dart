@@ -103,7 +103,8 @@ class _SearchPageState extends State<SearchPage> {
       case HenrikErrorKind.notFound:
         icon = Icons.person_search;
         title = st.t('notFound');
-        desc = st.t('searchHint');
+        // v1.4.6: 明确说明是该赛区没有此玩家, 而不是泛泛的输入提示.
+        desc = st.t('regionNotFoundHint');
         break;
       case HenrikErrorKind.rateLimited:
         icon = Icons.timer_off_outlined;
