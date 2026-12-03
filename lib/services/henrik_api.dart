@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../config.dart';
 import 'models.dart';
 
 // HenrikDev API v4.6.0 (Swagger, 2026-12-03 已验证).
@@ -69,6 +70,47 @@ extension HenrikErrorKindLabel on HenrikErrorKind {
   }
 }
 
+/// 后端返回的会员次数 (GET /api/v1/users/me/membership).
+/// remaining 为 null 表示 PRO (不限次, 但仍受每分钟防刷限制).
+class MembershipQuota {
+  final String plan; // 'free' | 'pro'
+  final int used;
+  final int? remaining;
+  final int total;
+  final String? resetAt; // 下次北京时间 00:00 重置 (UTC ISO)
+  const MembershipQuota({
+    required this.plan,
+    required this.used,
+    required this.remaining,
+    required this.total,
+    this.resetAt,
+  });
+  factory MembershipQuota.fromJson(Map<String, dynamic> j) =>
+      MembershipQuota(
+        plan: (j['plan'] as String?) ?? 'free',
+        used: (j['queriesUsedToday'] as num?)?.toInt() ?? 0,
+        remaining: (j['queriesRemainingToday'] as num?)?.toInt(),
+        total: (j['dailyLimit'] as num?)?.toInt() ?? 5,
+        resetAt: j['resetAt'] as String?,
+      );
+}
+
+/// 一次完整查询的结果 (POST /api/v1/query/complete).
+/// 计次口径 (用户 2026-12-03 09:49 正式决定): 一次成功完成的完整查询扣
+/// 1 次; 刷新已完成结果 (cached=true) 不扣次.
+class CompleteLookupResult {
+  final PlayerProfile profile;
+  final List<MatchSummary> matches;
+  final bool cached;
+  final MembershipQuota? quota;
+  const CompleteLookupResult({
+    required this.profile,
+    required this.matches,
+    required this.cached,
+    this.quota,
+  });
+}
+
 /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供设置页/报错页展示).
 class NetworkDiag {
   final String endpoint; // 如 GET /v1/account (不含 Key)
@@ -98,16 +140,45 @@ class HenrikApi {
   /// 401/403/404/429 不重试, 重试也解决不了).
   static const int maxAttempts = 2;
 
+  /// 仅开发者测试模式使用 (见 lib/config.dart). 正式版默认关闭,
+  /// 此时该字段永远不会被用来发任何请求.
   final String? apiKey;
   final http.Client _client;
+
+  /// v1.2: 所有查询统一走云端后端
+  /// (POST {baseUrl}/api/v1/query/complete 与 /api/v1/query),
+  /// Henrik Key 只存在服务器环境变量, 会员次数由服务器控制.
+  /// backendToken 为用户在后端注册/登录后得到的 JWT (仅存本机),
+  /// 密码本身绝不保存.
+  final String? backendBaseUrl;
+  final String? backendToken;
+
+  /// 本地直连模式开关. 默认取编译期开关 kDirectModeEnabled (默认
+  /// false, 即正式版关闭). 只有显式传入 true 才能走直连路径;
+  /// AppState 与任何生产代码都不传该参数, 因此正式包里直连路径
+  /// 不可达. 单元测试传入 true 以覆盖直连路径的网络分类逻辑.
+  final bool directModeEnabled;
 
   /// 最后一次请求的诊断 (成功与失败都记录).
   NetworkDiag? lastDiag;
 
-  HenrikApi({required this.apiKey, http.Client? client})
-      : _client = client ?? http.Client();
+  HenrikApi(
+      {required this.apiKey,
+      this.backendBaseUrl,
+      this.backendToken,
+      bool? directModeEnabled,
+      http.Client? client})
+      : directModeEnabled = directModeEnabled ?? kDirectModeEnabled,
+        _client = client ?? http.Client();
 
-  bool get hasKey => apiKey != null && apiKey!.trim().isNotEmpty;
+  bool get useBackend =>
+      backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty;
+
+  /// 正式版 (directModeEnabled=false): 只有后端模式才算“可查询”.
+  /// 开发测试模式: 直连也需要本机 Key.
+  bool get hasKey =>
+      useBackend ||
+      (directModeEnabled && apiKey != null && apiKey!.trim().isNotEmpty);
 
   Map<String, String> get _headers => {
         'Accept': 'application/json',
@@ -148,6 +219,13 @@ class HenrikApi {
 
   Future<Map<String, dynamic>> _get(String path,
       {Map<String, String>? query}) async {
+    if (useBackend) return _getViaBackend(path, query: query);
+    // v1.2 正式版: 未配置后端时直接拒绝, 不静默回落到直连.
+    // 直连只在开发者测试模式 (directModeEnabled=true) 下可用.
+    if (!directModeEnabled) {
+      throw const HenrikException(
+          HenrikErrorKind.noKey, 'Backend required (backend-only build)');
+    }
     if (!hasKey) {
       throw const HenrikException(
           HenrikErrorKind.noKey, 'No API key configured');
@@ -247,6 +325,171 @@ class HenrikApi {
     }
   }
 
+  /// 后端代理: 把 Henrik 路径映射为后端 /api/v1/query 的白名单 endpoint.
+  /// 后端只接受 account / mmr / matches / match / content, 其它路径拒绝.
+  Map<String, dynamic>? _backendBodyFor(
+      String path, Map<String, String>? query) {
+    final seg = path.split('/').where((s) => s.isNotEmpty).toList();
+    // seg[0] 为 v1/v2/v3.
+    if (seg.length >= 4 && seg[1] == 'account') {
+      return {
+        'endpoint': 'account',
+        'riotName': Uri.decodeComponent(seg[2]),
+        'riotTag': Uri.decodeComponent(seg[3]),
+      };
+    }
+    if (seg.length >= 5 && seg[1] == 'mmr') {
+      return {
+        'endpoint': 'mmr',
+        'affinity': seg[2],
+        'riotName': Uri.decodeComponent(seg[3]),
+        'riotTag': Uri.decodeComponent(seg[4]),
+      };
+    }
+    if (seg.length >= 5 && seg[1] == 'matches') {
+      return {
+        'endpoint': 'matches',
+        'affinity': seg[2],
+        'riotName': Uri.decodeComponent(seg[3]),
+        'riotTag': Uri.decodeComponent(seg[4]),
+        'size': int.tryParse(query?['size'] ?? '20') ?? 20,
+      };
+    }
+    if (seg.length >= 3 && seg[1] == 'match') {
+      return {
+        'endpoint': 'match',
+        'matchId': Uri.decodeComponent(seg[2]),
+      };
+    }
+    if (seg.length >= 2 && seg[1] == 'content') {
+      return {
+        'endpoint': 'content',
+        'locale': query?['locale'] ?? 'en-US',
+      };
+    }
+    return null;
+  }
+
+  /// 经后端代理查询: POST {baseUrl}/api/v1/query.
+  /// 后端返回 {data: <Henrik 完整响应体>}; 这里返回 Henrik 响应体本身,
+  /// 与直连 _get 的返回约定一致. 后端错误码映射:
+  /// 401 -> unauthorized (未登录/Token 失效), 403 免费次数用完 ->
+  /// rateLimited, 404 -> notFound, 503 未配 Key -> server.
+  Future<Map<String, dynamic>> _getViaBackend(String path,
+      {Map<String, String>? query}) async {
+    final body = _backendBodyFor(path, query);
+    if (body == null) {
+      throw const HenrikException(
+          HenrikErrorKind.server, 'Unsupported path for backend proxy');
+    }
+    if (backendToken == null || backendToken!.trim().isEmpty) {
+      throw const HenrikException(HenrikErrorKind.unauthorized,
+          'Backend login required (no user token)');
+    }
+    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$base/api/v1/query');
+    final endpoint = 'POST /api/v1/query (${body['endpoint']})';
+    final stopwatch = Stopwatch()..start();
+    var attempts = 0;
+    while (true) {
+      attempts++;
+      http.Response res;
+      try {
+        res = await _client
+            .post(uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                  'Authorization': 'Bearer ${backendToken!.trim()}',
+                },
+                body: jsonEncode(body))
+            .timeout(requestTimeout);
+      } catch (e) {
+        final kind = classifyError(e);
+        if (attempts < maxAttempts) continue;
+        final ms = stopwatch.elapsedMilliseconds;
+        lastDiag = NetworkDiag(
+          endpoint: endpoint,
+          durationMs: ms,
+          attempts: attempts,
+          kind: kind,
+          detail: _shortDetail(e),
+        );
+        throw HenrikException(kind, _shortDetail(e),
+            durationMs: ms, attempts: attempts);
+      }
+      final ms = stopwatch.elapsedMilliseconds;
+      if (res.statusCode == 200) {
+        lastDiag = NetworkDiag(
+          endpoint: endpoint,
+          durationMs: ms,
+          attempts: attempts,
+          statusCode: 200,
+        );
+        final decoded = jsonDecode(res.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw HenrikException(HenrikErrorKind.server, 'Bad response',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        final data = decoded['data'];
+        if (data is! Map<String, dynamic>) {
+          throw HenrikException(HenrikErrorKind.server, 'Bad response',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        if (data['status'] is int && data['status'] != 200) {
+          throw HenrikException(
+              HenrikErrorKind.server, 'API status ${data['status']}',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        return data;
+      }
+      final code = () {
+        try {
+          final d = jsonDecode(res.body);
+          if (d is Map<String, dynamic>) return d['error']?.toString();
+        } catch (_) {}
+        return null;
+      }();
+      final HenrikErrorKind kind;
+      final int? retryAfter;
+      switch (res.statusCode) {
+        case 401:
+          kind = HenrikErrorKind.unauthorized;
+          retryAfter = null;
+        case 403:
+          // 后端 403 主要为免费每日次数用完 (FREE_DAILY_QUOTA_EXCEEDED).
+          kind = HenrikErrorKind.rateLimited;
+          retryAfter = null;
+        case 404:
+          kind = HenrikErrorKind.notFound;
+          retryAfter = null;
+        case 429:
+          kind = HenrikErrorKind.rateLimited;
+          retryAfter = _parseRetryAfter(res.headers);
+        default:
+          kind = HenrikErrorKind.server;
+          retryAfter = null;
+      }
+      if (res.statusCode >= 500 && attempts < maxAttempts) continue;
+      lastDiag = NetworkDiag(
+        endpoint: endpoint,
+        durationMs: ms,
+        attempts: attempts,
+        kind: kind,
+        statusCode: res.statusCode,
+        detail: 'HTTP ${res.statusCode}${code != null ? ' $code' : ''}',
+      );
+      throw HenrikException(
+        kind,
+        'HTTP ${res.statusCode}${code != null ? ' ($code)' : ''}${retryAfter != null ? ' (retry after ${retryAfter}s)' : ''}',
+        retryAfterSeconds: retryAfter,
+        statusCode: res.statusCode,
+        durationMs: ms,
+        attempts: attempts,
+      );
+    }
+  }
+
   /// 解析 429 的等待秒数: Retry-After 优先, 否则 X-RateLimit-Reset.
   static int? _parseRetryAfter(Map<String, String> headers) {
     final direct = int.tryParse(
@@ -259,6 +502,183 @@ class HenrikApi {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final diff = reset - nowSec;
     return diff > 0 ? diff : 0;
+  }
+
+  /// GET /api/v1/users/me/membership — 后端返回的剩余次数 (后端代理模式).
+  /// 免费: remaining 为今日还可查询次数 (每天 5 次完整查询, 北京时间
+  /// 00:00 重置); PRO: remaining 为 null (不限次).
+  Future<MembershipQuota?> fetchMembership() async {
+    if (!useBackend ||
+        backendToken == null ||
+        backendToken!.trim().isEmpty) {
+      return null;
+    }
+    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    try {
+      final res = await _client
+          .get(Uri.parse('$base/api/v1/users/me/membership'), headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer ${backendToken!.trim()}',
+          })
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      return MembershipQuota.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 一次完整查询 (走 POST /api/v1/query/complete).
+  ///
+  /// 计次口径 (用户 2026-12-03 09:49 正式决定, 2026-12-03 10:00 最终锁定):
+  /// - 新查询 (refresh=false): 用户主动发起一次完整查询, 成功后后端扣
+  ///   1 次 (无论后端内部调了几次 API); 失败不扣次.
+  /// - 刷新 (refresh=true): 读已完成的查询结果, 不扣次, 后端不调 Henrik.
+  /// v1.2 正式版: 未配置后端时直接拒绝, 不回落直连. 直连路径只在
+  /// 开发者测试模式 (directModeEnabled=true) 下可用, 且无服务端计次.
+  Future<CompleteLookupResult> lookupComplete(String name, String tag,
+      String affinity, {bool refresh = false}) async {
+    if (useBackend) {
+      return _lookupCompleteViaBackend(name, tag, affinity,
+          refresh: refresh);
+    }
+    if (!directModeEnabled) {
+      throw const HenrikException(
+          HenrikErrorKind.noKey, 'Backend required (backend-only build)');
+    }
+    var prof = await getAccount(name, tag);
+    try {
+      prof = await getMmr(prof, affinity, name, tag);
+    } catch (_) {
+      // MMR 失败不阻塞主流程: 段位记为暂无数据, 其余继续.
+    }
+    final list = await getMatches(affinity, name, tag, size: 20);
+    return CompleteLookupResult(profile: prof, matches: list, cached: false);
+  }
+
+  Future<CompleteLookupResult> _lookupCompleteViaBackend(String name,
+      String tag, String affinity, {bool refresh = false}) async {
+    if (backendToken == null || backendToken!.trim().isEmpty) {
+      throw const HenrikException(HenrikErrorKind.unauthorized,
+          'Backend login required (no user token)');
+    }
+    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$base/api/v1/query/complete');
+    final endpoint = 'POST /api/v1/query/complete${refresh ? ' (refresh)' : ''}';
+    final stopwatch = Stopwatch()..start();
+    var attempts = 0;
+    while (true) {
+      attempts++;
+      http.Response res;
+      try {
+        res = await _client
+            .post(uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                  'Authorization': 'Bearer ${backendToken!.trim()}',
+                },
+                body: jsonEncode({
+                  'riotName': name,
+                  'riotTag': tag,
+                  'affinity': affinity,
+                  'refresh': refresh,
+                }))
+            .timeout(requestTimeout);
+      } catch (e) {
+        final kind = classifyError(e);
+        if (attempts < maxAttempts) continue;
+        final ms = stopwatch.elapsedMilliseconds;
+        lastDiag = NetworkDiag(
+          endpoint: endpoint,
+          durationMs: ms,
+          attempts: attempts,
+          kind: kind,
+          detail: _shortDetail(e),
+        );
+        throw HenrikException(kind, _shortDetail(e),
+            durationMs: ms, attempts: attempts);
+      }
+      final ms = stopwatch.elapsedMilliseconds;
+      if (res.statusCode == 200) {
+        lastDiag = NetworkDiag(
+          endpoint: endpoint,
+          durationMs: ms,
+          attempts: attempts,
+          statusCode: 200,
+        );
+        final decoded = jsonDecode(res.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw HenrikException(HenrikErrorKind.server, 'Bad response',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        final data = decoded['data'] as Map<String, dynamic>? ?? {};
+        final quotaJson = decoded['membership'] as Map<String, dynamic>?;
+        final quota =
+            quotaJson == null ? null : MembershipQuota.fromJson(quotaJson);
+        final cached = decoded['cached'] == true;
+        // 后端聚合格式: {account, mmr, matches, mmrUnavailable}.
+        final accountJson = data['account'] as Map<String, dynamic>? ?? {};
+        var prof = PlayerProfile.fromAccountJson(accountJson);
+        final mmrJson = data['mmr'];
+        if (mmrJson is Map<String, dynamic>) {
+          prof = prof.withMmr(mmrJson);
+        }
+        final matchesJson = data['matches'];
+        final list = matchesJson is Map<String, dynamic>
+            ? parseMatches(matchesJson, name, tag)
+            : <MatchSummary>[];
+        return CompleteLookupResult(
+            profile: prof, matches: list, cached: cached, quota: quota);
+      }
+      final code = () {
+        try {
+          final d = jsonDecode(res.body);
+          if (d is Map<String, dynamic>) return d['error']?.toString();
+        } catch (_) {}
+        return null;
+      }();
+      final HenrikErrorKind kind;
+      final int? retryAfter;
+      switch (res.statusCode) {
+        case 401:
+          kind = HenrikErrorKind.unauthorized;
+          retryAfter = null;
+        case 403:
+          // 403 主要为免费每日 5 次完整查询用完 (FREE_DAILY_LIMIT_REACHED)
+          // 或附属调用缺已完成查询 (COMPLETED_LOOKUP_REQUIRED).
+          kind = HenrikErrorKind.rateLimited;
+          retryAfter = null;
+        case 404:
+          kind = HenrikErrorKind.notFound;
+          retryAfter = null;
+        case 429:
+          kind = HenrikErrorKind.rateLimited;
+          retryAfter = _parseRetryAfter(res.headers);
+        default:
+          kind = HenrikErrorKind.server;
+          retryAfter = null;
+      }
+      if (res.statusCode >= 500 && attempts < maxAttempts) continue;
+      lastDiag = NetworkDiag(
+        endpoint: endpoint,
+        durationMs: ms,
+        attempts: attempts,
+        kind: kind,
+        statusCode: res.statusCode,
+        detail: 'HTTP ${res.statusCode}${code != null ? ' $code' : ''}',
+      );
+      throw HenrikException(
+        kind,
+        'HTTP ${res.statusCode}${code != null ? ' ($code)' : ''}${retryAfter != null ? ' (retry after ${retryAfter}s)' : ''}',
+        retryAfterSeconds: retryAfter,
+        statusCode: res.statusCode,
+        durationMs: ms,
+        attempts: attempts,
+      );
+    }
   }
 
   /// GET /v1/account/{name}/{tag} — 玩家账号 (头像卡面、等级).
@@ -283,6 +703,13 @@ class HenrikApi {
       '/v3/matches/$affinity/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}',
       query: {'size': '$size'},
     );
+    return parseMatches(j, name, tag);
+  }
+
+  /// 解析 matches 响应体 (Henrik v3 格式) 为对局列表.
+  /// getMatches 与完整查询 lookupComplete 共用, 保证两路口径一致.
+  static List<MatchSummary> parseMatches(
+      Map<String, dynamic> j, String name, String tag) {
     final data = j['data'] as List<dynamic>? ?? [];
     final out = <MatchSummary>[];
     for (final raw in data) {
