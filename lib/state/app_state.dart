@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config.dart';
 import '../l10n/localization.dart';
 import '../services/auth_api.dart';
 import '../services/auth_models.dart';
@@ -38,7 +39,23 @@ class AppState extends ChangeNotifier {
 
   /// v1.2 必须配置: 查询统一走云端后端, Henrik Key 只存服务器,
   /// 会员次数由服务器控制. 未配置时查询直接拒绝, 不回落直连.
+  /// 本字段只保存用户在设置页手动填写的覆盖地址 (可为空);
+  /// 有效地址见 effectiveBackendBaseUrl.
   String? backendBaseUrl;
+
+  /// 有效后端地址: 设置页保存的地址优先, 否则用编译期内置的
+  /// 默认地址 (kDefaultBackendUrl, 正式发布包由 CI 注入 Render
+  /// 地址), 两者都为空时为 null (未配置). 内置默认值永不写入
+  /// SharedPreferences, 新版换地址后立即生效.
+  String? get effectiveBackendBaseUrl {
+    if (backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty) {
+      return backendBaseUrl!.trim();
+    }
+    if (kDefaultBackendUrl.trim().isNotEmpty) {
+      return kDefaultBackendUrl.trim();
+    }
+    return null;
+  }
 
   /// 后端用户登录后得到的 JWT (仅存本机). 密码本身绝不保存.
   String? backendToken;
@@ -68,12 +85,11 @@ class AppState extends ChangeNotifier {
 
   /// 邮箱认证 API (POST /api/v1/auth/*, 契约 §1.3).
   AuthApi get authApi => AuthApi(
-        backendBaseUrl: backendBaseUrl ?? '',
+        backendBaseUrl: effectiveBackendBaseUrl ?? '',
         deviceHeadersProvider: () => _deviceHeadersCache ?? {},
       );
 
-  bool get useBackend =>
-      backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty;
+  bool get useBackend => effectiveBackendBaseUrl != null;
   bool get backendLoggedIn =>
       backendToken != null && backendToken!.trim().isNotEmpty;
   bool saveRecent = true;
@@ -142,7 +158,7 @@ class AppState extends ChangeNotifier {
 
   HenrikApi get api => HenrikApi(
       apiKey: apiKey,
-      backendBaseUrl: backendBaseUrl,
+      backendBaseUrl: effectiveBackendBaseUrl,
       backendToken: backendToken);
 
   String t(String key, {Map<String, String>? params}) =>
