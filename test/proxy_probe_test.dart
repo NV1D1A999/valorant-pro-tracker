@@ -1,4 +1,4 @@
-// 代理偵測競態 + 本機端口探測備援測試 (v1.4.4).
+// 代理偵測競態 + 本機端口探測備援測試 (v1.4.4, v1.4.5 備援鏈).
 //
 // 覆蓋:
 // (a) 登錄先等代理偵測完成 (請求在系統代理回來後才發出);
@@ -8,6 +8,9 @@
 // (d) 無代理可探時回 DIRECT, 不拖慢啟動;
 // (e) 探到的端口下次啟動直接復用 (SharedPreferences);
 // (f) 啟動不被偵測阻塞.
+// (g) v1.4.5: 有系統代理也並行探測 (probeEvenWithSystemProxy),
+//     偵測只等系統代理讀取, 不等探測完成.
+// (h) v1.4.5: 診斷行系統代理 + 已探測端口一併顯示; 路徑文案列出整條鏈.
 // 假代理用本機 HttpServer, MockClient 攔截登錄請求, 不發真實請求.
 
 import 'dart:convert';
@@ -64,15 +67,34 @@ Future<HttpServer> _startFakeProxy(int port, String body) async {
   return server;
 }
 
+/// 在本機端口上起一個「慢假代理」: 延遲後才回指定 body.
+/// 用來證明啟動偵測不等探測: 探測要 1.5 秒, 偵測必須遠快於它.
+/// 延遲必須 < 2 秒 (探測單次嘗試的超時, 見 proxy_probe_io.dart).
+Future<HttpServer> _startSlowFakeProxy(
+    int port, String body, Duration delay) async {
+  final server = await HttpServer.bind('127.0.0.1', port);
+  server.listen((req) async {
+    await Future.delayed(delay);
+    req.response.statusCode = 200;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(body);
+    await req.response.close();
+  });
+  return server;
+}
+
 void _resetSharedProxyConfig() {
   ProxyConfig.shared.loadFrom(ProxyConfig());
   ProxyConfig.shared.systemHost = null;
   ProxyConfig.shared.systemPort = null;
   ProxyConfig.shared.detectionFuture = null;
+  ProxyConfig.shared.probeFuture = null;
+  ProxyConfig.shared.onDemandProbe = null;
   ProxyConfig.shared.lastRouteHost = null;
   ProxyConfig.shared.lastRoutePort = null;
   ProxyConfig.shared.lastProxyFailed = false;
   ProxyConfig.shared.lastRouteKnown = false;
+  ProxyConfig.shared.lastAttemptChain = [];
 }
 
 void main() {
@@ -178,6 +200,23 @@ void main() {
       expect(found, isNull);
       expect(attempts, 0);
       expect(config.probedPort, isNull);
+    });
+
+    test('v1.4.5: probeEvenWithSystemProxy 時有系統代理也探測', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final config = ProxyConfig(systemHost: '10.0.0.1', systemPort: 8080);
+      final found = await _withRealHttp(() => ProxyProbe.detectAndApply(
+            config,
+            _healthUrl,
+            prefs,
+            probeEvenWithSystemProxy: true,
+          ));
+      expect(found, 7891);
+      expect(config.probedPort, 7891);
+      expect(prefs.getInt(ProxyConfig.keyProbedPort), 7891);
+      // 系統代理仍是首選 (探測只是備援快取).
+      expect(proxyForUri(config, _healthUrl), 'PROXY 10.0.0.1:8080');
     });
 
     test('已存端口重驗成功時保留, 不重探', () async {
@@ -321,8 +360,47 @@ void main() {
     });
   });
 
+  group('AppState: 啟動並行探測 (v1.4.5)', () {
+    test('有系統代理也探測, 且偵測不等探測完成', () async {
+      // 慢假代理: 探測要 ~1.5 秒才收斂; 系統代理立即回來.
+      final slow = await _startSlowFakeProxy(
+          7891, _healthBody, const Duration(milliseconds: 1500));
+      messenger.setMockMethodCallHandler(_channel, (_) async {
+        return <String, Object>{'host': '10.0.0.1', 'port': 8080};
+      });
+      try {
+        SharedPreferences.setMockInitialValues(
+            {'backend_base_url': 'http://127.0.0.1:9'});
+        final prefs = await SharedPreferences.getInstance();
+        final state = AppState();
+        final detectSw = Stopwatch()..start();
+        await _withRealHttp(() async {
+          await state.load(prefs);
+          // 偵測只等系統代理讀取, 不等 1.5 秒的探測: 必須遠快於探測.
+          await state.ensureProxyDetected();
+          detectSw.stop();
+          expect(detectSw.elapsedMilliseconds, lessThan(1000));
+          expect(state.proxyConfig.systemHost, '10.0.0.1');
+          expect(state.proxyConfig.systemPort, 8080);
+          // 探測在背景並行跑: Future 已掛上, 完成後端口快取好.
+          final probe = state.proxyConfig.probeFuture;
+          expect(probe, isNotNull);
+          final found = await probe;
+          expect(found, 7891);
+          expect(state.proxyConfig.probedPort, 7891);
+          // 系統代理仍是首選, 探測端口只是備援快取.
+          expect(proxyForUri(state.proxyConfig, _healthUrl),
+              'PROXY 10.0.0.1:8080');
+        });
+      } finally {
+        messenger.setMockMethodCallHandler(_channel, (_) async => null);
+        await slow.close(force: true);
+      }
+    });
+  });
+
   group('診斷行 proxyStatusText', () {
-    test('各情況文案正確, 系統代理優先於探測端口', () {
+    test('各情況文案正確, 系統代理 + 已探測端口一併顯示', () {
       final state = AppState();
       // 預設: auto, 無代理.
       expect(state.proxyStatusText(), '代理：自动 · 未检测到');
@@ -335,10 +413,11 @@ void main() {
       ProxyConfig.shared.systemPort = null;
       ProxyConfig.shared.probedPort = 7897;
       expect(state.proxyStatusText(), '代理：自动 · 已探测 127.0.0.1:7897');
-      // 系統代理優先於探測端口.
+      // 系統代理 + 已探測端口一併顯示 (v1.4.5 備援已就緒).
       ProxyConfig.shared.systemHost = '10.0.0.1';
       ProxyConfig.shared.systemPort = 8080;
-      expect(state.proxyStatusText(), '代理：自动 · 系统代理 10.0.0.1:8080');
+      expect(state.proxyStatusText(),
+          '代理：自动 · 系统代理 10.0.0.1:8080 · 已探测 127.0.0.1:7897');
       // 手動模式.
       ProxyConfig.shared.systemHost = null;
       ProxyConfig.shared.systemPort = null;
@@ -363,6 +442,18 @@ void main() {
       ProxyConfig.shared.lastProxyFailed = true;
       expect(state.proxyRouteText(), '代理 127.0.0.1:7891 失败，已尝试直连');
     });
+
+    test('路徑文案 v1.4.5: 備援鏈列出整條鏈', () {
+      final state = AppState();
+      ProxyConfig.shared.lastRouteKnown = true;
+      ProxyConfig.shared.lastAttemptChain = [
+        'PROXY 127.84.9.12:41825',
+        'PROXY 127.0.0.1:41825',
+        'DIRECT',
+      ];
+      expect(state.proxyRouteText(),
+          '经代理 127.84.9.12:41825 → 经代理 127.0.0.1:41825 → 直连');
+    });
   });
 
   group('登錄頁 widget: 頁尾顯示偵測到的代理', () {
@@ -384,10 +475,11 @@ void main() {
     });
   });
 
-  group('l10n: 9 個新鍵 11 語言齊全', () {
+  group('l10n: 10 個新鍵 11 語言齊全', () {
     const newKeys = [
       'proxyRedetect',
       'proxyDiagAutoSystem',
+      'proxyDiagAutoSystemProbed',
       'proxyDiagAutoProbed',
       'proxyDiagAutoNone',
       'proxyDiagManual',
@@ -397,7 +489,7 @@ void main() {
       'proxyRouteProxyFailed',
     ];
     test('每個新鍵在 11 種語言裡都有非空翻譯', () {
-      expect(newKeys.length, 9);
+      expect(newKeys.length, 10);
       for (final code in SupportedLocales.codes) {
         for (final key in newKeys) {
           final v = tr(code, key);
@@ -423,6 +515,21 @@ void main() {
           expect(v.contains('{host}'), false, reason: '$code/$key');
           expect(v.contains('{port}'), false, reason: '$code/$key');
         }
+        // v1.4.5 新鍵: 四個參數全替換.
+        final combined = tr(code, 'proxyDiagAutoSystemProbed', params: {
+          'host': '10.0.0.1',
+          'port': '8080',
+          'probedHost': '127.0.0.1',
+          'probedPort': '7891',
+        });
+        expect(combined.contains('10.0.0.1'), true, reason: code);
+        expect(combined.contains('8080'), true, reason: code);
+        expect(combined.contains('127.0.0.1'), true, reason: code);
+        expect(combined.contains('7891'), true, reason: code);
+        expect(combined.contains('{host}'), false, reason: code);
+        expect(combined.contains('{port}'), false, reason: code);
+        expect(combined.contains('{probedHost}'), false, reason: code);
+        expect(combined.contains('{probedPort}'), false, reason: code);
       }
     });
   });
