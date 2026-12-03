@@ -120,7 +120,7 @@ class _HomeShellState extends State<HomeShell> {
       final info = await PackageInfo.fromPlatform();
       final buildNumber = int.tryParse(info.buildNumber) ?? 0;
       final checker =
-          UpdateChecker(backendBaseUrl: st.backendBaseUrl!);
+          UpdateChecker(backendBaseUrl: st.effectiveBackendBaseUrl!);
       final update = await checker.check(buildNumber: buildNumber);
       checker.dispose();
       if (update == null || !mounted) return;
@@ -131,7 +131,7 @@ class _HomeShellState extends State<HomeShell> {
         info: update,
         currentVersion: info.version,
         currentBuildNumber: buildNumber,
-        checker: UpdateChecker(backendBaseUrl: st.backendBaseUrl!),
+        checker: UpdateChecker(backendBaseUrl: st.effectiveBackendBaseUrl!),
       );
       // 普通更新用户点「稍后再说」后清除待处理标记, 下次启动重新检查
       // (不持久化"不再提醒"); 强制更新与 Web 横幅保留.
@@ -154,7 +154,7 @@ class _HomeShellState extends State<HomeShell> {
         info: update,
         currentVersion: info.version,
         currentBuildNumber: int.tryParse(info.buildNumber) ?? 0,
-        checker: UpdateChecker(backendBaseUrl: st.backendBaseUrl!),
+        checker: UpdateChecker(backendBaseUrl: st.effectiveBackendBaseUrl!),
       );
     });
   }
