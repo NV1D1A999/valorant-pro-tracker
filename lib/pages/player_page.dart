@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../services/match_stats.dart';
 import '../services/models.dart';
+import '../services/season_table.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/acs_chart.dart';
@@ -21,6 +22,42 @@ import 'match_detail_page.dart';
 /// 玩家, 不会被后打开的页面覆盖. 搜索页传入 initialData 快照免重复
 /// 查询; 对局详情/好友页不传快照, 本页按 puuid (优先) 或 name+tag
 /// 自行加载 (AppState.fetchPlayerPage, 轻量优先、守卫 403 回退完整查询).
+/// Henrik 短赛季 id -> 人话赛季名 (D9, 2026-12-04 真机截图: 个人页直接
+/// 显示 "e11a6" 这种原始 id, 用户看不懂).
+/// Henrik by_season 的键是 e{episode}a{act} 形式的短 id, 按时间顺序数
+/// Episode 组: e1–e9 = EPISODE 1–9 (各 3 Act), e10 = V25, e11 = V26
+/// (各 6 Act). 校验: 2026-12-04 当前赛季是 V26 ACT VI, 截图里的
+/// e11a6 正好是第 11 组第 6 个 Act, 对得上; 不是 EPISODE 11 (官方表
+/// 里没有 EPISODE 11).
+/// 传入 UUID 时直接按 uuid 查表; 映射不上 (未知 id / 越界) 时返回原 id,
+/// 不编造. 纯函数, 可单测.
+String seasonDisplayName(String seasonId, List<SeasonAct> acts) {
+  final id = seasonId.trim();
+  for (final a in acts) {
+    if (a.uuid.toLowerCase() == id.toLowerCase()) return a.label;
+  }
+  final m =
+      RegExp(r'^e(\d+)a(\d+)$', caseSensitive: false).firstMatch(id);
+  if (m == null) return seasonId;
+  final ep = int.tryParse(m.group(1)!);
+  final act = int.tryParse(m.group(2)!);
+  if (ep == null || act == null || ep < 1 || act < 1) return seasonId;
+  // 按首次出现顺序给 Episode 分组 (acts 保证按时间升序).
+  final groups = <String, List<SeasonAct>>{};
+  final order = <String>[];
+  for (final a in acts) {
+    if (!groups.containsKey(a.episode)) {
+      groups[a.episode] = [];
+      order.add(a.episode);
+    }
+    groups[a.episode]!.add(a);
+  }
+  if (ep > order.length) return seasonId;
+  final group = groups[order[ep - 1]]!;
+  if (act > group.length) return seasonId;
+  return group[act - 1].label;
+}
+
 class PlayerPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -34,6 +71,11 @@ class PlayerPage extends StatefulWidget {
   /// 查询地区; 为 null 时用 AppState 当前地区.
   final String? region;
 
+  /// 从排行榜点进来时带上的榜单名次 (v1.4.8): 在页顶以小徽章显示
+  /// “AP #128”, 不写入玩家数据模型, 只是本次打开的榜单位置.
+  final int? leaderboardRank;
+  final String? leaderboardRegion;
+
   const PlayerPage({
     super.key,
     required this.state,
@@ -41,6 +83,8 @@ class PlayerPage extends StatefulWidget {
     required this.identity,
     this.initialData,
     this.region,
+    this.leaderboardRank,
+    this.leaderboardRegion,
   });
 
   @override
@@ -56,6 +100,9 @@ class _PlayerPageState extends State<PlayerPage> {
   DateTime? _dataUpdatedAt;
   bool _loading = true;
   HenrikException? _error;
+  // Phase 5 (截图问题 6): 本页历史「加载更多」状态 (size 20 -> 50).
+  bool _matchesHasMore = true;
+  bool _matchesLoadingMore = false;
 
   String get _region => widget.region ?? widget.state.region;
 
@@ -90,6 +137,9 @@ class _PlayerPageState extends State<PlayerPage> {
         _stats = data.stats;
         _dataUpdatedAt = data.dataUpdatedAt;
         _loading = false;
+        // 新一批数据进来, 加载更多重新开放 (到顶后由 _loadMoreMatches 关).
+        _matchesHasMore = true;
+        _matchesLoadingMore = false;
       });
     } on HenrikException catch (e) {
       if (!mounted) return;
@@ -143,9 +193,51 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// 最近活跃 = 本页最近一场比赛时间; 实时状态恒为「未知」.
-  DateTime? get _lastMatchTime =>
-      _matches.isEmpty ? null : _matches.first.startedAt;
+  /// 本页历史「加载更多」 (Phase 5, 截图问题 6): size 20 -> 50 重取
+  /// 并去重合并, 统计随之重算; 取回数未增长或已到 50 即视为到顶.
+  /// 失败时保持原列表, 不抛错.
+  Future<void> _loadMoreMatches() async {
+    if (_matchesLoadingMore || !_matchesHasMore || _profile == null) return;
+    setState(() => _matchesLoadingMore = true);
+    final merged = await widget.state.loadMoreMatchesForPlayer(
+      name: widget.identity.name,
+      tag: widget.identity.tag,
+      regionCode: _region,
+      current: _matches,
+      puuid: widget.identity.puuid,
+    );
+    if (!mounted) return;
+    setState(() {
+      _matchesLoadingMore = false;
+      final grew = merged.length > _matches.length;
+      if (grew) {
+        _matches = merged;
+        _stats = widget.state.aggregateMatches(_matches);
+      }
+      if (!grew || merged.length >= AppState.matchesMaxSize) {
+        _matchesHasMore = false;
+      }
+    });
+  }
+
+  /// 最近活跃 = 本页最近一场比赛时间 (取列表里第一个有时间的, 不是只看
+  /// 第一场 — Phase 5: 首场时间缺失时不能直接说「尚無比賽紀錄」);
+  /// 实时状态恒为「未知」.
+  DateTime? get _lastMatchTime {
+    for (final m in _matches) {
+      if (m.startedAt != null) return m.startedAt;
+    }
+    return null;
+  }
+
+  /// 段位显示名 (Phase 5, 截图问题 8): MMR 已确认无记录 (mmrLoaded 且
+  /// tier 为 0) 显示「未定级」; 其它取不到段位的情况仍显示「暂无数据」.
+  String _rankDisplayName(PlayerProfile profile, AppState st) {
+    if (profile.mmrLoaded && profile.currentTier == 0) {
+      return st.t('unranked');
+    }
+    return profile.currentTierName ?? st.t('noData');
+  }
 
   String _fmtDate(DateTime? d, String locale) {
     if (d == null) return '—';
@@ -253,6 +345,12 @@ class _PlayerPageState extends State<PlayerPage> {
                                     if (profile.region != null)
                                       _chip(Icons.public,
                                           profile.region!.toUpperCase()),
+                                    // 从排行榜点进来: 显示榜单名次徽章
+                                    // (如 AP #128; 只是本次打开的位置).
+                                    if (widget.leaderboardRank != null)
+                                      _chip(
+                                          Icons.leaderboard,
+                                          '${(widget.leaderboardRegion ?? _region).toUpperCase()} #${widget.leaderboardRank}'),
                                   ],
                                 ),
                               ],
@@ -288,13 +386,19 @@ class _PlayerPageState extends State<PlayerPage> {
                                                   AppTheme.textSecondary,
                                             ),
                                           ),
-                                          Text(
-                                            profile.currentTierName ??
-                                                st.t('noData'),
-                                            style: const TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.w900,
-                                              color: AppTheme.textPrimary,
+                                          // Phase 5 (截图问题 8): 值太长时缩小
+                                          // 显示, 不换行 (之前「尚無資料」在半宽卡
+                                          // 里被截成两行); 未定级见 _rankDisplayName.
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              _rankDisplayName(profile, st),
+                                              style: const TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppTheme.textPrimary,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -352,7 +456,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     const SizedBox(height: 12),
                     // 本赛季段位 + 历史最高 (分开标注赛季, 均来自 MMR v2 by_season /
-                    // highest_rank; 赛季 id 直接展示, 不编造赛季名)
+                    // highest_rank; 短赛季 id 转人话名, 转不了的原样显示, 不编造)
                     if (profile.currentSeason != null ||
                         profile.peakTierName != null)
                       VCard(
@@ -390,6 +494,152 @@ class _PlayerPageState extends State<PlayerPage> {
                     if (profile.currentSeason != null ||
                         profile.peakTierName != null)
                       const SizedBox(height: 12),
+                    // Phase 3: 历史赛季表现 — by_season 全表 (按场次降序),
+                    // 每行: 赛季 id + 当季最终段位 + 胜率 + 场次;
+                    // 上游未返回赛季数据时不显示本卡, 不编造.
+                    if (profile.seasons.isNotEmpty)
+                      VCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              st.t('seasonHistory'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ...profile.seasons.map((s) {
+                              final isCurrent =
+                                  s.seasonId == profile.currentSeasonId;
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${st.t('season')} ${seasonDisplayName(s.seasonId, widget.state.seasonTable.acts)}'
+                                        '${isCurrent ? ' · ${st.t('seasonRank')}' : ''}',
+                                        style: const TextStyle(fontSize: 13),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Text(
+                                      s.finalRankName ?? st.t('noData'),
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      s.winRate != null
+                                          ? '${(s.winRate! * 100).toStringAsFixed(1)}%'
+                                          : st.t('noData'),
+                                      style: AppTheme.num(13),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      '${st.t('seasonGames')} ${s.games ?? '—'}',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    if (profile.seasons.isNotEmpty)
+                      const SizedBox(height: 12),
+                    // Phase 3: RR 变化记录 — 从本次查询起累积 (见 rr_history),
+                    // 每行: 日期 + 当前 RR + 较上一场变化; 无记录时显示暂无数据.
+                    VCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            st.t('rrHistory'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            st.t('rrHistoryNote'),
+                            style: const TextStyle(
+                                fontSize: 11, color: AppTheme.textMuted),
+                          ),
+                          const SizedBox(height: 8),
+                          Builder(builder: (_) {
+                            final entries =
+                                st.rrHistoryFor(profile.puuid);
+                            if (entries.isEmpty) {
+                              return Text(
+                                st.t('noData'),
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppTheme.textSecondary),
+                              );
+                            }
+                            final shown = entries.length > 10
+                                ? entries.sublist(entries.length - 10)
+                                : entries;
+                            return Column(
+                              children: shown.reversed.map((e) {
+                                final change = e.mmrChange;
+                                final changeText = change == null
+                                    ? '—'
+                                    : change > 0
+                                        ? '+$change'
+                                        : '$change';
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 3),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 96,
+                                        child: Text(
+                                          _fmtDate(e.recordedAt, st.locale),
+                                          style: AppTheme.num(12),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          e.rr != null
+                                              ? '${e.rr} RR'
+                                              : st.t('noData'),
+                                          style: AppTheme.num(13),
+                                        ),
+                                      ),
+                                      Text(
+                                        changeText,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: change == null
+                                              ? AppTheme.textMuted
+                                              : change > 0
+                                                  ? AppTheme.winGreen
+                                                  : AppTheme.lossRed,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     // 最近活跃 + 实时状态 (严格区分, 不伪造)
                     VCard(
                       child: Column(
@@ -487,6 +737,14 @@ class _PlayerPageState extends State<PlayerPage> {
                               ? stats.avgKills!.toStringAsFixed(1)
                               : st.t('noData'),
                           icon: Icons.bolt,
+                        ),
+                        // Phase 3: 场均 ADR (Σ伤害/Σ回合, 只计有数据的场).
+                        StatCard(
+                          label: st.t('avgAdr'),
+                          value: stats.avgAdr != null
+                              ? stats.avgAdr!.toStringAsFixed(0)
+                              : st.t('noData'),
+                          icon: Icons.local_fire_department,
                         ),
                         StatCard(
                           label: st.t('totalMatches'),
@@ -647,6 +905,11 @@ class _PlayerPageState extends State<PlayerPage> {
                                   matchesOverride: _matches,
                                   playerLabel: widget.identity.riotId,
                                   dataUpdatedAt: _dataUpdatedAt,
+                                  playerName: widget.identity.name,
+                                  playerTag: widget.identity.tag,
+                                  onLoadMoreOverride: _loadMoreMatches,
+                                  hasMoreOverride: _matchesHasMore,
+                                  loadingMoreOverride: _matchesLoadingMore,
                                 ),
                               ),
                             );
@@ -829,7 +1092,7 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 段位行: 段位名 + 赛季 id (赛季 id 直接展示, 不编造赛季名).
+  /// 段位行: 段位名 + 赛季 (短 id 转人话名, 转不了的原样显示, 不编造).
   Widget _seasonRow(
       IconData icon, String label, String rankName, String? seasonId) {
     return Row(
@@ -850,7 +1113,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (seasonId != null)
           Flexible(
             child: Text(
-              seasonId,
+              seasonDisplayName(seasonId, widget.state.seasonTable.acts),
               style:
                   const TextStyle(fontSize: 11, color: AppTheme.textMuted),
               maxLines: 1,
@@ -903,7 +1166,11 @@ class _PlayerPageState extends State<PlayerPage> {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MatchDetailPage(
-                state: st, prefs: widget.prefs, matchId: m.matchId),
+                state: st,
+                prefs: widget.prefs,
+                matchId: m.matchId,
+                currentName: widget.identity.name,
+                currentTag: widget.identity.tag),
           ),
         );
       },
