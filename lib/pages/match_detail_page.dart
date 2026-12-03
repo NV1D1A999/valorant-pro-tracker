@@ -11,12 +11,31 @@ import '../widgets/common.dart';
 import '../widgets/kill_timeline.dart';
 import 'player_page.dart';
 
-/// 单局详情: 专业电竞记分板设计.
-/// 红 = 进攻方, 绿 = 防守方 (用户确认, 不是红蓝).
-/// 按实际 team 分组渲染, 非 5v5 模式按实际人数, 不强制 5v5.
-/// ACS = 总战斗分 / 回合数 (v1.4.4 修正, 之前误把 score 总分当 ACS).
-/// 特工图取 assets.agent.small, 头像取 assets.card.small.
-/// 伤害优先用 rounds[] damage_events 求和 (口径说明见 match_stats).
+/// 单局详情 (v1.4.9 改版): 记分板 / 选手 / 回合 / 时刻 四个页签
+/// (按用户给的参考 App 改版, 目标「一清二楚、简单明了、数字为主、
+/// 少串字符」).
+/// - 记分板: 胜负大字 + 模式·地图 + 比分 + 对局时长 + 游戏时间;
+///   队员行 (头像、名字#tag、段位、表现评分=ACS、K/D/A), 点行
+///   展开详情, 点名字进档案; 展开详情只含核心数据: 个人 vs 团队
+///   均值条 (伤害/击杀/助攻)、命中分布 (头/身/腿 % + 命中次数)、
+///   首杀/下包/拆包/回合伤害 (只显示 API 真有的).
+/// - 选手: 特工头像条 + 选手卡 (表现评分、K/D/A、K/D、伤害、ADR、
+///   爆头率) + 每回合击杀条 + 攻防分表 + 武器表 (该选手每武器击杀).
+/// - 回合: 回合数据表 (分数/K/A/经济/装备) + 回合事件流
+///   (击杀方、死亡时间、武器、死亡方).
+/// - 时刻: 击杀时间轴 + 回合/玩家/武器筛选 (选人后标 击杀/阵亡).
+/// 砍掉的项 (用户确认, 一个不留): KAST、王牌小队、王牌精锐、
+/// 高效火力、完美团灭、力克千钧; 首杀列表也不在新版里 (不在保留
+/// 清单内). MVP 徽章与武器表是 1.4.9 补漏补回的 (1.4.8 里有、用户
+/// 夸过好用): MVP = 整场 ACS 最高者 (解析层 isMvp, 平分取第一个);
+/// 武器表数据源与旧武器击杀卡相同 (kills[] + aggregateWeaponKills).
+/// 武器表只有武器 | 击杀两列: Henrik 不给每武器爆头与伤害 (击杀事件无爆头
+/// 标记、伤害事件无武器字段), 诚实显示 —, 不编数据.
+/// 总经济/装备总价值已删 (用户反馈 C; 回合级经济保留).
+/// API 无数据的项 (诚实留空/不显示, 绝不编造): 击杀距离 (Henrik
+/// 只有击杀点坐标、无米制距离)、KAST (无可靠来源).
+/// 红 = 进攻方, 绿 = 防守方. 按实际 team 分组, 非 5v5 按实际人数.
+/// ACS = 总战斗分 / 回合数. 伤害优先用 rounds[] damage_events 求和.
 class MatchDetailPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -41,17 +60,30 @@ class MatchDetailPage extends StatefulWidget {
   State<MatchDetailPage> createState() => _MatchDetailPageState();
 }
 
-class _MatchDetailPageState extends State<MatchDetailPage> {
+class _MatchDetailPageState extends State<MatchDetailPage>
+    with SingleTickerProviderStateMixin {
   MatchDetail? _detail;
   HenrikException? _error;
   bool _loading = true;
-  final Set<int> _expandedRounds = {};
-  bool _roundsExpanded = false;
+  late final TabController _tabController;
+  // 记分板: 展开的队员 (puuid, 无 puuid 时用 name#tag).
+  String? _expandedPlayerKey;
+  // 选手页: 选中的队员 (默认本人, 无本人时第一位).
+  MatchPlayer? _selectedPlayer;
+  // 回合页: 选中的回合号 (默认第一回合).
+  int? _selectedRound;
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 4, vsync: this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -65,7 +97,22 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
         currentName: widget.currentName,
         currentTag: widget.currentTag,
       );
-      if (mounted) setState(() => _detail = d);
+      if (mounted) {
+        setState(() {
+          _detail = d;
+          final me = d.allPlayers
+              .where((p) => p.isCurrentUser)
+              .cast<MatchPlayer?>()
+              .firstWhere((p) => p != null, orElse: () => null);
+          _selectedPlayer ??=
+              me ?? (d.allPlayers.isNotEmpty ? d.allPlayers.first : null);
+          _expandedPlayerKey ??= _selectedPlayer == null
+              ? null
+              : _playerKey(_selectedPlayer!);
+          _selectedRound ??=
+              d.rounds.isEmpty ? null : d.rounds.first.roundNumber;
+        });
+      }
     } on HenrikException catch (e) {
       if (mounted) setState(() => _error = e);
     } catch (e) {
@@ -81,23 +128,42 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     }
   }
 
+  String _playerKey(MatchPlayer p) =>
+      p.puuid.isNotEmpty ? p.puuid : p.riotId;
+
   String _fmtDuration(int? ms) {
     if (ms == null) return '—';
     final totalSeconds = ms ~/ 1000;
     return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
   }
 
-  String _fmtTimeInRound(int ms) {
-    final s = ms ~/ 1000;
-    final tenths = (ms % 1000) ~/ 100;
-    return '$s.$tenths s';
+  /// 游戏时间 yyyy-MM-dd HH:mm (startedAt 为比赛开始的本地时间;
+  /// 缺失时调用方不显示, 不编造).
+  String _fmtGameTime(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  void _openPlayer(AppState st, MatchPlayer p) {
+    final identity = PlayerIdentity(
+      puuid: p.puuid.isEmpty ? null : p.puuid,
+      name: p.name,
+      tag: p.tag,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerPage(
+          state: st,
+          prefs: widget.prefs,
+          identity: identity,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final st = widget.state;
-    final width = MediaQuery.of(context).size.width;
-    final sideBySide = width > 600;
     return Scaffold(
       appBar: AppBar(title: Text(st.t('matchDetail'))),
       body: AnimatedBuilder(
@@ -134,194 +200,55 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
             );
           }
           final d = _detail!;
-          // 比分 = 回合胜场 (红队/蓝队 rounds_won); 无数据时显示 —, 不用击杀数冒充比分.
-          final attackScore = d.roundsAttackWon;
-          final defenseScore = d.roundsDefenseWon;
           final me = d.allPlayers
               .where((p) => p.isCurrentUser)
               .cast<MatchPlayer?>()
               .firstWhere((p) => p != null, orElse: () => null);
           final groups = groupPlayersByTeam(d.allPlayers);
-          final totals = teamTotals(d.allPlayers);
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppTheme.pagePadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 记分板头: 地图 splash 背景 + 地图 / 模式 / 时长 / 比分
-                VCard(
-                  padding: EdgeInsets.zero,
-                  child: ClipRRect(
-                    borderRadius:
-                        BorderRadius.circular(AppTheme.cardRadius),
-                    child: Stack(
-                      children: [
-                        MapSplashBackground(
-                          mapName: d.mapName,
-                          mapImage: d.mapImage,
-                          assets: st.valorantAssets,
-                          opacity: 0.22,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              Text(
-                                d.mapName ?? st.t('noData'),
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${d.mode ?? ''} · ${_fmtDuration(d.durationMs)}',
-                                style: const TextStyle(
-                                    color: AppTheme.textSecondary,
-                                    fontSize: 13),
-                              ),
-                              const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _teamScoreBox(st.t('attack'), attackScore,
-                                      AppTheme.attackRed),
-                                  const Padding(
-                                    padding:
-                                        EdgeInsets.symmetric(horizontal: 12),
-                                    child: Text(':',
-                                        style: TextStyle(
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppTheme.textMuted)),
-                                  ),
-                                  _teamScoreBox(st.t('defense'),
-                                      defenseScore, AppTheme.defenseGreen),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                st.t('redAttackGreenDefense'),
-                                style: const TextStyle(
-                                    fontSize: 11, color: AppTheme.textMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppTheme.pagePadding, 12, AppTheme.pagePadding, 0),
+                child: _headerCard(st, d, me),
+              ),
+              const SizedBox(height: 8),
+              TabBar(
+                controller: _tabController,
+                isScrollable: true,
+                labelColor: AppTheme.textPrimary,
+                unselectedLabelColor: AppTheme.textSecondary,
+                indicatorColor: AppTheme.valorantRed,
+                tabs: [
+                  Tab(text: st.t('scoreboardTab')),
+                  Tab(text: st.t('playersTab')),
+                  Tab(text: st.t('roundsTab')),
+                  Tab(text: st.t('momentsTab')),
+                ],
+              ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _scoreboardTab(st, d, groups),
+                    _playersTab(st, d),
+                    _roundsTab(st, d),
+                    _momentsTab(st, d),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  st.t('tapPlayerTip'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppTheme.textMuted),
-                ),
-                const SizedBox(height: 12),
-                // 个人总览 (查询玩家本人)
-                if (me != null) ...[
-                  _personalCard(st, d, me),
-                  const SizedBox(height: 12),
-                ],
-                // 队伍对比
-                if (totals.length >= 2) ...[
-                  _teamComparisonCard(st, totals),
-                  const SizedBox(height: 12),
-                ],
-                // 队伍分栏: 按实际 team 分组, 红/蓝两栏并排 (宽屏),
-                // 其它队伍 (非 5v5 模式) 另起一栏.
-                ..._teamColumns(st, groups, sideBySide, d.roundsPlayed),
-                // 命中分布 (当前玩家的真实 shots 数据; 无则空状态)
-                if (me != null) ...[
-                  const SizedBox(height: 12),
-                  VCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          st.t('hitDistribution'),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Builder(builder: (_) {
-                          final total = (me.headShots ?? 0) +
-                              (me.bodyShots ?? 0) +
-                              (me.legShots ?? 0);
-                          if (total == 0) {
-                            return HitDistribution(
-                              headPct: null,
-                              bodyPct: null,
-                              legPct: null,
-                              headLabel: st.t('head'),
-                              bodyLabel: st.t('body'),
-                              legsLabel: st.t('legs'),
-                              noDataLabel: st.t('noData'),
-                            );
-                          }
-                          return HitDistribution(
-                            headPct: (me.headShots ?? 0) / total * 100,
-                            bodyPct: (me.bodyShots ?? 0) / total * 100,
-                            legPct: (me.legShots ?? 0) / total * 100,
-                            headLabel: st.t('head'),
-                            bodyLabel: st.t('body'),
-                            legsLabel: st.t('legs'),
-                            noDataLabel: st.t('noData'),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                ],
-                // 武器击杀统计
-                if (d.weaponKills.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _weaponKillsCard(st, d),
-                ],
-                // 首杀 (每回合最早击杀推导)
-                if (d.firstBloods.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _firstBloodCard(st, d, me),
-                ],
-                // 击杀时间线 (v1.4.5): kills[] 逐条时间线, 回合/玩家/武器筛选,
-                // 时间均为回合内相对时间; 无击杀数据时卡片内显示暂无数据.
-                const SizedBox(height: 12),
-                KillTimelineCard(kills: d.kills, t: st.t),
-                // 逐回合 (查询玩家 + 点开看全员)
-                if (d.rounds.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _roundsCard(st, d, me),
-                ] else ...[
-                  const SizedBox(height: 12),
-                  VCard(
-                    child: Row(
-                      children: [
-                        const Icon(Icons.replay,
-                            size: 18, color: AppTheme.textSecondary),
-                        const SizedBox(width: 10),
-                        Text(
-                          '${st.t('perRound')}: ${st.t('noData')}',
-                          style: const TextStyle(
-                              fontSize: 13, color: AppTheme.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Center(
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Center(
                   child: Text(
                     st.t('dataFromHenrik'),
                     style: const TextStyle(
                         fontSize: 11, color: AppTheme.textMuted),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),
@@ -339,113 +266,6 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     );
   }
 
-  /// 个人总览: K/D/A、ACS、战斗分、伤害、经济、攻守拆分.
-  Widget _personalCard(AppState st, MatchDetail d, MatchPlayer me) {
-    final split = me.teamId.isEmpty
-        ? null
-        : attackDefenseSplit(d.rounds, me.teamId);
-    return VCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CardAvatar(
-                  cardSmallImage: me.cardSmallImage,
-                  name: me.name,
-                  size: 40),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      st.t('personalOverall'),
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w800),
-                    ),
-                    Text(
-                      me.riotId,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              AgentAvatar(
-                agentName: me.agentName,
-                imageUrl: me.agentImage,
-                assets: st.valorantAssets,
-                size: 40,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _miniStat(st.t('acs'), '${me.acs ?? '—'}'),
-              _miniStat(st.t('kd'), me.kd?.toStringAsFixed(2) ?? '—'),
-              _miniStat('${me.kills ?? '—'}/${me.deaths ?? '—'}/${me.assists ?? '—'}',
-                  st.t('kills')),
-              _miniStat(st.t('damage'), '${me.damageMade ?? '—'}'),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _miniStat(st.t('combatScore'), '${me.combatScore ?? '—'}'),
-              _miniStat(st.t('economy'),
-                  me.economySpent != null ? '${me.economySpent}' : '—'),
-              _miniStat(st.t('loadoutValue'),
-                  me.loadoutValue != null ? '${me.loadoutValue}' : '—'),
-              _miniStat(
-                  st.t('headshotRate'),
-                  me.headshotPct != null
-                      ? '${me.headshotPct!.toStringAsFixed(0)}%'
-                      : '—'),
-            ],
-          ),
-          // v1.4.6: ADR = 总伤害 / 回合数 (computeAdr); 伤害或回合数
-          // 缺失时显示 —, 绝不编造.
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _miniStat(st.t('adr'),
-                  '${computeAdr(me.damageMade, d.roundsPlayed) ?? '—'}'),
-              _miniStat(
-                  st.t('roundsPlayed'), '${d.roundsPlayed ?? '—'}'),
-            ],
-          ),
-          if (split != null &&
-              (split.attackRounds > 0 || split.defenseRounds > 0)) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _miniStat(st.t('attackSplit'),
-                    '${split.attackWon}/${split.attackRounds}'),
-                _miniStat(st.t('defenseSplit'),
-                    '${split.defenseWon}/${split.defenseRounds}'),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              // 攻守由 rounds[] 的 winning_team + 所在队伍推导 (加时回合不计入).
-              '${st.t('attackSplit')} ${split.attackWon}/${split.attackRounds} · ${st.t('defenseSplit')} ${split.defenseWon}/${split.defenseRounds}',
-              style: const TextStyle(
-                  fontSize: 11, color: AppTheme.textMuted),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _miniStat(String label, String value) {
     return Column(
       children: [
@@ -458,60 +278,116 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     );
   }
 
-  /// 队伍对比: 每队击杀 / 伤害 / 平均 ACS 合计.
-  Widget _teamComparisonCard(
-      AppState st, Map<String, TeamTotals> totals) {
+  /// 记分板头: 胜负大字 (以查询玩家所在队为准; 无本人时只显示比分,
+  /// 不猜胜负) + 模式·地图 + 双方比分 + 对局时长 + 游戏时间.
+  Widget _headerCard(AppState st, MatchDetail d, MatchPlayer? me) {
+    final attackScore = d.roundsAttackWon;
+    final defenseScore = d.roundsDefenseWon;
+    String? verdict;
+    Color? verdictColor;
+    if (me != null) {
+      final myScore = me.teamId.toLowerCase() == 'red'
+          ? attackScore
+          : me.teamId.toLowerCase() == 'blue'
+              ? defenseScore
+              : null;
+      final oppScore = me.teamId.toLowerCase() == 'red'
+          ? defenseScore
+          : me.teamId.toLowerCase() == 'blue'
+              ? attackScore
+              : null;
+      if (myScore != null && oppScore != null) {
+        if (myScore > oppScore) {
+          verdict = st.t('win');
+          verdictColor = AppTheme.defenseGreen;
+        } else if (myScore < oppScore) {
+          verdict = st.t('loss');
+          verdictColor = AppTheme.valorantRed;
+        } else {
+          verdict = st.t('drawOnly');
+          verdictColor = AppTheme.textSecondary;
+        }
+      }
+    }
+    final infoParts = [
+      d.mode,
+      d.mapName,
+      d.durationMs == null ? null : _fmtDuration(d.durationMs),
+    ].whereType<String>().where((s) => s.isNotEmpty).toList();
     return VCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            st.t('teamComparison'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 12),
-          ...totals.values.map((t) {
-            final color = t.teamId.toLowerCase() == 'red'
-                ? AppTheme.attackRed
-                : t.teamId.toLowerCase() == 'blue'
-                    ? AppTheme.defenseGreen
-                    : AppTheme.textSecondary;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        child: Stack(
+          children: [
+            MapSplashBackground(
+              mapName: d.mapName,
+              mapImage: d.mapImage,
+              assets: st.valorantAssets,
+              opacity: 0.22,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
                 children: [
-                  Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                          color: color, shape: BoxShape.circle)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      t.teamId.isEmpty
-                          ? st.t('noData')
-                          : '${t.teamId} · ${t.playerCount}',
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w700),
+                  if (verdict != null)
+                    Text(
+                      verdict,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        color: verdictColor,
+                      ),
                     ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _teamScoreBox(
+                          st.t('attack'), attackScore, AppTheme.attackRed),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(':',
+                            style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.textMuted)),
+                      ),
+                      _teamScoreBox(st.t('defense'), defenseScore,
+                          AppTheme.defenseGreen),
+                    ],
                   ),
+                  const SizedBox(height: 8),
                   Text(
-                    '${st.t('kills')} ${t.kills ?? '—'} · ${st.t('damage')} ${t.damage ?? '—'} · ACS ${t.avgAcs?.toStringAsFixed(0) ?? '—'}',
-                    style: AppTheme.num(12),
+                    infoParts.isEmpty
+                        ? st.t('noData')
+                        : infoParts.join(' · '),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 13),
                   ),
+                  if (d.startedAt != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '${st.t('gameTime')}: ${_fmtGameTime(d.startedAt!)}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textMuted),
+                    ),
+                  ],
                 ],
               ),
-            );
-          }),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// 队伍分栏: 红/蓝两栏 (宽屏并排), 其它队伍另起一栏.
-  /// roundsPlayed 透传给每名玩家行, 供 ADR 计算 (总伤害 / 回合数).
-  List<Widget> _teamColumns(AppState st,
-      Map<String, List<MatchPlayer>> groups, bool sideBySide, int? roundsPlayed) {
+  // ---- 记分板页签 ----
+
+  /// 记分板页签: 两队分栏, 队员行 (头像、名字#tag、段位、表现评分、
+  /// K/D/A), 点行展开详情, 点名字进档案.
+  Widget _scoreboardTab(AppState st, MatchDetail d,
+      Map<String, List<MatchPlayer>> groups) {
     final red = groups['Red'] ?? groups['red'] ?? [];
     final blue = groups['Blue'] ?? groups['blue'] ?? [];
     final others = groups.entries
@@ -519,41 +395,39 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
             e.key.toLowerCase() != 'red' && e.key.toLowerCase() != 'blue')
         .expand((e) => e.value)
         .toList();
-    final widgets = <Widget>[];
-    Widget redCol = _teamColumn(
-        st, red, st.t('attack'), AppTheme.attackRed, roundsPlayed);
-    Widget blueCol = _teamColumn(
-        st, blue, st.t('defense'), AppTheme.defenseGreen, roundsPlayed);
-    if (sideBySide && red.isNotEmpty && blue.isNotEmpty) {
-      widgets.add(Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: redCol),
-          const SizedBox(width: 12),
-          Expanded(child: blueCol),
-        ],
-      ));
-    } else {
-      if (red.isNotEmpty) widgets.add(redCol);
-      if (red.isNotEmpty && blue.isNotEmpty) {
-        widgets.add(const SizedBox(height: 12));
-      }
-      if (blue.isNotEmpty) widgets.add(blueCol);
+    final sections = <Widget>[];
+    if (red.isNotEmpty) {
+      sections.add(_scoreboardTeamSection(
+          st, d, red, st.t('attack'), AppTheme.attackRed));
+    }
+    if (blue.isNotEmpty) {
+      sections.add(_scoreboardTeamSection(
+          st, d, blue, st.t('defense'), AppTheme.defenseGreen));
     }
     if (others.isNotEmpty) {
-      widgets.add(const SizedBox(height: 12));
-      widgets.add(_teamColumn(
-          st, others, st.t('playerHome'), AppTheme.textSecondary, roundsPlayed));
+      sections.add(_scoreboardTeamSection(
+          st, d, others, st.t('playerHome'), AppTheme.textSecondary));
     }
-    return widgets;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppTheme.pagePadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < sections.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            sections[i],
+          ],
+        ],
+      ),
+    );
   }
 
-  Widget _teamColumn(
-      AppState st, List<MatchPlayer> players, String title, Color color,
-      int? roundsPlayed) {
+  Widget _scoreboardTeamSection(AppState st, MatchDetail d,
+      List<MatchPlayer> players, String title, Color color) {
     final sorted = [...players]
       ..sort((a, b) => (b.acs ?? -1).compareTo(a.acs ?? -1));
-    final isOwnTeam = players.any((p) => p.isCurrentUser);
+    const headerStyle =
+        TextStyle(fontSize: 10, color: AppTheme.textMuted);
     return VCard(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -564,8 +438,8 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
               Container(
                   width: 8,
                   height: 8,
-                  decoration: BoxDecoration(
-                      color: color, shape: BoxShape.circle)),
+                  decoration:
+                      BoxDecoration(color: color, shape: BoxShape.circle)),
               const SizedBox(width: 8),
               Text(
                 '$title · ${players.length}',
@@ -575,363 +449,103 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                   color: color,
                 ),
               ),
-              if (isOwnTeam) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.valorantRed.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    st.t('ownTeam'),
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.valorantRed),
-                  ),
-                ),
-              ],
             ],
           ),
-          const SizedBox(height: 8),
-          // 表头
-          _playerHeaderRow(st),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const SizedBox(width: 40),
+              Expanded(
+                  child: Text(st.t('playerColumn'), style: headerStyle)),
+              SizedBox(
+                  width: 64,
+                  child: Text(st.t('performanceScore'),
+                      style: headerStyle, textAlign: TextAlign.right)),
+              const SizedBox(width: 20),
+            ],
+          ),
           const Divider(height: 12),
-          ...sorted.map((p) => _playerRow(context, st, p, roundsPlayed)),
+          ...sorted.map((p) => _scoreboardPlayerRow(st, d, p, players)),
         ],
       ),
     );
   }
 
-  Widget _playerHeaderRow(AppState st) {
-    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
-    return Row(
+  Widget _scoreboardPlayerRow(AppState st, MatchDetail d, MatchPlayer p,
+      List<MatchPlayer> team) {
+    final key = _playerKey(p);
+    final expanded = _expandedPlayerKey == key;
+    return Column(
       children: [
-        const SizedBox(width: 40),
-        Expanded(child: Text(st.t('playerHome'), style: style)),
-        SizedBox(
-            width: 52,
-            child: Text(st.t('acs'),
-                style: style, textAlign: TextAlign.right)),
-        SizedBox(
-            width: 62,
-            child: Text(st.t('kd'),
-                style: style, textAlign: TextAlign.right)),
-        SizedBox(
-            width: 52,
-            child: Text(st.t('headshotRate'),
-                style: style, textAlign: TextAlign.right)),
-      ],
-    );
-  }
-
-  Widget _playerRow(
-      BuildContext context, AppState st, MatchPlayer p, int? roundsPlayed) {
-    return InkWell(
-      // 点人进档案 (v1.4.5): 只传身份进 PlayerPage, 由该页按 puuid
-      // (优先) 或 name+tag 自行加载并自持数据; 不再先写共享 AppState
-      // (旧 openPlayerLight 会覆盖当前档案, 导致返回后页面串位).
-      // 无 puuid 时 (极少数旧数据) 用 name+tag 回退.
-      onTap: () {
-        final identity = PlayerIdentity(
-          puuid: p.puuid.isEmpty ? null : p.puuid,
-          name: p.name,
-          tag: p.tag,
-        );
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => PlayerPage(
-              state: st,
-              prefs: widget.prefs,
-              identity: identity,
-            ),
-          ),
-        );
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        decoration: p.isCurrentUser
-            ? BoxDecoration(
-                color: AppTheme.valorantRed.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                    color: AppTheme.valorantRed.withOpacity(0.4)),
-              )
-            : null,
-        child: Row(
-          children: [
-            // 头像: 玩家卡面小图 (assets.card.small), 失败回退首字母.
-            CardAvatar(
-              cardSmallImage: p.cardSmallImage,
-              name: p.name,
-              size: 32,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          p.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: p.isCurrentUser
-                                ? FontWeight.w900
-                                : FontWeight.w600,
-                            color: AppTheme.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (p.isMvp) ...[
-                        const SizedBox(width: 6),
-                        MvpBadge(label: st.t('mvp')),
-                      ],
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      AgentAvatar(
-                        agentName: p.agentName,
-                        imageUrl: p.agentImage,
-                        assets: st.valorantAssets,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          '#${p.tag} · ${p.agentName ?? st.t('noData')} · ${p.kills ?? '—'}/${p.deaths ?? '—'}/${p.assists ?? '—'}',
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textSecondary),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (p.economySpent != null || p.loadoutValue != null)
-                    Text(
-                      '${st.t('economy')}: ${p.economySpent ?? '—'} · ${st.t('loadoutValue')}: ${p.loadoutValue ?? '—'}',
-                      style: const TextStyle(
-                          fontSize: 10, color: AppTheme.textMuted),
-                    ),
-                  if (p.damageMade != null)
-                    Text(
-                      // v1.4.6: ADR = 总伤害 / 回合数; 回合数缺失时显示 —.
-                      '${st.t('damage')}: ${p.damageMade} · ${st.t('adr')}: ${computeAdr(p.damageMade, roundsPlayed) ?? '—'}',
-                      style: const TextStyle(
-                          fontSize: 10, color: AppTheme.textMuted),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: 52,
-              child: Text('${p.acs ?? '—'}',
-                  textAlign: TextAlign.right, style: AppTheme.num(13)),
-            ),
-            SizedBox(
-              width: 62,
-              child: Text(
-                p.kd?.toStringAsFixed(2) ?? '—',
-                textAlign: TextAlign.right,
-                style: AppTheme.num(13),
-              ),
-            ),
-            SizedBox(
-              width: 52,
-              child: Text(
-                p.headshotPct != null
-                    ? '${p.headshotPct!.toStringAsFixed(0)}%'
-                    : '—',
-                textAlign: TextAlign.right,
-                style: AppTheme.num(13),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 武器击杀统计 (全场 kills[] 按武器聚合, 图标来自响应自带资产).
-  Widget _weaponKillsCard(AppState st, MatchDetail d) {
-    return VCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            st.t('weaponKills'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          ...d.weaponKills.take(8).map((w) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    if (w.iconUrl != null)
-                      Image.network(
-                        w.iconUrl!,
-                        width: 48,
-                        height: 18,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) =>
-                            const SizedBox(width: 48, height: 18),
-                      )
-                    else
-                      const SizedBox(width: 48, height: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(w.weaponName,
-                          style: const TextStyle(fontSize: 13)),
-                    ),
-                    Text('${w.kills}',
-                        style: AppTheme.num(13, w: FontWeight.w700)),
-                  ],
-                ),
-              )),
-        ],
-      ),
-    );
-  }
-
-  /// 首杀列表 (每回合 kills[] 最早 time_in_round 推导, 非原生字段).
-  Widget _firstBloodCard(AppState st, MatchDetail d, MatchPlayer? me) {
-    return VCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            st.t('firstBlood'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          ...d.firstBloods.map((fb) {
-            final involvesMe = me != null &&
-                ((fb.killerName == me.name && fb.killerTag == me.tag) ||
-                    (fb.victimName == me.name && fb.victimTag == me.tag));
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text('R${fb.roundNumber}',
-                        style: AppTheme.num(12)),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '${fb.killerName ?? '—'}#${fb.killerTag ?? ''} → ${fb.victimName ?? '—'}#${fb.victimTag ?? ''}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: involvesMe
-                            ? FontWeight.w700
-                            : FontWeight.w400,
-                        color: involvesMe
-                            ? AppTheme.valorantRed
-                            : AppTheme.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(_fmtTimeInRound(fb.timeInRoundMs),
-                      style: AppTheme.num(11)),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  /// 逐回合: 查询玩家的 damage / kills / score / economy, 点开看全员.
-  Widget _roundsCard(AppState st, MatchDetail d, MatchPlayer? me) {
-    return VCard(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: () =>
-                setState(() => _roundsExpanded = !_roundsExpanded),
+        InkWell(
+          onTap: () =>
+              setState(() => _expandedPlayerKey = expanded ? null : key),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            decoration: p.isCurrentUser
+                ? BoxDecoration(
+                    color: AppTheme.valorantRed.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: AppTheme.valorantRed.withOpacity(0.4)),
+                  )
+                : null,
             child: Row(
               children: [
+                // 头像: 玩家卡面小图 (assets.card.small), 失败回退首字母.
+                CardAvatar(
+                  cardSmallImage: p.cardSmallImage,
+                  name: p.name,
+                  size: 32,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '${st.t('perRound')} (${d.rounds.length})',
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                Icon(
-                  _roundsExpanded
-                      ? Icons.expand_less
-                      : Icons.expand_more,
-                  color: AppTheme.textMuted,
-                ),
-              ],
-            ),
-          ),
-          // v1.4.6: 响应不带安包/拆除事件字段时如实说明, 不猜测.
-          if (!d.bombEventsAvailable) ...[
-            const SizedBox(height: 6),
-            Text(
-              st.t('noBombEvents'),
-              style: const TextStyle(
-                  fontSize: 11, color: AppTheme.textMuted),
-            ),
-          ],
-          if (_roundsExpanded) ...[
-            const SizedBox(height: 8),
-            ...d.rounds.map((r) {
-              final myStat = me == null
-                  ? null
-                  : r.playerStats
-                      .where((s) => s.puuid == me.puuid)
-                      .cast<RoundPlayerStat?>()
-                      .firstWhere((s) => s != null, orElse: () => null);
-              final expanded = _expandedRounds.contains(r.roundNumber);
-              return Column(
-                children: [
-                  InkWell(
-                    onTap: () => setState(() {
-                      if (expanded) {
-                        _expandedRounds.remove(r.roundNumber);
-                      } else {
-                        _expandedRounds.add(r.roundNumber);
-                      }
-                    }),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 点名字进档案 (内层手势优先于整行的展开).
+                      // MVP 徽章 (1.4.9 补漏): 整场 ACS 最高者, 复用
+                      // 解析层 isMvp (henrik_api 按 ACS 取最高, 平分
+                      // 取第一个); 不是 MVP 时不显示, 不占位.
+                      GestureDetector(
+                        onTap: () => _openPlayer(st, p),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                p.name,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: p.isCurrentUser
+                                      ? FontWeight.w900
+                                      : FontWeight.w600,
+                                  color: AppTheme.textPrimary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (p.isMvp) ...[
+                              const SizedBox(width: 6),
+                              _mvpBadge(st),
+                            ],
+                          ],
+                        ),
+                      ),
+                      Row(
                         children: [
-                          SizedBox(
-                            width: 40,
-                            child: Text('${st.t('round')} ${r.roundNumber}',
-                                style: AppTheme.num(12)),
+                          AgentAvatar(
+                            agentName: p.agentName,
+                            imageUrl: p.agentImage,
+                            assets: st.valorantAssets,
+                            size: 16,
                           ),
-                          Icon(
-                            r.winningTeam?.toLowerCase() == 'red'
-                                ? Icons.circle
-                                : Icons.circle_outlined,
-                            size: 10,
-                            color: r.winningTeam?.toLowerCase() == 'red'
-                                ? AppTheme.attackRed
-                                : AppTheme.defenseGreen,
-                          ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              r.endType ?? '',
+                              '#${p.tag} · ${p.agentName ?? st.t('noData')}'
+                              '${p.currentTierName != null ? ' · ${p.currentTierName}' : ''}',
                               style: const TextStyle(
                                   fontSize: 11,
                                   color: AppTheme.textSecondary),
@@ -939,173 +553,947 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          // v1.4.6: 安包/拆除事件 — 仅当响应携带该字段且
-                          // 本回合确实安包时显示; 已拆除绿色, 已安包未
-                          // 拆除橙色 (是否引爆以 endType 为准, 不推断).
-                          if (d.bombEventsAvailable && r.bombPlanted)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.only(right: 6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: (r.bombDefused
-                                          ? AppTheme.defenseGreen
-                                          : Colors.orange)
-                                      .withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  r.bombDefused
-                                      ? st.t('bombDefused')
-                                      : st.t('bombPlanted'),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: r.bombDefused
-                                        ? AppTheme.defenseGreen
-                                        : Colors.orange,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (myStat != null)
-                            Text(
-                              '${st.t('damage')} ${myStat.damageEventsSum ?? myStat.damage ?? '—'} · ${st.t('kills')} ${myStat.kills ?? '—'} · ACS ${myStat.score ?? '—'}',
-                              style: AppTheme.num(11),
-                            )
-                          else
-                            Text(st.t('noData'),
-                                style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppTheme.textMuted)),
-                          const SizedBox(width: 4),
-                          Icon(
-                            expanded
-                                ? Icons.expand_less
-                                : Icons.expand_more,
-                            size: 16,
-                            color: AppTheme.textMuted,
-                          ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
-                  if (expanded)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 8, bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // v1.4.8 (用户 2026-12-04 要求): 本回合事件流 —
-                          // 击杀 + 安包/拆包按回合内时间排成一条.
-                          // 时间只用比赛相对时间 (timeInRoundMs -> m:ss),
-                          // 缺失显示暂无数据; 安包/拆包时间来自
-                          // rounds[].plant_events / defuse_events
-                          // (之前只读布尔值是实现缺口, 不是接口缺失),
-                          // 事件数组为空但布尔值为真时只显示事件本身.
-                          Text(
-                            st.t('roundEvents'),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Builder(builder: (_) {
-                            final events =
-                                buildRoundEvents(r, d.kills);
-                            if (events.isEmpty) {
-                              if (r.bombPlanted) {
-                                return _roundSpikeRow(
-                                  st,
-                                  const SpikeEvent(
-                                    isPlant: true,
-                                    site: null,
-                                    timeInRoundMs: null,
-                                  ),
-                                  // 布尔值回退: 只有「已安包/已拆除」,
-                                  // 无安装者、无时间, 不编造.
-                                  fallbackLabel: r.bombDefused
-                                      ? st.t('bombDefused')
-                                      : st.t('bombPlanted'),
-                                );
-                              }
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    vertical: 2),
-                                child: Text(
-                                  d.kills.isEmpty &&
-                                          r.plantEvents.isEmpty &&
-                                          r.defuseEvents.isEmpty
-                                      ? st.t('noData')
-                                      : st.t('roundNoKills'),
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppTheme.textMuted),
-                                ),
-                              );
-                            }
-                            return Column(
-                              children: events
-                                  .map((e) => e.kill != null
-                                      ? _roundKillRow(st, e.kill!, me)
-                                      : _roundSpikeRow(st, e.spike!))
-                                  .toList(),
-                            );
-                          }),
-                          const Divider(height: 16),
-                          ...r.playerStats.map((s) {
-                            final isMe = me != null && s.puuid == me.puuid;
-                            return Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${s.name ?? '—'}#${s.tag ?? ''}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: isMe
-                                            ? FontWeight.w700
-                                            : FontWeight.w400,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${st.t('damage')} ${s.damageEventsSum ?? s.damage ?? '—'} · ${st.t('kills')} ${s.kills ?? '—'} · ${s.score ?? '—'} · ${s.weapon ?? ''}',
-                                    style: AppTheme.num(11),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
-                    ),
-                ],
-              );
-            }),
-          ],
+                ),
+                // 表现评分 (ACS) + K/D/A: 数字为主.
+                SizedBox(
+                  width: 64,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${p.acs ?? '—'}', style: AppTheme.num(15)),
+                      Text(
+                          '${p.kills ?? '—'}/${p.deaths ?? '—'}/${p.assists ?? '—'}',
+                          style: AppTheme.num(11)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: AppTheme.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (expanded) _scoreboardPlayerDetail(st, d, p, team),
+      ],
+    );
+  }
+
+  /// 本局 MVP 徽章 (1.4.9 补漏, 复用旧逻辑: 整场 ACS 最高者).
+  Widget _mvpBadge(AppState st) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppTheme.valorantRed,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        '★ ${st.t('mvp')}',
+        style: const TextStyle(
+          fontSize: 9,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  /// 记分板展开详情 (只保留核心数据, 用户确认): 个人 vs 团队均值条
+  /// (伤害/击杀/助攻)、命中分布 (头/身/腿 % + 命中次数)、首杀/
+  /// 下包/拆包/回合伤害. 全缺失的项不显示, 不补 0、不画假条.
+  Widget _scoreboardPlayerDetail(AppState st, MatchDetail d, MatchPlayer p,
+      List<MatchPlayer> team) {
+    final dmgAvg = teamMean(team, (x) => x.damageMade);
+    final killAvg = teamMean(team, (x) => x.kills);
+    final astAvg = teamMean(team, (x) => x.assists);
+    // 首杀: firstBloods 为空 = 本场无击杀数据可推导, 不显示 (不写 0).
+    final fbCount = d.firstBloods.isEmpty
+        ? null
+        : countPlayerFirstBloods(d.firstBloods, p.name, p.tag);
+    // 下包/拆包: 响应没带安包/拆除事件字段时不显示.
+    final spike = d.bombEventsAvailable
+        ? countPlayerSpikeEvents(d.rounds, p.puuid)
+        : null;
+    final adr = computeAdr(p.damageMade, d.roundsPlayed);
+    final headTotal =
+        (p.headShots ?? 0) + (p.bodyShots ?? 0) + (p.legShots ?? 0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(height: 16),
+          // 个人 vs 团队均值 (图例: 红条 = 个人, 灰条 = 团队均值).
+          Row(
+            children: [
+              _legendDot(AppTheme.valorantRed, st.t('personal')),
+              const SizedBox(width: 12),
+              _legendDot(AppTheme.textMuted, st.t('teamAvg')),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (dmgAvg != null)
+            _avgBarRow(st.t('damage'), p.damageMade, dmgAvg),
+          if (killAvg != null)
+            _avgBarRow(st.t('kills'), p.kills, killAvg),
+          if (astAvg != null)
+            _avgBarRow(st.t('assists'), p.assists, astAvg),
+          const SizedBox(height: 8),
+          Text(
+            st.t('hitDistribution'),
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          HitDistribution(
+            headPct: headTotal == 0
+                ? null
+                : (p.headShots ?? 0) / headTotal * 100,
+            bodyPct: headTotal == 0
+                ? null
+                : (p.bodyShots ?? 0) / headTotal * 100,
+            legPct: headTotal == 0
+                ? null
+                : (p.legShots ?? 0) / headTotal * 100,
+            headCount: headTotal == 0 ? null : p.headShots,
+            bodyCount: headTotal == 0 ? null : p.bodyShots,
+            legCount: headTotal == 0 ? null : p.legShots,
+            headLabel: st.t('head'),
+            bodyLabel: st.t('body'),
+            legsLabel: st.t('legs'),
+            noDataLabel: st.t('noData'),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 20,
+            runSpacing: 4,
+            children: [
+              if (fbCount != null)
+                _countChip(st.t('firstBlood'), '$fbCount'),
+              if (spike != null) ...[
+                _countChip(st.t('plants'), '${spike.plants}'),
+                _countChip(st.t('defuses'), '${spike.defuses}'),
+              ],
+              if (adr != null)
+                _countChip(st.t('roundDamage'), '$adr'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => _openPlayer(st, p),
+              child: Text(st.t('viewProfile')),
+            ),
+          ),
         ],
       ),
     );
   }
 
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+            width: 8,
+            height: 8,
+            decoration:
+                BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(label,
+            style:
+                const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+      ],
+    );
+  }
+
+  /// 个人 vs 团队均值条: 上行红条 = 个人值, 下行灰条 = 团队均值;
+  /// 右侧 "个人 / 均值" 数字. 个人值缺失显示 —, 不补 0.
+  Widget _avgBarRow(String label, int? personal, double avg) {
+    final maxV = [
+      personal?.toDouble() ?? 0,
+      avg,
+    ].reduce((a, b) => a > b ? a : b);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 12, color: AppTheme.textSecondary)),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _bar(personal?.toDouble(), maxV, AppTheme.valorantRed),
+                const SizedBox(height: 2),
+                _bar(avg, maxV, AppTheme.textMuted),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 76,
+            child: Text(
+              '${personal ?? '—'} / ${_fmtAvg(avg)}',
+              textAlign: TextAlign.right,
+              style: AppTheme.num(12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _fmtAvg(double v) =>
+      v.truncateToDouble() == v ? '${v.toInt()}' : v.toStringAsFixed(1);
+
+  Widget _bar(double? value, double max, Color color) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: LinearProgressIndicator(
+        value: max > 0 ? ((value ?? 0) / max).clamp(0.0, 1.0) : 0,
+        minHeight: 6,
+        backgroundColor: AppTheme.border,
+        valueColor: AlwaysStoppedAnimation<Color>(color),
+      ),
+    );
+  }
+
+  Widget _countChip(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style:
+                const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+        Text(value, style: AppTheme.num(14)),
+      ],
+    );
+  }
+
+  // ---- 选手页签 ----
+
+  /// 选手页签: 特工头像条 + 选手卡 (表现评分、K/D/A、K/D、伤害、
+  /// ADR、爆头率) + 每回合击杀条 + 攻防分表.
+  Widget _playersTab(AppState st, MatchDetail d) {
+    final selected = _selectedPlayer;
+    if (selected == null) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(AppTheme.pagePadding),
+        child: Text(st.t('noData'),
+            style:
+                const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+      );
+    }
+    final ordered = _orderedPlayers(d);
+    final split = selected.teamId.isEmpty
+        ? null
+        : attackDefensePlayerStats(
+            d.rounds, d.kills, selected.puuid, selected.teamId);
+    // 该选手的每武器击杀 (武器表用, 复用旧武器击杀卡逻辑).
+    final weapons = playerWeaponKills(d.kills, selected);
+    final strip = perRoundKills(d.rounds, selected.puuid);
+    final adr = computeAdr(selected.damageMade, d.roundsPlayed);
+    final showSplit = split != null &&
+        (split.attack.rounds > 0 || split.defense.rounds > 0);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppTheme.pagePadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 特工头像条 (按表现评分排序, 选中描红边).
+          SizedBox(
+            height: 64,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: ordered.map((p) {
+                final isSel = _playerKey(p) == _playerKey(selected);
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onTap: () => setState(() => _selectedPlayer = p),
+                    child: Column(
+                      children: [
+                        Container(
+                          decoration: isSel
+                              ? BoxDecoration(
+                                  border: Border.all(
+                                      color: AppTheme.valorantRed, width: 2),
+                                  borderRadius: BorderRadius.circular(22),
+                                )
+                              : null,
+                          child: AgentAvatar(
+                            agentName: p.agentName,
+                            imageUrl: p.agentImage,
+                            assets: st.valorantAssets,
+                            size: 40,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          width: 56,
+                          child: Text(
+                            p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: isSel
+                                  ? AppTheme.textPrimary
+                                  : AppTheme.textSecondary,
+                              fontWeight: isSel
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 选手卡.
+          VCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CardAvatar(
+                      cardSmallImage: selected.cardSmallImage,
+                      name: selected.name,
+                      size: 48,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            selected.riotId,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${selected.agentName ?? st.t('noData')}'
+                            '${selected.currentTierName != null ? ' · ${selected.currentTierName}' : ''}',
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AgentAvatar(
+                      agentName: selected.agentName,
+                      imageUrl: selected.agentImage,
+                      assets: st.valorantAssets,
+                      size: 48,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _miniStat(
+                        st.t('performanceScore'), '${selected.acs ?? '—'}'),
+                    _miniStat(st.t('kills'), '${selected.kills ?? '—'}'),
+                    _miniStat(st.t('deaths'), '${selected.deaths ?? '—'}'),
+                    _miniStat(
+                        st.t('assists'), '${selected.assists ?? '—'}'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _miniStat(st.t('kd'),
+                        selected.kd?.toStringAsFixed(2) ?? '—'),
+                    _miniStat(
+                        st.t('damage'), '${selected.damageMade ?? '—'}'),
+                    _miniStat(st.t('adr'), '${adr ?? '—'}'),
+                    _miniStat(
+                        st.t('headshotRate'),
+                        selected.headshotPct != null
+                            ? '${selected.headshotPct!.toStringAsFixed(0)}%'
+                            : '—'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // 每回合击杀条 (绿 = 该回合所在队获胜, 红 = 落败, 灰 = 未知).
+          if (d.rounds.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            VCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    st.t('perRoundKills'),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: strip.map((c) {
+                        final team = selected.teamId.toLowerCase();
+                        final winningTeam = c.winningTeam;
+                        final won = winningTeam != null &&
+                            team.isNotEmpty &&
+                            winningTeam.toLowerCase() == team;
+                        final lost = winningTeam != null &&
+                            team.isNotEmpty &&
+                            winningTeam.toLowerCase() != team;
+                        final bg = won
+                            ? AppTheme.defenseGreen.withOpacity(0.18)
+                            : lost
+                                ? AppTheme.valorantRed.withOpacity(0.18)
+                                : AppTheme.bgSecondary;
+                        return Container(
+                          width: 34,
+                          margin: const EdgeInsets.only(right: 4),
+                          padding:
+                              const EdgeInsets.symmetric(vertical: 4),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Column(
+                            children: [
+                              Text('R${c.roundNumber}',
+                                  style: const TextStyle(
+                                      fontSize: 9,
+                                      color: AppTheme.textMuted)),
+                              Text('${c.kills ?? '—'}',
+                                  style: AppTheme.num(13)),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          // 攻防分表 (有攻守回合才显示; 某侧无回合时该行全为 —).
+          if (showSplit) ...[
+            const SizedBox(height: 12),
+            VCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    st.t('attackDefenseTable'),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  _splitRowHeader(st),
+                  const Divider(height: 12),
+                  _splitRow(st, st.t('attack'), split.attack),
+                  const SizedBox(height: 6),
+                  _splitRow(st, st.t('defense'), split.defense),
+                ],
+              ),
+            ),
+          ],
+          // 武器表 (1.4.9 补漏, 参考 App 选手页下半部分): 该选手
+          // 每武器击杀, 只有武器 | 击杀两列. 爆头/伤害列 Henrik 不提供
+          // 每武器数据 (击杀事件无爆头标记、伤害事件无武器字段), 直接
+          // 不画这两列, 不编数据. 该选手无武器击杀时整块显示暂无数据
+          // (不隐藏标题).
+          const SizedBox(height: 12),
+          VCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  st.t('weaponKills'),
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                if (weapons.isEmpty)
+                  Text(st.t('noData'),
+                      style: const TextStyle(
+                          fontSize: 13, color: AppTheme.textSecondary))
+                else ...[
+                  _weaponTableHeader(st),
+                  const Divider(height: 12),
+                  ...weapons.map((w) => _weaponTableRow(st, w)),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 全员按队排序 (红队、蓝队、其它队; 队内按表现评分降序).
+  List<MatchPlayer> _orderedPlayers(MatchDetail d) {
+    final groups = groupPlayersByTeam(d.allPlayers);
+    List<MatchPlayer> sorted(List<MatchPlayer> ps) => [...ps]
+      ..sort((a, b) => (b.acs ?? -1).compareTo(a.acs ?? -1));
+    final red = sorted(groups['Red'] ?? groups['red'] ?? []);
+    final blue = sorted(groups['Blue'] ?? groups['blue'] ?? []);
+    final others = sorted(groups.entries
+        .where((e) =>
+            e.key.toLowerCase() != 'red' && e.key.toLowerCase() != 'blue')
+        .expand((e) => e.value)
+        .toList());
+    return [...red, ...blue, ...others];
+  }
+
+  Widget _splitRowHeader(AppState st) {
+    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    return Row(
+      children: [
+        Expanded(child: Text(st.t('playerColumn'), style: style)),
+        SizedBox(
+            width: 36,
+            child:
+                Text(st.t('kills'), style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 36,
+            child: Text(st.t('deaths'),
+                style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 36,
+            child: Text(st.t('assists'),
+                style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 56,
+            child: Text(st.t('roundDamage'),
+                style: style, textAlign: TextAlign.right)),
+      ],
+    );
+  }
+
+  Widget _splitRow(AppState st, String label, SidePlayerStats s) {
+    final empty = s.rounds == 0;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(label,
+              style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+            width: 36,
+            child: Text(empty ? '—' : '${s.kills}',
+                textAlign: TextAlign.right, style: AppTheme.num(13))),
+        SizedBox(
+            width: 36,
+            child: Text(empty ? '—' : '${s.deaths}',
+                textAlign: TextAlign.right, style: AppTheme.num(13))),
+        SizedBox(
+            width: 36,
+            child: Text(empty ? '—' : '${s.assists}',
+                textAlign: TextAlign.right, style: AppTheme.num(13))),
+        SizedBox(
+            width: 56,
+            child: Text(
+                empty
+                    ? '—'
+                    : (s.adr == null ? '—' : s.adr!.toStringAsFixed(0)),
+                textAlign: TextAlign.right,
+                style: AppTheme.num(13))),
+      ],
+    );
+  }
+
+  /// 武器表表头: 武器 | 击杀 (与 _splitRowHeader 同款式).
+  /// 只有两列: Henrik 不提供每武器爆头与伤害 (击杀事件无爆头标记、
+  /// 伤害事件无武器字段), 爆头/伤害列直接不画, 不用 — 占位, 不编数据.
+  Widget _weaponTableHeader(AppState st) {
+    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    return Row(
+      children: [
+        Expanded(child: Text(st.t('weapon'), style: style)),
+        SizedBox(
+            width: 52,
+            child:
+                Text(st.t('kills'), style: style, textAlign: TextAlign.right)),
+      ],
+    );
+  }
+
+  /// 武器表一行: 武器图标 + 名字 | 击杀数.
+  Widget _weaponTableRow(AppState st, WeaponKillStat w) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          if (w.iconUrl != null)
+            Image.network(
+              w.iconUrl!,
+              width: 40,
+              height: 15,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) =>
+                  const SizedBox(width: 40, height: 15),
+            )
+          else
+            const SizedBox(width: 40, height: 15),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              w.weaponName,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(
+              width: 52,
+              child: Text('${w.kills}',
+                  textAlign: TextAlign.right, style: AppTheme.num(13))),
+        ],
+      ),
+    );
+  }
+
+  // ---- 回合页签 ----
+
+  /// 回合页签: 回合选择 + 回合数据表 (分数/K/A/经济/装备) +
+  /// 回合事件流 (击杀方、死亡时间、武器、死亡方).
+  /// 回合级经济保留 (用户反馈 C 只删整场总经济/装备总价值).
+  Widget _roundsTab(AppState st, MatchDetail d) {
+    if (d.rounds.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(AppTheme.pagePadding),
+        child: VCard(
+          child: Row(
+            children: [
+              const Icon(Icons.replay,
+                  size: 18, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              Text(
+                '${st.t('perRound')}: ${st.t('noData')}',
+                style: const TextStyle(
+                    fontSize: 13, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final round = d.rounds.firstWhere(
+        (r) => r.roundNumber == _selectedRound,
+        orElse: () => d.rounds.first);
+    final assists = assistsByRoundAndPlayer(d.kills);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppTheme.pagePadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: d.rounds.map((r) {
+                final selected = r.roundNumber == round.roundNumber;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('R${r.roundNumber}'),
+                    selected: selected,
+                    onSelected: (_) =>
+                        setState(() => _selectedRound = r.roundNumber),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          VCard(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${st.t('roundData')} · R${round.roundNumber}',
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                _roundTableHeader(st),
+                const Divider(height: 12),
+                ..._roundTableRows(st, d, round, assists),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          VCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  st.t('roundEvents'),
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                // v1.4.6: 响应不带安包/拆除事件字段时如实说明, 不猜测.
+                if (!d.bombEventsAvailable) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    st.t('noBombEvents'),
+                    style: const TextStyle(
+                        fontSize: 11, color: AppTheme.textMuted),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                ..._roundEventsWidgets(st, d, round),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _roundTableHeader(AppState st) {
+    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    return Row(
+      children: [
+        Expanded(child: Text(st.t('playerColumn'), style: style)),
+        SizedBox(
+            width: 36,
+            child: Text(st.t('roundScore'),
+                style: style, textAlign: TextAlign.right)),
+        const SizedBox(
+            width: 28,
+            child:
+                Text('K', style: style, textAlign: TextAlign.right)),
+        const SizedBox(
+            width: 28,
+            child:
+                Text('A', style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 44,
+            child: Text(st.t('economy'),
+                style: style, textAlign: TextAlign.right)),
+        SizedBox(
+            width: 64,
+            child: Text(st.t('roundWeapon'),
+                style: style, textAlign: TextAlign.right)),
+      ],
+    );
+  }
+
+  /// 回合数据表行: 按队分组 (红/蓝/其它), 队内按本回合分数降序.
+  /// RoundPlayerStat 不带 teamId (解析器未填), 按 puuid 查
+  /// MatchPlayer.teamId 归队; 查不到的进其它组, 不丢行.
+  List<Widget> _roundTableRows(AppState st, MatchDetail d, MatchRound r,
+      Map<int, Map<String, int>> assists) {
+    final teamByPuuid = <String, String>{};
+    for (final p in d.allPlayers) {
+      if (p.puuid.isNotEmpty) teamByPuuid[p.puuid] = p.teamId;
+    }
+    final me = d.allPlayers
+        .where((p) => p.isCurrentUser)
+        .cast<MatchPlayer?>()
+        .firstWhere((p) => p != null, orElse: () => null);
+    final red = <RoundPlayerStat>[];
+    final blue = <RoundPlayerStat>[];
+    final others = <RoundPlayerStat>[];
+    for (final s in r.playerStats) {
+      final team = (teamByPuuid[s.puuid ?? ''] ?? '').toLowerCase();
+      if (team == 'red') {
+        red.add(s);
+      } else if (team == 'blue') {
+        blue.add(s);
+      } else {
+        others.add(s);
+      }
+    }
+    int byScore(RoundPlayerStat a, RoundPlayerStat b) =>
+        (b.score ?? -1).compareTo(a.score ?? -1);
+    red.sort(byScore);
+    blue.sort(byScore);
+    others.sort(byScore);
+    final widgets = <Widget>[];
+    void addGroup(List<RoundPlayerStat> list, String? label, Color color) {
+      if (list.isEmpty) return;
+      if (label != null) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 2),
+          child: Row(
+            children: [
+              Container(
+                  width: 8,
+                  height: 8,
+                  decoration:
+                      BoxDecoration(color: color, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              Text(label,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: color)),
+            ],
+          ),
+        ));
+      }
+      for (final s in list) {
+        final isMe = me != null && s.puuid != null && s.puuid == me.puuid;
+        final assistCount = assists[r.roundNumber]?[s.puuid ?? ''] ?? 0;
+        widgets.add(Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${s.name ?? '—'}#${s.tag ?? ''}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight:
+                        isMe ? FontWeight.w700 : FontWeight.w400,
+                    color: isMe
+                        ? AppTheme.valorantRed
+                        : AppTheme.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              SizedBox(
+                  width: 36,
+                  child: Text('${s.score ?? '—'}',
+                      textAlign: TextAlign.right, style: AppTheme.num(12))),
+              SizedBox(
+                  width: 28,
+                  child: Text('${s.kills ?? '—'}',
+                      textAlign: TextAlign.right, style: AppTheme.num(12))),
+              SizedBox(
+                  width: 28,
+                  child: Text('$assistCount',
+                      textAlign: TextAlign.right, style: AppTheme.num(12))),
+              SizedBox(
+                  width: 44,
+                  child: Text('${s.credits ?? '—'}',
+                      textAlign: TextAlign.right, style: AppTheme.num(12))),
+              SizedBox(
+                width: 64,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      s.weapon ?? '—',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textPrimary),
+                    ),
+                    if (s.armor != null && s.armor!.isNotEmpty)
+                      Text(
+                        s.armor!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                            fontSize: 10, color: AppTheme.textSecondary),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ));
+      }
+    }
+
+    addGroup(red, st.t('attack'), AppTheme.attackRed);
+    addGroup(blue, st.t('defense'), AppTheme.defenseGreen);
+    addGroup(others, null, AppTheme.textSecondary);
+    return widgets;
+  }
+
+  /// 本回合事件流 (v1.4.8): 击杀 + 安包/拆包按回合内时间排成一条.
+  /// 时间只用比赛相对时间 (timeInRoundMs -> m:ss), 缺失显示暂无数据;
+  /// 安包/拆包时间来自 rounds[].plant_events / defuse_events,
+  /// 事件数组为空但布尔值为真时只显示事件本身.
+  List<Widget> _roundEventsWidgets(
+      AppState st, MatchDetail d, MatchRound r) {
+    final me = d.allPlayers
+        .where((p) => p.isCurrentUser)
+        .cast<MatchPlayer?>()
+        .firstWhere((p) => p != null, orElse: () => null);
+    final events = buildRoundEvents(r, d.kills);
+    if (events.isEmpty) {
+      if (r.bombPlanted) {
+        return [
+          _roundSpikeRow(
+            st,
+            const SpikeEvent(
+              isPlant: true,
+              site: null,
+              timeInRoundMs: null,
+            ),
+            // 布尔值回退: 只有「已安包/已拆除」, 无安装者、无时间, 不编造.
+            fallbackLabel:
+                r.bombDefused ? st.t('bombDefused') : st.t('bombPlanted'),
+          ),
+        ];
+      }
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            d.kills.isEmpty &&
+                    r.plantEvents.isEmpty &&
+                    r.defuseEvents.isEmpty
+                ? st.t('noData')
+                : st.t('roundNoKills'),
+            style:
+                const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+          ),
+        ),
+      ];
+    }
+    return events
+        .map((e) => e.kill != null
+            ? _roundKillRow(st, e.kill!, me)
+            : _roundSpikeRow(st, e.spike!))
+        .toList();
+  }
+
   /// 回合事件流里的一条击杀 (v1.4.8): m:ss (回合内相对时间) +
   /// 杀者#标签 → 受害者#标签 + 武器图标/名; 时间缺失显示暂无数据.
   Widget _roundKillRow(AppState st, KillEvent k, MatchPlayer? me) {
-    final killerIsMe = me != null &&
-        k.killerName == me.name &&
-        k.killerTag == me.tag;
-    final victimIsMe = me != null &&
-        k.victimName == me.name &&
-        k.victimTag == me.tag;
+    final killerIsMe =
+        me != null && k.killerName == me.name && k.killerTag == me.tag;
+    final victimIsMe =
+        me != null && k.victimName == me.name && k.victimTag == me.tag;
     final timeText = formatTimeInRound(k.timeInRoundMs) ?? st.t('noData');
     TextStyle lineStyle(bool isMe) => TextStyle(
           fontSize: 12,
@@ -1212,6 +1600,17 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
           ),
         ],
       ),
+    );
+  }
+
+  // ---- 时刻页签 ----
+
+  /// 时刻页签: 击杀时间轴 + 回合/玩家/武器筛选 (v1.4.9 选人后标
+  /// 击杀/阵亡徽章 + 击杀数 · 阵亡数).
+  Widget _momentsTab(AppState st, MatchDetail d) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppTheme.pagePadding),
+      child: KillTimelineCard(kills: d.kills, t: st.t),
     );
   }
 }
