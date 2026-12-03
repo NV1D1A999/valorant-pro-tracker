@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/localization.dart';
+import '../services/proxy_client.dart';
+import '../services/system_proxy.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -33,6 +35,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _backendUrlController.text = widget.state.backendBaseUrl ?? '';
     _proxyHostController.text = widget.state.proxyConfig.host;
     _proxyPortController.text = '${widget.state.proxyConfig.port}';
+    // 設定頁打開時重新讀取一次系統代理 (v1.4.3, best-effort 不拋錯).
+    SystemProxy.refreshInto(widget.state.proxyConfig).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -344,9 +350,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                // 本機代理 (v1.4.2): 全部 HTTP 請求預設走手機上的 Clash 等
-                // 本機代理, 解決國內無法解析伺服器地址的問題; 關閉則
-                // 直接連線. 變更即時儲存並生效, 不用重啟 App.
+                // 本機代理 (v1.4.2, v1.4.3 改為自動跟隨系統代理):
+                // 預設 auto, 跟瀏覽器一樣讀 Android 系統代理, VPN 開著
+                // 就能查; 手動模式才需要填主機/端口. 變更即時儲存並
+                // 生效, 不用重啟 App.
                 VCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,39 +378,93 @@ class _SettingsPageState extends State<SettingsPage> {
                         contentPadding: EdgeInsets.zero,
                       ),
                       if (st.proxyConfig.enabled) ...[
-                        TextField(
-                          controller: _proxyHostController,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            hintText: st.t('proxyHost'),
-                          ),
+                        Text(
+                          st.t('proxyMode'),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        RadioListTile<ProxyMode>(
+                          value: ProxyMode.auto,
+                          groupValue: st.proxyConfig.mode,
                           onChanged: (v) async {
-                            await st.setProxyHost(v, widget.prefs);
+                            if (v != null) {
+                              await st.setProxyMode(v, widget.prefs);
+                            }
                           },
+                          title: Text(st.t('proxyModeAuto')),
+                          activeColor: AppTheme.valorantRed,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        RadioListTile<ProxyMode>(
+                          value: ProxyMode.manual,
+                          groupValue: st.proxyConfig.mode,
+                          onChanged: (v) async {
+                            if (v != null) {
+                              await st.setProxyMode(v, widget.prefs);
+                            }
+                          },
+                          title: Text(st.t('proxyModeManual')),
+                          activeColor: AppTheme.valorantRed,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          st.proxyConfig.systemHost != null &&
+                                  st.proxyConfig.systemPort != null
+                              ? st.t('proxySystemDetected', params: {
+                                  'host': st.proxyConfig.systemHost!,
+                                  'port': '${st.proxyConfig.systemPort!}',
+                                })
+                              : st.t('proxySystemNone'),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.6,
+                            color: AppTheme.textSecondary,
+                          ),
                         ),
                         const SizedBox(height: 8),
-                        TextField(
-                          controller: _proxyPortController,
-                          autocorrect: false,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            hintText: st.t('proxyPort'),
-                          ),
-                          onChanged: (v) async {
-                            final port = int.tryParse(v.trim());
-                            if (port != null) {
-                              await st.setProxyPort(port, widget.prefs);
-                            }
+                        OutlinedButton(
+                          onPressed: () async {
+                            await SystemProxy.refreshInto(st.proxyConfig);
+                            if (mounted) setState(() {});
                           },
-                          onSubmitted: (v) {
-                            // 無效輸入時恢復成已儲存的值.
-                            final port = int.tryParse(v.trim());
-                            if (port == null || port < 1 || port > 65535) {
-                              _proxyPortController.text =
-                                  '${st.proxyConfig.port}';
-                            }
-                          },
+                          child: Text(st.t('proxyRefresh')),
                         ),
+                        if (st.proxyConfig.mode == ProxyMode.manual) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _proxyHostController,
+                            autocorrect: false,
+                            decoration: InputDecoration(
+                              hintText: st.t('proxyHost'),
+                            ),
+                            onChanged: (v) async {
+                              await st.setProxyHost(v, widget.prefs);
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _proxyPortController,
+                            autocorrect: false,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              hintText: st.t('proxyPort'),
+                            ),
+                            onChanged: (v) async {
+                              final port = int.tryParse(v.trim());
+                              if (port != null) {
+                                await st.setProxyPort(port, widget.prefs);
+                              }
+                            },
+                            onSubmitted: (v) {
+                              // 無效輸入時恢復成已儲存的值.
+                              final port = int.tryParse(v.trim());
+                              if (port == null || port < 1 || port > 65535) {
+                                _proxyPortController.text =
+                                    '${st.proxyConfig.port}';
+                              }
+                            },
+                          ),
+                        ],
                       ],
                     ],
                   ),
@@ -496,7 +557,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.2',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.3',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
