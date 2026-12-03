@@ -10,9 +10,12 @@ import '../services/auth_models.dart';
 import '../services/device_info.dart';
 import '../services/friends_store.dart';
 import '../services/henrik_api.dart';
+import '../services/history_filters.dart';
 import '../services/models.dart';
 import '../services/proxy_client.dart';
 import '../services/proxy_probe.dart';
+import '../services/rr_history.dart';
+import '../services/season_table.dart';
 import '../services/system_proxy.dart';
 import '../services/update_checker.dart';
 import '../services/valorant_assets.dart';
@@ -33,6 +36,29 @@ class AppState extends ChangeNotifier {
   static const String _kBackendEmail = 'backend_user_email';
   static const String _kRecent = 'recent_searches';
   static const String _kSaveRecent = 'save_recent';
+  static const String _kRrHistory = 'rr_history_v1';
+
+  /// 历史对局「加载更多」上限 (Phase 3): Henrik v3 未证实支持 offset,
+  /// 用加大 size 实现, 后端代理把 size 钳制在 50 以内; 到 50 即为
+  /// 上限, 界面诚实标注, 不假装能无限翻页.
+  static const int matchesPageSize = 20;
+  static const int matchesMaxSize = 50;
+
+  /// 当前已取回的对局数对应的请求 size (20 起, 加载更多后 50).
+  int matchesSize = matchesPageSize;
+
+  /// 是否已取到接口上限 (再点加载更多也不会有新场次).
+  bool matchesHasMore = true;
+
+  /// 加载更多进行中 (按钮禁用, 防重复提交).
+  bool matchesLoadingMore = false;
+
+  /// RR 历史累积 (Phase 3): 每次完整查询成功后记一条, 本机保存.
+  List<RrHistoryEntry> rrHistory = [];
+
+  /// 某玩家的 RR 历史 (按时间正序, 最多 200 条内).
+  List<RrHistoryEntry> rrHistoryFor(String puuid) =>
+      rrHistory.where((e) => e.puuid == puuid).toList();
 
   String locale = 'zh-Hans';
   bool localeManual = false;
@@ -167,9 +193,20 @@ class AppState extends ChangeNotifier {
   /// 查询页/历史页/详情页共用同一实例.
   final ValorantAssets valorantAssets = ValorantAssets();
 
-  /// 好友列表 (v1.4.4): 用户手动添加的 Riot ID, 只存本机.
+  /// 赛季表 (valorant-api.com /v1/seasons, 免费无需 Key; 内置已核对
+  /// 的快照打底, 联网时定期刷新). 历史页赛季筛选共用同一实例.
+  final SeasonTable seasonTable = SeasonTable();
+
+  /// 关注列表 (v1.4.8, 后端 1.2.8): 以后端 /me/follows 为准,
+  /// App 启动/登录时同步, 增删走接口; 本机 SharedPreferences 只做
+  /// 离线缓存 (未登录或同步失败时照常用, 联网后再同步; 同步时把
+  /// 本机独有的行尽力推上去, 避免离线添加的关注被同步刷掉).
   /// 无任何在线状态 (无公开 API 可查, 见 friends_page.dart).
   List<String> friends = [];
+
+  /// 后端关注行 (按小写 Riot ID 索引): 含后端 id、赛区、puuid,
+  /// 供删除走 DELETE /me/follows/{id} 与轻量档案按关注赛区拉取用.
+  final Map<String, Follow> followRows = {};
 
   // 当前查询结果 (全部来自真实 API; 未查询时为 null -> 空状态/骨架屏).
   PlayerProfile? profile;
@@ -179,6 +216,10 @@ class AppState extends ChangeNotifier {
   /// (数据实际拉取时间); 档案页与对局页显示, null 时不显示该行.
   DateTime? dataUpdatedAt;
   bool isLoading = false;
+  /// Phase 5: 完整查询进行中标志 — searchPlayer / refreshPlayer 的
+  /// 重入守卫共用 (isLoading 是界面状态, 不能当守卫用: refreshPlayer
+  /// 回退时会调 searchPlayer, 共用 isLoading 会把回退挡掉).
+  bool _lookupInFlight = false;
   HenrikException? lastError;
   String? lastQueryRiotId;
 
@@ -264,8 +305,11 @@ class AppState extends ChangeNotifier {
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
     friends = FriendsStore.load(prefs);
+    rrHistory = RrHistoryEntry.decodeList(prefs.getString(_kRrHistory));
     // 特工/地图图片预热 (读本地缓存, 不阻塞; 联网失败静默回退占位).
     unawaited(valorantAssets.warmUp(prefs));
+    // 赛季表预热 (内置已核对快照打底, 联网失败也不阻塞).
+    unawaited(seasonTable.warmUp(prefs));
     // 本機代理設定 (v1.4.2): 讀入共用實例 (原地更新, 引用不變),
     // 之後每次請求都即時讀它, 改完立即生效, 不用重啟 App.
     ProxyConfig.shared.loadFrom(ProxyConfig.fromPrefs(prefs));
@@ -537,6 +581,8 @@ class AppState extends ChangeNotifier {
       currentEmail = result.email ?? email.trim();
       await _save(prefs);
       notifyListeners();
+      // 登录后同步关注 (后端为准; 失败静默保留本机缓存).
+      unawaited(syncFollows());
       return result;
     } finally {
       api.dispose();
@@ -734,6 +780,105 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 记录一次 RR 快照 (Phase 3): 只在完整查询成功后调用;
+  /// RR 与 mmrChange 均缺失时不记 (无数据可记, 不记空条目).
+  /// 同一玩家同一天多次查询只保留最新一条 (见 RrHistoryEntry.append).
+  Future<void> _recordRrSnapshot(
+      PlayerProfile prof, SharedPreferences prefs) async {
+    if (prof.rankingInTier == null && prof.mmrChangeToLastGame == null) {
+      return;
+    }
+    rrHistory = RrHistoryEntry.append(
+      rrHistory,
+      RrHistoryEntry(
+        puuid: prof.puuid,
+        riotId: prof.riotId,
+        recordedAt: DateTime.now(),
+        rr: prof.rankingInTier,
+        mmrChange: prof.mmrChangeToLastGame,
+      ),
+    );
+    await prefs.setString(_kRrHistory, RrHistoryEntry.encodeList(rrHistory));
+  }
+
+  /// 历史对局「加载更多」 (Phase 3): 把 size 从 20 加大到 50 重新取,
+  /// 按 matchId 去重合并; 返回的新场次不超过已有数时即视为到顶.
+  /// 走附属 matches 调用 (不扣完整查询次数, 需已有该玩家的已完成查询).
+  Future<bool> loadMoreMatches(
+      String riotId, String regionCode, SharedPreferences prefs) async {
+    if (matchesLoadingMore || !matchesHasMore) return false;
+    if (!useBackend || !backendLoggedIn || profile == null) return false;
+    final parts = riotId.split('#');
+    if (parts.length != 2) return false;
+    matchesLoadingMore = true;
+    notifyListeners();
+    final client = api;
+    try {
+      final list = await client.getMatches(
+        regionCode,
+        parts[0].trim(),
+        parts[1].trim(),
+        size: matchesMaxSize,
+      );
+      lastNetDiag = client.lastDiag;
+      final merged = HistoryFilters.mergeDeduped(matches, list);
+      final grew = merged.length > matches.length;
+      matches = merged;
+      stats = _aggregate(matches);
+      matchesSize = matchesMaxSize;
+      // 取回数未增长, 或已到上限 50, 即视为到顶.
+      if (!grew || merged.length >= matchesMaxSize) {
+        matchesHasMore = false;
+      }
+      return grew;
+    } catch (_) {
+      lastNetDiag = client.lastDiag;
+      return false;
+    } finally {
+      matchesLoadingMore = false;
+      client.dispose();
+      notifyListeners();
+    }
+  }
+
+  /// 他人玩家页的「加载更多」 (Phase 5, 截图问题 6): 玩家页自持的对局
+  /// 列表不在共享档案里, 不能复用 loadMoreMatches; 这里按该页玩家的
+  /// name/tag 以 size 50 重取并去重合并, 返回合并后的列表. 失败或
+  /// 403 (后端无该玩家的已完成查询覆盖) 时原样返回 current, 不抛错.
+  /// 走附属 matches 调用, 不扣完整查询次数.
+  Future<List<MatchSummary>> loadMoreMatchesForPlayer({
+    required String name,
+    required String tag,
+    required String regionCode,
+    required List<MatchSummary> current,
+    String? puuid,
+  }) async {
+    if (!useBackend || !backendLoggedIn) return current;
+    final client = api;
+    try {
+      final list = await client.getMatches(
+        regionCode,
+        name,
+        tag,
+        size: matchesMaxSize,
+        puuid: puuid,
+      );
+      lastNetDiag = client.lastDiag;
+      return HistoryFilters.mergeDeduped(current, list);
+    } catch (_) {
+      lastNetDiag = client.lastDiag;
+      return current;
+    } finally {
+      client.dispose();
+    }
+  }
+
+  void _resetMatchesPaging() {
+    matchesSize = matchesPageSize;
+    matchesHasMore = true;
+    matchesLoadingMore = false;
+  }
+
   void _addRecent(String riotId, SharedPreferences prefs) {
     if (!saveRecent) return;
     recentSearches.remove(riotId);
@@ -744,22 +889,111 @@ class AppState extends ChangeNotifier {
     prefs.setStringList(_kRecent, recentSearches);
   }
 
-  /// 好友: 添加 (格式不对返回 false, 不抛错).
+  /// 关注: 添加 (格式不对返回 false, 不抛错).
+  /// 已登录时先走后端 POST /me/follows (后端幂等, 重复添加返回已有行);
+  /// 后端失败时回退本机保存, 下次同步再尽力推上去.
   Future<bool> addFriend(String raw, SharedPreferences prefs) async {
     final riotId = FriendsStore.normalize(raw);
     if (riotId == null) return false;
+    if (useBackend && backendLoggedIn) {
+      final client = api;
+      try {
+        final row = await client.addFollow(
+          riotName: riotId.split('#').first,
+          riotTag: riotId.split('#').last,
+          affinity: region,
+          puuid: cachedLightProfile(riotId)?.profile.puuid,
+        );
+        friends = FriendsStore.add(friends, riotId);
+        followRows[riotId.toLowerCase()] = row;
+        await FriendsStore.save(prefs, friends);
+        notifyListeners();
+        return true;
+      } catch (_) {
+        // 回退本机保存 (下面).
+      } finally {
+        client.dispose();
+      }
+    }
     friends = FriendsStore.add(friends, riotId);
     await FriendsStore.save(prefs, friends);
     notifyListeners();
     return true;
   }
 
+  /// 关注: 删除. 有后端行时先调 DELETE /me/follows/{id} (404 =
+  /// 后端已无此行, 同样处理); 后端失败也照常清本机, 下次同步以
+  /// 后端为准. 未登录时只清本机.
   Future<void> removeFriend(
       String riotId, SharedPreferences prefs) async {
+    final row = followRows[riotId.trim().toLowerCase()];
+    if (useBackend && backendLoggedIn && row != null) {
+      final client = api;
+      try {
+        await client.removeFollow(row.id);
+      } catch (_) {
+        // 后端删失败也照常清本机, 下次同步以后端为准.
+      } finally {
+        client.dispose();
+      }
+    }
+    followRows.remove(riotId.trim().toLowerCase());
     friends = FriendsStore.remove(friends, riotId);
     await FriendsStore.save(prefs, friends);
     notifyListeners();
   }
+
+  /// 从后端同步关注 (启动/登录时调用, 尽力而为, 失败返回 false).
+  /// 成功时以后端列表为准 (后端创建时间顺序), 并把本机独有的行
+  /// (离线添加、后端还没有的) 尽力推上去, 避免离线添加的关注在
+  /// 同步后丢失; 失败时保留本机列表不动.
+  Future<bool> syncFollows() async {
+    if (!useBackend || !backendLoggedIn) return false;
+    final client = api;
+    try {
+      final fetched = await client.fetchFollows();
+      if (fetched == null) return false;
+      var rows = fetched;
+      final known = rows.map((f) => f.riotId.toLowerCase()).toSet();
+      for (final riotId in friends) {
+        if (known.contains(riotId.toLowerCase())) continue;
+        try {
+          final parts = riotId.split('#');
+          if (parts.length != 2) continue;
+          final pushed = await client.addFollow(
+            riotName: parts[0].trim(),
+            riotTag: parts[1].trim(),
+            affinity: region,
+          );
+          rows = [...rows, pushed];
+        } catch (_) {
+          // 推不上去就留在本机, 下次同步再试, 不阻塞.
+        }
+      }
+      friends = rows.map((f) => f.riotId).toList();
+      followRows
+        ..clear()
+        ..addEntries(
+            rows.map((f) => MapEntry(f.riotId.toLowerCase(), f)));
+      final saved = _prefs;
+      if (saved != null) await FriendsStore.save(saved, friends);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.dispose();
+    }
+  }
+
+  /// 某关注的后端行 (无后端行时返回 null, 如本机缓存的旧关注).
+  Follow? followRowFor(String riotId) =>
+      followRows[riotId.trim().toLowerCase()];
+
+  /// 某关注轻量档案最后一次成功拉取的时间 (关注列表"数据更新时间").
+  /// 从未拉取过返回 null; 过期缓存也返回其拉取时间 (诚实显示数据年龄).
+  DateTime? lightProfileCachedAt(String riotId) =>
+      _lightProfileCachedAt[_lightCacheKey(riotId)];
 
   /// 轻量档案缓存 (v1.4.5): 好友刷新缓存 + 错峰.
   /// 10 个好友 × 每次 3 次附属调用 ≈ 30 次请求, 已触免费 Key
@@ -800,7 +1034,10 @@ class AppState extends ChangeNotifier {
   /// 同一 Riot ID 的并发调用共用同一个在途 Future, 不重复发请求.
   /// 失败 (含后端守卫 403: 该玩家未出现在请求者的已完成查询里)
   /// 返回 null, 调用方按需回退完整查询.
-  Future<LightProfileResult?> fetchLightProfile(String riotId) async {
+  /// v1.4.8: affinity 缺省为当前选中赛区; 关注行自带赛区时传关注的
+  /// 赛区 (同一 Riot ID 在不同赛区是不同的关注, 不能拿当前赛区硬查).
+  Future<LightProfileResult?> fetchLightProfile(String riotId,
+      {String? affinity}) async {
     final cached = cachedLightProfile(riotId);
     if (cached != null) return cached;
     final key = _lightCacheKey(riotId);
@@ -814,7 +1051,7 @@ class AppState extends ChangeNotifier {
     }
     if (!useBackend || !backendLoggedIn) return null;
     final future = _fetchLightProfileNetwork(
-        parts[0].trim(), parts[1].trim());
+        parts[0].trim(), parts[1].trim(), affinity ?? region);
     _lightProfileInFlight[key] = future;
     try {
       final result = await future;
@@ -829,10 +1066,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<LightProfileResult?> _fetchLightProfileNetwork(
-      String name, String tag) async {
+      String name, String tag, String affinity) async {
     final client = api;
     try {
-      final result = await client.getLightProfile(name, tag, region);
+      final result = await client.getLightProfile(name, tag, affinity);
       lastNetDiag = client.lastDiag;
       return result;
     } catch (_) {
@@ -856,7 +1093,9 @@ class AppState extends ChangeNotifier {
     try {
       for (final riotId in riotIds) {
         final hadFreshCache = cachedLightProfile(riotId) != null;
-        await fetchLightProfile(riotId);
+        // 按关注自带的赛区拉取 (无后端行时用当前选中赛区).
+        await fetchLightProfile(riotId,
+            affinity: followRowFor(riotId)?.affinity);
         notifyListeners();
         if (!hadFreshCache) {
           await Future.delayed(gap);
@@ -888,6 +1127,8 @@ class AppState extends ChangeNotifier {
   PlayerPageData _toPageData(LightProfileResult r, String riotId,
       SharedPreferences prefs) {
     _addRecent(riotId, prefs);
+    // Phase 3: 轻量档案同样含当前 RR, 成功取到即记一条 RR 快照.
+    unawaited(_recordRrSnapshot(r.profile, prefs));
     return PlayerPageData(
       profile: r.profile,
       matches: r.matches,
@@ -935,6 +1176,7 @@ class AppState extends ChangeNotifier {
             identity.name, identity.tag, regionCode);
         _applyQuota(result.quota);
         lastNetDiag = client.lastDiag;
+        await _recordRrSnapshot(result.profile, prefs);
         return PlayerPageData(
           profile: result.profile,
           matches: result.matches,
@@ -966,6 +1208,7 @@ class AppState extends ChangeNotifier {
           refresh: true);
       _applyQuota(result.quota);
       lastNetDiag = client.lastDiag;
+      await _recordRrSnapshot(result.profile, prefs);
       return PlayerPageData(
         profile: result.profile,
         matches: result.matches,
@@ -992,7 +1235,20 @@ class AppState extends ChangeNotifier {
   /// 1 次 (免费每天 5 次完整查询, 北京时间 00:00 重置); 失败不扣次.
   /// 未配置后端地址、或未登录后端账号时直接拒绝, 不发任何请求,
   /// 不回落直连. 任一步失败即按错误种类显示专属界面.
+  /// Phase 5: 重入守卫 — 已有一次查询进行中时忽略重复提交, 防止
+  /// 连点两次扣两次 (服务端幂等键是第二道防线, 见 henrik_api).
   Future<bool> searchPlayer(
+      String riotId, String regionCode, SharedPreferences prefs) async {
+    if (_lookupInFlight) return false;
+    _lookupInFlight = true;
+    try {
+      return await _searchPlayerInner(riotId, regionCode, prefs);
+    } finally {
+      _lookupInFlight = false;
+    }
+  }
+
+  Future<bool> _searchPlayerInner(
       String riotId, String regionCode, SharedPreferences prefs) async {
     final parts = riotId.split('#');
     if (parts.length != 2 || parts[0].trim().isEmpty || parts[1].trim().isEmpty) {
@@ -1029,6 +1285,8 @@ class AppState extends ChangeNotifier {
       matches = result.matches;
       stats = _aggregate(result.matches);
       dataUpdatedAt = result.updatedAt;
+      _resetMatchesPaging();
+      await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1051,10 +1309,23 @@ class AppState extends ChangeNotifier {
   /// 读已完成的查询结果, 不扣次数 (refresh=true, 后端不调 Henrik);
   /// 若后端没有该玩家的已完成结果, 回退为一次新查询.
   /// 未配置后端/未登录时直接拒绝 (与 searchPlayer 同样的门禁).
+  /// Phase 5: 与 searchPlayer 共用重入守卫 (同一次查询进行中时
+  /// 忽略重复提交, 防重复扣次).
   Future<bool> refreshPlayer(
       String riotId, String regionCode, SharedPreferences prefs) async {
+    if (_lookupInFlight) return false;
+    _lookupInFlight = true;
+    try {
+      return await _refreshPlayerInner(riotId, regionCode, prefs);
+    } finally {
+      _lookupInFlight = false;
+    }
+  }
+
+  Future<bool> _refreshPlayerInner(
+      String riotId, String regionCode, SharedPreferences prefs) async {
     if (!useBackend || !backendLoggedIn) {
-      return searchPlayer(riotId, regionCode, prefs);
+      return _searchPlayerInner(riotId, regionCode, prefs);
     }
     final parts = riotId.split('#');
     if (parts.length != 2 || parts[0].trim().isEmpty || parts[1].trim().isEmpty) {
@@ -1076,6 +1347,8 @@ class AppState extends ChangeNotifier {
       matches = result.matches;
       stats = _aggregate(result.matches);
       dataUpdatedAt = result.updatedAt;
+      _resetMatchesPaging();
+      await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1087,7 +1360,7 @@ class AppState extends ChangeNotifier {
       if (e.kind == HenrikErrorKind.notFound) {
         fellBack = true;
         client.dispose();
-        return searchPlayer(riotId, regionCode, prefs);
+        return _searchPlayerInner(riotId, regionCode, prefs);
       }
       lastError = e;
       return false;
@@ -1101,14 +1374,25 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 供 PlayerPage 在「加载更多」合并对局后重算本页统计 (与
+  /// _aggregate 同一口径, 不写共享档案).
+  PlayerStats aggregateMatches(List<MatchSummary> list) => _aggregate(list);
+
   PlayerStats _aggregate(List<MatchSummary> list) {
     if (list.isEmpty) return const PlayerStats();
     var wins = 0;
+    var losses = 0;
     var draws = 0;
     var kills = 0;
     var deaths = 0;
+    var assists = 0;
     var acsSum = 0;
     var acsCount = 0;
+    // Phase 3: 均 ADR = Σdamage_made / Σrounds (只计两项都有的场次);
+    // 均死 / 均助同理按真实场次算, 缺失为 null.
+    var damageSum = 0;
+    var damageRounds = 0;
+    var adrMatchCount = 0;
     final kdTrend = <double>[];
     final acsTrend = <double>[];
     final form = <bool>[];
@@ -1124,12 +1408,24 @@ class AppState extends ChangeNotifier {
     var legTotal = 0;
     var hsMatchCount = 0;
     for (final m in list) {
-      if (m.won == true) wins++;
       // v1.4.6: 平局 (won == null) 既不算胜也不算负, 单独记 draws.
-      if (m.won == null) draws++;
+      // Phase 5 (截图问题 8): 非队伍模式 (死斗/升级) 本来就没有胜负,
+      // won 为 null 但 isTeamMode 为 false — 不能算平局, 也不能算败场,
+      // 直接跳过 (胜/负/平三项都不计, 总场次仍计).
+      if (m.won == true) wins++;
+      if (m.won == false && m.isTeamMode) losses++;
+      if (m.won == null && m.isTeamMode) draws++;
       if (m.won != null) form.add(m.won!);
       kills += m.kills ?? 0;
       deaths += m.deaths ?? 0;
+      assists += m.assists ?? 0;
+      if (m.damageMade != null &&
+          m.roundsPlayed != null &&
+          m.roundsPlayed! > 0) {
+        damageSum += m.damageMade!;
+        damageRounds += m.roundsPlayed!;
+        adrMatchCount++;
+      }
       if (m.acs != null) {
         acsSum += m.acs!;
         acsCount++;
@@ -1165,8 +1461,8 @@ class AppState extends ChangeNotifier {
     agentCount.forEach((agent, count) {
       agentUsage[agent] = count / list.length;
     });
-    // 胜率 = 胜 / 有胜负的场次 (平局不计入分母); 无胜负场次时为 null.
-    final decided = list.length - draws;
+    // 胜率 = 胜 / 有胜负的场次 (平局与非队伍模式不计入分母); 无胜负场次时为 null.
+    final decided = wins + losses;
     final totalHits = headTotal + bodyTotal + legTotal;
     return PlayerStats(
       kdTrend: kdTrend.reversed.toList(),
@@ -1180,7 +1476,7 @@ class AppState extends ChangeNotifier {
       winRate: decided > 0 ? wins / decided : null,
       totalMatches: list.length,
       wins: wins,
-      losses: list.length - wins - draws,
+      losses: losses,
       draws: draws,
       avgKd: deaths > 0 ? kills / deaths : null,
       avgAcs: acsCount > 0 ? acsSum / acsCount : null,
@@ -1188,18 +1484,32 @@ class AppState extends ChangeNotifier {
           ? headTotal / totalHits * 100
           : null,
       avgKills: list.isEmpty ? null : kills / list.length,
+      avgAdr: adrMatchCount > 0 && damageRounds > 0
+          ? damageSum / damageRounds
+          : null,
+      avgDeaths: list.isEmpty ? null : deaths / list.length,
+      avgAssists: list.isEmpty ? null : assists / list.length,
     );
   }
 
   /// 对局详情 (5v5).
-  Future<MatchDetail> fetchMatchDetail(String matchId) async {
-    if (profile == null) {
-      throw const HenrikException(HenrikErrorKind.noKey, 'No profile loaded');
-    }
+  /// v1.4.8 (跳转链路修复): 「本人」不再强制取共享档案 — 调用方
+  /// (PlayerPage / HistoryPage) 可传入该页玩家的 name/tag; 不传时
+  /// 回退共享档案; 两者都没有时不标记任何人为本人, 但详情照常
+  /// 返回 (之前共享档案为空会直接抛 No profile loaded, 从好友/
+  /// 对手个人页点进比赛必报错).
+  Future<MatchDetail> fetchMatchDetail(String matchId,
+      {String? currentName, String? currentTag}) async {
+    final name = (currentName != null && currentName.isNotEmpty)
+        ? currentName
+        : profile?.name ?? '';
+    final tag = (currentTag != null && currentTag.isNotEmpty)
+        ? currentTag
+        : profile?.tag ?? '';
     final client = api;
     try {
       final detail = await client.getMatchDetail(matchId,
-          currentName: profile!.name, currentTag: profile!.tag);
+          currentName: name, currentTag: tag);
       lastNetDiag = client.lastDiag;
       notifyListeners();
       return detail;
@@ -1212,9 +1522,15 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 最近活跃 = 最近一场比赛时间; 实时状态恒为「未知」.
-  DateTime? get lastMatchTime =>
-      matches.isEmpty ? null : matches.first.startedAt;
+  /// 最近活跃 = 最近一场比赛时间 (取列表里第一个有时间的, 不是只看
+  /// 第一场 — Phase 5: 首场时间缺失时不能直接说「尚無比賽紀錄」);
+  /// 实时状态恒为「未知」.
+  DateTime? get lastMatchTime {
+    for (final m in matches) {
+      if (m.startedAt != null) return m.startedAt;
+    }
+    return null;
+  }
 }
 
 /// 最近查询记录 (JSON 序列化用).
