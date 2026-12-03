@@ -49,8 +49,9 @@ class MembershipPlan {
   /// 展示价, 如 '¥29.90'.
   String get priceText => formatCents(priceCents);
 
-  /// 展示有效期, 如 '30 天' / '365 天'.
-  String get daysText => '$days 天';
+  // 有效期不在模型里拼文案: 各语言由 l10n 键 vipPerDays 渲染
+  // (如简中 '30 天'、英文 '30 days'), 避免硬编码中文 '天'.
+  // 调用方: vip_page / vip_contact_page 用 st.t('vipPerDays') 拼接.
 }
 
 /// 套餐列表响应 (GET /api/v1/membership-plans).
