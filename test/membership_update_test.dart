@@ -112,14 +112,23 @@ Future<AppState> _mockState() async {
 void main() {
   // flutter_test 默认不处理 SystemChannels.platform 调用, Clipboard.setData
   // 会永远挂起; 这里 mock 成空返回 (真机上 Clipboard 本来就会正常完成).
+  // 系統代理 MethodChannel (v1.4.3) 同理: AppState.load() 的 refreshInto
+  // 會永遠掛起, 連同 2 秒超時 Timer 一起讓測試失敗; mock 成空返回 (無代理).
   setUpAll(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
             SystemChannels.platform, (_) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'),
+            (_) async => null);
   });
   tearDownAll(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'), null);
   });
 
   group('套餐价格计算 (服务端价格实时算, 不写死)', () {

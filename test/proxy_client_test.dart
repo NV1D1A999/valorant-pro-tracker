@@ -1,8 +1,9 @@
-// 本機代理客戶端測試 (v1.4.2).
+// 本機代理客戶端測試 (v1.4.2, v1.4.3 自動跟隨系統代理).
 //
-// 覆蓋: 啟用時代理字串正確、關閉時直連、代理失敗時只重試一次直連且成功、
-// 代理與直連都失敗時錯誤只拋出一次且不循環、帶 body 的 POST 重試正確、
-// 非連線錯誤不重試、設定讀寫預設值與持久化.
+// 覆蓋: proxyForUri 四種情況 (關閉→DIRECT、auto 無系統代理→DIRECT、
+// auto 有系統代理→用系統代理、manual→用手動值)、代理失敗時只重試一次
+// 直連且成功、代理與直連都失敗時錯誤只拋出一次且不循環、帶 body 的
+// POST 重試正確、非連線錯誤不重試、設定讀寫預設值與持久化 (含模式).
 // MockClient 攔截全部請求, 不發真實請求.
 
 import 'dart:convert';
@@ -26,27 +27,50 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('proxyForUri', () {
-    test('啟用時回傳 PROXY host:port (預設 127.0.0.1:7890)', () {
-      expect(
-        proxyForUri(ProxyConfig(), _uri),
-        'PROXY 127.0.0.1:7890',
-      );
-    });
-
-    test('自訂主機與埠號', () {
-      expect(
-        proxyForUri(
-          ProxyConfig(host: '192.168.1.1', port: 8080),
-          _uri,
-        ),
-        'PROXY 192.168.1.1:8080',
-      );
-    });
-
     test('關閉時回傳 DIRECT', () {
       expect(
         proxyForUri(ProxyConfig(enabled: false), _uri),
         'DIRECT',
+      );
+    });
+
+    test('auto 且無系統代理時回傳 DIRECT', () {
+      expect(
+        proxyForUri(ProxyConfig(), _uri),
+        'DIRECT',
+      );
+    });
+
+    test('auto 且有系統代理時用系統代理', () {
+      expect(
+        proxyForUri(
+          ProxyConfig(systemHost: '127.0.0.1', systemPort: 7891),
+          _uri,
+        ),
+        'PROXY 127.0.0.1:7891',
+      );
+    });
+
+    test('manual 時回傳 PROXY 手動 host:port (預設 127.0.0.1:7890)', () {
+      expect(
+        proxyForUri(ProxyConfig(mode: ProxyMode.manual), _uri),
+        'PROXY 127.0.0.1:7890',
+      );
+    });
+
+    test('manual 自訂主機與埠號, 不受系統代理影響', () {
+      expect(
+        proxyForUri(
+          ProxyConfig(
+            mode: ProxyMode.manual,
+            host: '192.168.1.1',
+            port: 8080,
+            systemHost: '127.0.0.1',
+            systemPort: 7891,
+          ),
+          _uri,
+        ),
+        'PROXY 192.168.1.1:8080',
       );
     });
   });
@@ -253,13 +277,16 @@ void main() {
   });
 
   group('ProxyConfig 持久化', () {
-    test('預設值: 啟用, 127.0.0.1:7890', () async {
+    test('預設值: 啟用, auto 模式, 手動值 127.0.0.1:7890', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final config = ProxyConfig.fromPrefs(prefs);
       expect(config.enabled, isTrue);
+      expect(config.mode, ProxyMode.auto);
       expect(config.host, '127.0.0.1');
       expect(config.port, 7890);
+      expect(config.systemHost, isNull);
+      expect(config.systemPort, isNull);
     });
 
     test('寫入後重讀一致, 共用實例原地更新', () async {
@@ -267,22 +294,26 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final saved = ProxyConfig(
         enabled: false,
+        mode: ProxyMode.manual,
         host: '10.0.0.2',
         port: 1080,
       );
       await saved.save(prefs);
       final reloaded = ProxyConfig.fromPrefs(prefs);
       expect(reloaded.enabled, isFalse);
+      expect(reloaded.mode, ProxyMode.manual);
       expect(reloaded.host, '10.0.0.2');
       expect(reloaded.port, 1080);
 
       ProxyConfig.shared.loadFrom(reloaded);
       expect(ProxyConfig.shared.enabled, isFalse);
+      expect(ProxyConfig.shared.mode, ProxyMode.manual);
       expect(ProxyConfig.shared.host, '10.0.0.2');
       expect(ProxyConfig.shared.port, 1080);
       // 恢復預設, 不污染其它測試.
       ProxyConfig.shared.loadFrom(ProxyConfig());
       expect(ProxyConfig.shared.enabled, isTrue);
+      expect(ProxyConfig.shared.mode, ProxyMode.auto);
     });
   });
 }

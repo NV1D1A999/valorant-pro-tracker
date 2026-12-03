@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:valorant_pro_tracker/l10n/localization.dart';
@@ -7,6 +8,21 @@ import 'package:valorant_pro_tracker/services/models.dart';
 import 'package:valorant_pro_tracker/state/app_state.dart';
 
 void main() {
+  // 系統代理 MethodChannel (v1.4.3): flutter_test 不處理未 mock 的
+  // 平台通道呼叫, AppState.load() 的 refreshInto 會永遠掛起, 連同
+  // 2 秒超時 Timer 一起讓測試失敗; 這裡 mock 成空返回 (無代理).
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'),
+            (_) async => null);
+  });
+  tearDownAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'), null);
+  });
+
   test('all 11 locales share the same key set', () {
     // 由 strings.dart 的 11 个语言表逐一校验: 每个 key 在每种语言都有翻译.
     for (final code in SupportedLocales.codes) {

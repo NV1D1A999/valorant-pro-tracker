@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -33,6 +34,21 @@ AuthApi _api(MockClient client) => AuthApi(
     );
 
 void main() {
+  // 系統代理 MethodChannel (v1.4.3): flutter_test 不處理未 mock 的
+  // 平台通道呼叫, AppState.load() 的 refreshInto 會永遠掛起, 連同
+  // 2 秒超時 Timer 一起讓測試失敗; 這裡 mock 成空返回 (無代理).
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'),
+            (_) async => null);
+  });
+  tearDownAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.valorantpro/system_proxy'), null);
+  });
+
   group('纯校验 (不编造、不依赖后端)', () {
     test('邮箱标准格式校验, 不做后缀白名单', () {
       expect(isValidEmail('a@qq.com'), true);
