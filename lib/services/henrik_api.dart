@@ -129,11 +129,15 @@ class CompleteLookupResult {
   final List<MatchSummary> matches;
   final bool cached;
   final MembershipQuota? quota;
+  /// 数据更新时间 (v1.4.6): 后端 completed_lookups.updated_at
+  /// (数据实际拉取/入库时间); 直接模式为本次拉取时间. null = 未知.
+  final DateTime? updatedAt;
   const CompleteLookupResult({
     required this.profile,
     required this.matches,
     required this.cached,
     this.quota,
+    this.updatedAt,
   });
 }
 
@@ -141,7 +145,10 @@ class CompleteLookupResult {
 class LightProfileResult {
   final PlayerProfile profile;
   final List<MatchSummary> matches;
-  const LightProfileResult({required this.profile, required this.matches});
+  /// 数据更新时间 (v1.4.6): 轻量查询实时拉取, 即本次拉取时间.
+  final DateTime? updatedAt;
+  const LightProfileResult(
+      {required this.profile, required this.matches, this.updatedAt});
 }
 
 /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供设置页/报错页展示).
@@ -312,11 +319,21 @@ class HenrikApi {
           attempts: attempts,
           statusCode: 200,
         );
-        final decoded = jsonDecode(res.body);
-        if (decoded is! Map<String, dynamic>) {
+        final dynamic decodedRaw;
+        try {
+          // v1.4.6: 非 JSON 响应 (如代理返回的 HTML 错误页) 会抛
+          // FormatException, 必须转成 HenrikException, 否则页面
+          // _load 的 catch 抓不到、直接崩溃 (Bug #1).
+          decodedRaw = jsonDecode(res.body);
+        } on FormatException {
+          throw HenrikException(HenrikErrorKind.server, 'Bad JSON',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        if (decodedRaw is! Map<String, dynamic>) {
           throw HenrikException(HenrikErrorKind.server, 'Bad response',
               statusCode: 200, durationMs: ms, attempts: attempts);
         }
+        final decoded = decodedRaw;
         if (decoded['status'] is int && decoded['status'] != 200) {
           throw HenrikException(
               HenrikErrorKind.server, 'API status ${decoded['status']}',
@@ -479,11 +496,19 @@ class HenrikApi {
           attempts: attempts,
           statusCode: 200,
         );
-        final decoded = jsonDecode(res.body);
-        if (decoded is! Map<String, dynamic>) {
+        final dynamic decodedRaw;
+        try {
+          // v1.4.6: 同 _get, 非 JSON 响应转 HenrikException.
+          decodedRaw = jsonDecode(res.body);
+        } on FormatException {
+          throw HenrikException(HenrikErrorKind.server, 'Bad JSON',
+              statusCode: 200, durationMs: ms, attempts: attempts);
+        }
+        if (decodedRaw is! Map<String, dynamic>) {
           throw HenrikException(HenrikErrorKind.server, 'Bad response',
               statusCode: 200, durationMs: ms, attempts: attempts);
         }
+        final decoded = decodedRaw;
         final data = decoded['data'];
         if (data is! Map<String, dynamic>) {
           throw HenrikException(HenrikErrorKind.server, 'Bad response',
@@ -764,7 +789,11 @@ class HenrikApi {
       // MMR 失败不阻塞主流程: 段位记为暂无数据, 其余继续.
     }
     final list = await getMatches(affinity, name, tag, size: 20);
-    return CompleteLookupResult(profile: prof, matches: list, cached: false);
+    return CompleteLookupResult(
+        profile: prof,
+        matches: list,
+        cached: false,
+        updatedAt: DateTime.now());
   }
 
   Future<CompleteLookupResult> _lookupCompleteViaBackend(String name,
@@ -842,8 +871,18 @@ class HenrikApi {
         final list = matchesJson is Map<String, dynamic>
             ? parseMatches(matchesJson, name, tag)
             : <MatchSummary>[];
+        // v1.4.6: 后端返回的 updatedAt (completed_lookups.updated_at),
+        // 即这份数据的实际拉取时间; 解析失败则为 null (不显示, 不编造).
+        final updatedAtRaw = decoded['updatedAt'];
+        final updatedAt = updatedAtRaw is String
+            ? DateTime.tryParse(updatedAtRaw)
+            : null;
         return CompleteLookupResult(
-            profile: prof, matches: list, cached: cached, quota: quota);
+            profile: prof,
+            matches: list,
+            cached: cached,
+            quota: quota,
+            updatedAt: updatedAt);
       }
       // 401 (access token 15 分钟过期): 刷新一次并用新 Token 重试,
       // 仅一次; 刷新失败时走下面原有 401 逻辑 (unauthorized).
@@ -935,7 +974,8 @@ class HenrikApi {
       // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
     }
     final list = await getMatches(affinity, name, tag, size: 20);
-    return LightProfileResult(profile: prof, matches: list);
+    return LightProfileResult(
+        profile: prof, matches: list, updatedAt: DateTime.now());
   }
 
   /// 轻量玩家档案 (by-puuid, v1.4.5): 与 getLightProfile 相同的三件套,
@@ -980,7 +1020,8 @@ class HenrikApi {
         'POST /api/v1/query (by-puuid-matches)',
       );
       final list = parseMatches(matchesJson, prof.name, prof.tag);
-      return LightProfileResult(profile: prof, matches: list);
+      return LightProfileResult(
+          profile: prof, matches: list, updatedAt: DateTime.now());
     }
     if (!directModeEnabled) {
       throw const HenrikException(
@@ -999,7 +1040,8 @@ class HenrikApi {
       query: {'size': '20'},
     );
     final list = parseMatches(matchesJson, prof.name, prof.tag);
-    return LightProfileResult(profile: prof, matches: list);
+    return LightProfileResult(
+        profile: prof, matches: list, updatedAt: DateTime.now());
   }
 
   /// GET /v3/matches/{affinity}/{name}/{tag} — 历史对局 (分页 size, 默认 20).
@@ -1012,59 +1054,74 @@ class HenrikApi {
     return parseMatches(j, name, tag);
   }
 
+  /// 安全取 Map/List (v1.4.6): JSON 解码得到的是 Map<String, dynamic>,
+  /// 但畸形响应里字段可能是任意类型; 直接 `as` 会抛 TypeError, 这里
+  /// 一律返回 null/空列表, 让调用方跳过该条目而不是整页崩溃.
+  static Map<String, dynamic>? _asMap(dynamic v) =>
+      v is Map ? Map<String, dynamic>.from(v) : null;
+  static List<dynamic> _asList(dynamic v) =>
+      v is List ? v : <dynamic>[];
+  static String? _asString(dynamic v) => v is String ? v : null;
+  static num? _asNum(dynamic v) => v is num ? v : null;
+
   /// 解析 matches 响应体 (Henrik v3 格式) 为对局列表.
   /// getMatches 与完整查询 lookupComplete 共用, 保证两路口径一致.
+  /// v1.4.6: 畸形 JSON 不抛错 — 结构不对的条目直接跳过 (而非 `as`
+  /// 强制转型抛 TypeError 让整页崩溃); head/body/leg 命中数一并
+  /// 保留, 供加权总爆头率计算.
   static List<MatchSummary> parseMatches(
       Map<String, dynamic> j, String name, String tag) {
-    final data = j['data'] as List<dynamic>? ?? [];
+    final data = _asList(j['data']);
     final out = <MatchSummary>[];
     for (final raw in data) {
-      final m = raw as Map<String, dynamic>;
-      final meta = m['metadata'] as Map<String, dynamic>? ?? {};
-      final players = m['players'] as Map<String, dynamic>? ?? {};
-      final all = players['all_players'] as List<dynamic>? ?? [];
+      final m = _asMap(raw);
+      if (m == null) continue;
+      final meta = _asMap(m['metadata']) ?? {};
+      final players = _asMap(m['players']) ?? {};
+      final all = _asList(players['all_players']);
       // 找到查询玩家本人 (按 puuid 无法在此处匹配; 用第一条玩家数据兜底时
       // 必须以 name/tag 精确匹配, 匹配不上则该场 KDA 等记为 null, 不猜).
       Map<String, dynamic>? me;
       for (final p in all) {
-        final pm = p as Map<String, dynamic>;
-        if ((pm['name'] as String?)?.toLowerCase() == name.toLowerCase() &&
-            (pm['tag'] as String?)?.toLowerCase() == tag.toLowerCase()) {
+        final pm = _asMap(p);
+        if (pm == null) continue;
+        if (_asString(pm['name'])?.toLowerCase() == name.toLowerCase() &&
+            _asString(pm['tag'])?.toLowerCase() == tag.toLowerCase()) {
           me = pm;
           break;
         }
       }
-      final stats = me?['stats'] as Map<String, dynamic>?;
-      final character = me?['character'] as String?;
+      final stats = _asMap(me?['stats']);
+      final character = _asString(me?['character']);
       // 特工图: v3 响应自带 assets.agent.small (无需 UUID 查表).
-      final assets = me?['assets'] as Map<String, dynamic>?;
-      final agentAssets = assets?['agent'] as Map<String, dynamic>?;
-      final agentImage = agentAssets?['small'] as String?;
-      final team = (me?['team'] as String?) ?? '';
-      final roundsWon = (m['teams'] as Map<String, dynamic>?)?[team.toLowerCase()]
-          as Map<String, dynamic>?;
+      final assets = _asMap(me?['assets']);
+      final agentAssets = _asMap(assets?['agent']);
+      final agentImage = _asString(agentAssets?['small']);
+      final team = _asString(me?['team']) ?? '';
+      final teams = _asMap(m['teams']);
+      final roundsWon = _asMap(teams?[team.toLowerCase()]);
       final redWon =
-          ((m['teams'] as Map<String, dynamic>?)?['red'] as Map<String, dynamic>?)?['rounds_won']
-              as num?;
+          _asNum((_asMap(teams?['red']))?['rounds_won']);
       final blueWon =
-          ((m['teams'] as Map<String, dynamic>?)?['blue'] as Map<String, dynamic>?)?['rounds_won']
-              as num?;
-      final myRounds = (roundsWon?['rounds_won'] as num?)?.toInt();
+          _asNum((_asMap(teams?['blue']))?['rounds_won']);
+      final myRounds = _asNum(roundsWon?['rounds_won'])?.toInt();
       final otherRounds = team.toLowerCase() == 'red'
           ? blueWon?.toInt()
           : redWon?.toInt();
-      final kills = (stats?['kills'] as num?)?.toInt();
-      final deaths = (stats?['deaths'] as num?)?.toInt();
-      final assists = (stats?['assists'] as num?)?.toInt();
-      final score = (stats?['score'] as num?)?.toInt();
+      final kills = _asNum(stats?['kills'])?.toInt();
+      final deaths = _asNum(stats?['deaths'])?.toInt();
+      final assists = _asNum(stats?['assists'])?.toInt();
+      final score = _asNum(stats?['score'])?.toInt();
       final roundsPlayed =
           (myRounds ?? 0) + (otherRounds ?? 0);
       // 爆头率: v3 matches 不一定返回; 若无 headshots 字段则为 null (暂无数据).
       // 注意: 字段级验证待 Key, 此处只解析明确存在的字段.
-      final shots = stats?['shots'] as Map<String, dynamic>?;
-      final headshots = (shots?['head'] as num?)?.toInt();
-      final body = (shots?['body'] as num?)?.toInt();
-      final leg = (shots?['leg'] as num?)?.toInt();
+      // head/body/leg 原始命中数一并保留 (v1.4.6): 总爆头率按总命中数
+      // 加权, 不再对每场百分比取算术平均.
+      final shots = _asMap(stats?['shots']);
+      final headshots = _asNum(shots?['head'])?.toInt();
+      final body = _asNum(shots?['body'])?.toInt();
+      final leg = _asNum(shots?['leg'])?.toInt();
       double? hsPct;
       final totalShots = (headshots ?? 0) + (body ?? 0) + (leg ?? 0);
       if (headshots != null && totalShots > 0) {
@@ -1072,8 +1129,8 @@ class HenrikApi {
       }
       out.add(MatchSummary(
         matchId: (meta['matchid'] ?? '').toString(),
-        mapName: meta['map'] as String?,
-        mode: meta['mode'] as String?,
+        mapName: _asString(meta['map']),
+        mode: _asString(meta['mode']),
         agentName: character,
         agentImage: agentImage,
         startedAt: meta['game_start'] is num
@@ -1085,8 +1142,11 @@ class HenrikApi {
             : null,
         teamScore: myRounds,
         enemyScore: otherRounds,
+        // v1.4.6 (Bug #3b): 平局 (双方回合数相等) 记为 null — 既不算胜
+        // 也不算负; 与「回合数未知」同为 null, 界面统一显示 —,
+        // 统计里单独记 draws (见 _aggregate).
         won: (myRounds != null && otherRounds != null)
-            ? myRounds > otherRounds
+            ? (myRounds == otherRounds ? null : myRounds > otherRounds)
             : null,
         kills: kills,
         deaths: deaths,
@@ -1095,8 +1155,11 @@ class HenrikApi {
         acs: computeAcs(score, roundsPlayed),
         combatScore: score,
         roundsPlayed: roundsPlayed > 0 ? roundsPlayed : null,
-        damageMade: (stats?['damage_made'] as num?)?.toInt(),
+        damageMade: _asNum(stats?['damage_made'])?.toInt(),
         headshotPct: hsPct,
+        headShots: headshots,
+        bodyShots: body,
+        legShots: leg,
       ));
     }
     return out;
@@ -1111,22 +1174,25 @@ class HenrikApi {
   Future<MatchDetail> getMatchDetail(String matchId,
       {required String currentName, required String currentTag}) async {
     final j = await _get('/v2/match/${Uri.encodeComponent(matchId)}');
-    final data = j['data'] as Map<String, dynamic>? ?? {};
-    final meta = data['metadata'] as Map<String, dynamic>? ?? {};
-    final players = data['players'] as Map<String, dynamic>? ?? {};
-    final all = players['all_players'] as List<dynamic>? ?? [];
-    final teamsJson = data['teams'] as Map<String, dynamic>? ?? {};
+    // v1.4.6: 下面全部用 _asMap/_asList 安全取字段, 畸形 JSON 的坏条目
+    // 直接跳过, 不抛 TypeError (见 _load 的兜底与 fetchMatchDetail 的转换).
+    final data = _asMap(j['data']) ?? {};
+    final meta = _asMap(data['metadata']) ?? {};
+    final players = _asMap(data['players']) ?? {};
+    final all = _asList(players['all_players']);
+    final teamsJson = _asMap(data['teams']) ?? {};
     final redRounds =
-        (teamsJson['red'] as Map<String, dynamic>?)?['rounds_won'] as num?;
+        _asNum((_asMap(teamsJson['red']))?['rounds_won']);
     final blueRounds =
-        (teamsJson['blue'] as Map<String, dynamic>?)?['rounds_won'] as num?;
+        _asNum((_asMap(teamsJson['blue']))?['rounds_won']);
     final roundsPlayed =
         roundsPlayedFromTeams(redRounds?.toInt(), blueRounds?.toInt());
 
     // puuid -> (name, tag) 映射, 供击杀事件还原人名.
     final namesByPuuid = <String, Map<String, String>>{};
     for (final raw in all) {
-      final p = raw as Map<String, dynamic>;
+      final p = _asMap(raw);
+      if (p == null) continue;
       final puuid = (p['puuid'] ?? '').toString();
       if (puuid.isNotEmpty) {
         namesByPuuid[puuid] = {
@@ -1137,7 +1203,7 @@ class HenrikApi {
     }
 
     // ---- 逐回合 + 击杀事件 (rounds[]) ----
-    final roundsRaw = data['rounds'] as List<dynamic>? ?? [];
+    final roundsRaw = _asList(data['rounds']);
     final rounds = <MatchRound>[];
     final allKills = <KillEvent>[];
     final seenKills = <String>{};
@@ -1145,26 +1211,31 @@ class HenrikApi {
     final roundsDamageByPuuid = <String, int>{};
     final hasDamageEvents = <String>{};
     for (var i = 0; i < roundsRaw.length; i++) {
-      final r = roundsRaw[i] as Map<String, dynamic>;
+      final r = _asMap(roundsRaw[i]);
+      if (r == null) continue;
       final roundNumber = i + 1; // Henrik rounds[] 无回合号字段, 按顺序编号.
       final playerStatsRaw =
-          r['player_stats'] as List<dynamic>? ?? [];
+          _asList(r['player_stats']);
       final roundStats = <RoundPlayerStat>[];
       for (final rawPs in playerStatsRaw) {
-        final ps = rawPs as Map<String, dynamic>;
+        final ps = _asMap(rawPs);
+        if (ps == null) continue;
         final puuid = (ps['player_puuid'] ?? '').toString();
-        final economy = ps['economy'] as Map<String, dynamic>?;
+        final economy = _asMap(ps['economy']);
         final loadoutValue =
-            (economy?['loadout_value'] as num?)?.toInt();
+            economy?['loadout_value'] is num
+                ? (economy!['loadout_value'] as num).toInt()
+                : null;
         // damage_events 求和 (排除尖刺自伤 999, 见 match_stats).
         final damageEventsRaw =
-            ps['damage_events'] as List<dynamic>? ?? [];
+            _asList(ps['damage_events']);
         final damageEvents = <DamageEvent>[];
         for (final rawDe in damageEventsRaw) {
-          final de = rawDe as Map<String, dynamic>;
+          final de = _asMap(rawDe);
+          if (de == null) continue;
           damageEvents.add(DamageEvent(
             receiverPuuid: (de['receiver_puuid'] ?? '').toString(),
-            damage: (de['damage'] as num?)?.toInt() ?? 0,
+            damage: _asNum(de['damage'])?.toInt() ?? 0,
           ));
         }
         if (damageEvents.isNotEmpty) {
@@ -1177,30 +1248,31 @@ class HenrikApi {
           puuid: puuid.isEmpty ? null : puuid,
           name: namesByPuuid[puuid]?['name'],
           tag: namesByPuuid[puuid]?['tag'],
-          damage: (ps['damage'] as num?)?.toInt(),
+          damage: _asNum(ps['damage'])?.toInt(),
           damageEventsSum: damageEvents.isEmpty
               ? null
               : sumDamageEvents(damageEvents, puuid),
-          kills: (ps['kills'] as num?)?.toInt(),
-          score: (ps['score'] as num?)?.toInt(),
+          kills: _asNum(ps['kills'])?.toInt(),
+          score: _asNum(ps['score'])?.toInt(),
           loadoutValue: loadoutValue,
-          weapon: economy?['weapon'] as String?,
-          armor: economy?['armor'] as String?,
-          credits: (economy?['remaining'] as num?)?.toInt(),
+          weapon: _asString(economy?['weapon']),
+          armor: _asString(economy?['armor']),
+          credits: _asNum(economy?['remaining'])?.toInt(),
         ));
         // kill_events (归属击杀者的逐回合击杀记录).
-        final killEventsRaw = ps['kill_events'] as List<dynamic>? ?? [];
+        final killEventsRaw = _asList(ps['kill_events']);
         for (final rawKe in killEventsRaw) {
-          final ke = rawKe as Map<String, dynamic>;
+          final ke = _asMap(rawKe);
+          if (ke == null) continue;
           final killerPuuid = (ke['killer_puuid'] ?? '').toString();
           final victimPuuid = (ke['victim_puuid'] ?? '').toString();
-          final timeMs = (ke['time_in_round'] as num?)?.toInt();
+          final timeMs = _asNum(ke['time_in_round'])?.toInt();
           // 同一击杀可能在击杀者与受害者两侧各出现一次: 去重.
           final dedupKey =
               '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
           if (!seenKills.add(dedupKey)) continue;
           final weaponAssets =
-              ke['damage_weapon_assets'] as Map<String, dynamic>?;
+              _asMap(ke['damage_weapon_assets']);
           allKills.add(KillEvent(
             roundNumber: roundNumber,
             killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
@@ -1209,15 +1281,15 @@ class HenrikApi {
             victimPuuid: victimPuuid.isEmpty ? null : victimPuuid,
             victimName: namesByPuuid[victimPuuid]?['name'],
             victimTag: namesByPuuid[victimPuuid]?['tag'],
-            weaponName: ke['damage_weapon_name'] as String?,
+            weaponName: _asString(ke['damage_weapon_name']),
             weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
                 ? null
                 : (ke['damage_weapon_id'] ?? '').toString(),
-            weaponIconUrl: weaponAssets?['display_icon'] as String? ??
-                weaponAssets?['killfeed_icon'] as String?,
+            weaponIconUrl: _asString(weaponAssets?['display_icon']) ??
+                _asString(weaponAssets?['killfeed_icon']),
             timeInRoundMs: timeMs,
-            timeInMatchMs: (ke['kill_time_in_match'] as num?)?.toInt() ?? (ke['time_in_match'] as num?)?.toInt(),
-            assistants: ((ke['assistants'] as List<dynamic>?) ?? [])
+            timeInMatchMs: _asNum(ke['kill_time_in_match'])?.toInt() ?? _asNum(ke['time_in_match'])?.toInt(),
+            assistants: _asList(ke['assistants'])
                 .map((e) => e.toString())
                 .toList(),
           ));
@@ -1225,26 +1297,27 @@ class HenrikApi {
       }
       rounds.add(MatchRound(
         roundNumber: roundNumber,
-        winningTeam: r['winning_team'] as String?,
-        endType: r['end_type'] as String?,
+        winningTeam: _asString(r['winning_team']),
+        endType: _asString(r['end_type']),
         bombPlanted: r['bomb_planted'] == true,
         bombDefused: r['bomb_defused'] == true,
         playerStats: roundStats,
       ));
     }
     // 顶层 kills[] (若 rounds 里没有 kill_events, 用它补; 同样去重).
-    final topKills = data['kills'] as List<dynamic>? ?? [];
+    final topKills = _asList(data['kills']);
     for (final rawKe in topKills) {
-      final ke = rawKe as Map<String, dynamic>;
+      final ke = _asMap(rawKe);
+      if (ke == null) continue;
       final killerPuuid = (ke['killer_puuid'] ?? '').toString();
       final victimPuuid = (ke['victim_puuid'] ?? '').toString();
-      final timeMs = (ke['time_in_round'] as num?)?.toInt();
-      final roundNumber = (ke['round'] as num?)?.toInt() ?? 0;
+      final timeMs = _asNum(ke['time_in_round'])?.toInt();
+      final roundNumber = _asNum(ke['round'])?.toInt() ?? 0;
       final dedupKey =
           '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
       if (!seenKills.add(dedupKey)) continue;
       final weaponAssets =
-          ke['damage_weapon_assets'] as Map<String, dynamic>?;
+          _asMap(ke['damage_weapon_assets']);
       allKills.add(KillEvent(
         roundNumber: roundNumber,
         killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
@@ -1253,15 +1326,15 @@ class HenrikApi {
         victimPuuid: victimPuuid.isEmpty ? null : victimPuuid,
         victimName: namesByPuuid[victimPuuid]?['name'],
         victimTag: namesByPuuid[victimPuuid]?['tag'],
-        weaponName: ke['damage_weapon_name'] as String?,
+        weaponName: _asString(ke['damage_weapon_name']),
         weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
             ? null
             : (ke['damage_weapon_id'] ?? '').toString(),
-        weaponIconUrl: weaponAssets?['display_icon'] as String? ??
-            weaponAssets?['killfeed_icon'] as String?,
+        weaponIconUrl: _asString(weaponAssets?['display_icon']) ??
+            _asString(weaponAssets?['killfeed_icon']),
         timeInRoundMs: timeMs,
-        timeInMatchMs: (ke['kill_time_in_match'] as num?)?.toInt() ?? (ke['time_in_match'] as num?)?.toInt(),
-        assistants: ((ke['assistants'] as List<dynamic>?) ?? [])
+        timeInMatchMs: _asNum(ke['kill_time_in_match'])?.toInt() ?? _asNum(ke['time_in_match'])?.toInt(),
+        assistants: _asList(ke['assistants'])
             .map((e) => e.toString())
             .toList(),
       ));
@@ -1269,51 +1342,52 @@ class HenrikApi {
 
     final parsed = <MatchPlayer>[];
     for (final raw in all) {
-      final p = raw as Map<String, dynamic>;
-      final stats = p['stats'] as Map<String, dynamic>?;
-      final shots = stats?['shots'] as Map<String, dynamic>?;
-      final headshots = (shots?['head'] as num?)?.toInt();
-      final body = (shots?['body'] as num?)?.toInt();
-      final leg = (shots?['leg'] as num?)?.toInt();
+      final p = _asMap(raw);
+      if (p == null) continue;
+      final stats = _asMap(p['stats']);
+      final shots = _asMap(stats?['shots']);
+      final headshots = _asNum(shots?['head'])?.toInt();
+      final body = _asNum(shots?['body'])?.toInt();
+      final leg = _asNum(shots?['leg'])?.toInt();
       double? hsPct;
       final totalShots = (headshots ?? 0) + (body ?? 0) + (leg ?? 0);
       if (headshots != null && totalShots > 0) {
         hsPct = headshots / totalShots * 100;
       }
-      final kills = (stats?['kills'] as num?)?.toInt();
-      final deaths = (stats?['deaths'] as num?)?.toInt();
-      final score = (stats?['score'] as num?)?.toInt();
+      final kills = _asNum(stats?['kills'])?.toInt();
+      final deaths = _asNum(stats?['deaths'])?.toInt();
+      final score = _asNum(stats?['score'])?.toInt();
       final puuid = (p['puuid'] ?? '').toString();
       // 特工图与卡面: 直接取响应里的 assets (无需 UUID 查表).
-      final assets = p['assets'] as Map<String, dynamic>?;
-      final agentAssets = assets?['agent'] as Map<String, dynamic>?;
-      final cardAssets = assets?['card'] as Map<String, dynamic>?;
-      final economy = p['economy'] as Map<String, dynamic>?;
-      final spent = economy?['spent'] as Map<String, dynamic>?;
-      final loadout = economy?['loadout_value'] as Map<String, dynamic>?;
+      final assets = _asMap(p['assets']);
+      final agentAssets = _asMap(assets?['agent']);
+      final cardAssets = _asMap(assets?['card']);
+      final economy = _asMap(p['economy']);
+      final spent = _asMap(economy?['spent']);
+      final loadout = _asMap(economy?['loadout_value']);
       // 伤害: rounds damage_events 求和优先 (更准), 无逐回合数据时
       // 回退 stats.damage_made; 两者都没有则为 null (暂无数据).
       final fromRounds = hasDamageEvents.contains(puuid);
       final damageMade = fromRounds
           ? roundsDamageByPuuid[puuid]
-          : (stats?['damage_made'] as num?)?.toInt();
+          : _asNum(stats?['damage_made'])?.toInt();
       parsed.add(MatchPlayer(
         name: (p['name'] ?? '').toString(),
         tag: (p['tag'] ?? '').toString(),
         puuid: puuid,
         teamId: (p['team'] ?? '').toString(),
-        agentName: p['character'] as String?,
-        agentImage: agentAssets?['small'] as String?,
-        characterId: p['character'] as String?,
-        cardSmallImage: cardAssets?['small'] as String?,
+        agentName: _asString(p['character']),
+        agentImage: _asString(agentAssets?['small']),
+        characterId: _asString(p['character']),
+        cardSmallImage: _asString(cardAssets?['small']),
         kills: kills,
         deaths: deaths,
-        assists: (stats?['assists'] as num?)?.toInt(),
+        assists: _asNum(stats?['assists'])?.toInt(),
         // ACS = 总战斗分 / 回合数 (不是 score 本身).
         acs: computeAcs(score, roundsPlayed),
         combatScore: score,
         damageMade: damageMade,
-        damageReceived: (stats?['damage_received'] as num?)?.toInt(),
+        damageReceived: _asNum(stats?['damage_received'])?.toInt(),
         roundsDamage:
             fromRounds ? roundsDamageByPuuid[puuid] : null,
         damageFromRounds: fromRounds,
@@ -1322,11 +1396,11 @@ class HenrikApi {
         legShots: leg,
         kd: _kdRatio(stats),
         headshotPct: hsPct,
-        economySpent: (spent?['overall'] as num?)?.toInt(),
-        loadoutValue: (loadout?['overall'] as num?)?.toInt(),
-        isCurrentUser: (p['name'] as String?)?.toLowerCase() ==
+        economySpent: _asNum(spent?['overall'])?.toInt(),
+        loadoutValue: _asNum(loadout?['overall'])?.toInt(),
+        isCurrentUser: _asString(p['name'])?.toLowerCase() ==
                 currentName.toLowerCase() &&
-            (p['tag'] as String?)?.toLowerCase() == currentTag.toLowerCase(),
+            _asString(p['tag'])?.toLowerCase() == currentTag.toLowerCase(),
       ));
     }
     // MVP: ACS 最高者 (仅当 ACS 字段存在时).
@@ -1381,10 +1455,17 @@ class HenrikApi {
         withMvp.where((p) => p.teamId.toLowerCase() == 'blue').toList();
     final others =
         withMvp.where((p) => p.teamId.toLowerCase() != 'red' && p.teamId.toLowerCase() != 'blue').toList();
+    // v1.4.6: 响应是否携带安包/拆除事件字段 — 任意一回合含
+    // bomb_planted/bomb_defused 键即为 true.
+    final bombEventsAvailable = roundsRaw.any((r) {
+      final m = _asMap(r);
+      return m != null &&
+          (m.containsKey('bomb_planted') || m.containsKey('bomb_defused'));
+    });
     return MatchDetail(
       matchId: matchId,
-      mapName: meta['map'] as String?,
-      mode: meta['mode'] as String?,
+      mapName: _asString(meta['map']),
+      mode: _asString(meta['mode']),
       durationMs: (meta['game_length'] is num)
           ? (meta['game_length'] as num).toInt()
           : null,
@@ -1398,12 +1479,13 @@ class HenrikApi {
       kills: allKills,
       weaponKills: aggregateWeaponKills(allKills),
       firstBloods: firstBloodsOfMatch(allKills),
+      bombEventsAvailable: bombEventsAvailable,
     );
   }
 
   static double? _kdRatio(Map<String, dynamic>? stats) {
-    final kills = stats?['kills'] as num?;
-    final deaths = stats?['deaths'] as num?;
+    final kills = _asNum(stats?['kills']);
+    final deaths = _asNum(stats?['deaths']);
     if (kills == null || deaths == null || deaths == 0) return null;
     return kills / deaths;
   }
