@@ -55,6 +55,14 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
       if (mounted) setState(() => _detail = d);
     } on HenrikException catch (e) {
       if (mounted) setState(() => _error = e);
+    } catch (e) {
+      // v1.4.6 (Bug #1): 畸形 JSON 等非 Henrik 异常 (TypeError /
+      // FormatException) 也必须进错误态, 绝不能让 _detail 保持 null
+      // 后在 build 里 `_detail!` 崩溃; 显示解析错误 + 重试.
+      if (mounted) {
+        setState(() => _error = HenrikException(
+            HenrikErrorKind.server, widget.state.t('parseError')));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -96,6 +104,18 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                   ? st.t('retryAfterSeconds',
                       params: {'s': '${_error!.retryAfterSeconds}'})
                   : _error!.message,
+              actionLabel: st.t('retry'),
+              onAction: _load,
+            );
+          }
+          if (_detail == null) {
+            // v1.4.6 (Bug #1): 兜底 — _error 与 _detail 都为空时
+            // (如 _load 抛了未被捕获的异常) 显示错误页 + 重试,
+            // 绝不走到下面的 `_detail!` 解包崩溃.
+            return StateScreen(
+              icon: Icons.error_outline,
+              title: st.t('errorTitle'),
+              desc: st.t('parseError'),
               actionLabel: st.t('retry'),
               onAction: _load,
             );
@@ -199,7 +219,7 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                 ],
                 // 队伍分栏: 按实际 team 分组, 红/蓝两栏并排 (宽屏),
                 // 其它队伍 (非 5v5 模式) 另起一栏.
-                ..._teamColumns(st, groups, sideBySide),
+                ..._teamColumns(st, groups, sideBySide, d.roundsPlayed),
                 // 命中分布 (当前玩家的真实 shots 数据; 无则空状态)
                 if (me != null) ...[
                   const SizedBox(height: 12),
@@ -374,6 +394,18 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                       : '—'),
             ],
           ),
+          // v1.4.6: ADR = 总伤害 / 回合数 (computeAdr); 伤害或回合数
+          // 缺失时显示 —, 绝不编造.
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _miniStat(st.t('adr'),
+                  '${computeAdr(me.damageMade, d.roundsPlayed) ?? '—'}'),
+              _miniStat(
+                  st.t('roundsPlayed'), '${d.roundsPlayed ?? '—'}'),
+            ],
+          ),
           if (split != null &&
               (split.attackRounds > 0 || split.defenseRounds > 0)) ...[
             const SizedBox(height: 12),
@@ -464,8 +496,9 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
   }
 
   /// 队伍分栏: 红/蓝两栏 (宽屏并排), 其它队伍另起一栏.
+  /// roundsPlayed 透传给每名玩家行, 供 ADR 计算 (总伤害 / 回合数).
   List<Widget> _teamColumns(AppState st,
-      Map<String, List<MatchPlayer>> groups, bool sideBySide) {
+      Map<String, List<MatchPlayer>> groups, bool sideBySide, int? roundsPlayed) {
     final red = groups['Red'] ?? groups['red'] ?? [];
     final blue = groups['Blue'] ?? groups['blue'] ?? [];
     final others = groups.entries
@@ -475,9 +508,9 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
         .toList();
     final widgets = <Widget>[];
     Widget redCol = _teamColumn(
-        st, red, st.t('attack'), AppTheme.attackRed);
+        st, red, st.t('attack'), AppTheme.attackRed, roundsPlayed);
     Widget blueCol = _teamColumn(
-        st, blue, st.t('defense'), AppTheme.defenseGreen);
+        st, blue, st.t('defense'), AppTheme.defenseGreen, roundsPlayed);
     if (sideBySide && red.isNotEmpty && blue.isNotEmpty) {
       widgets.add(Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -497,13 +530,14 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     if (others.isNotEmpty) {
       widgets.add(const SizedBox(height: 12));
       widgets.add(_teamColumn(
-          st, others, st.t('playerHome'), AppTheme.textSecondary));
+          st, others, st.t('playerHome'), AppTheme.textSecondary, roundsPlayed));
     }
     return widgets;
   }
 
   Widget _teamColumn(
-      AppState st, List<MatchPlayer> players, String title, Color color) {
+      AppState st, List<MatchPlayer> players, String title, Color color,
+      int? roundsPlayed) {
     final sorted = [...players]
       ..sort((a, b) => (b.acs ?? -1).compareTo(a.acs ?? -1));
     final isOwnTeam = players.any((p) => p.isCurrentUser);
@@ -552,7 +586,7 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
           // 表头
           _playerHeaderRow(st),
           const Divider(height: 12),
-          ...sorted.map((p) => _playerRow(context, st, p)),
+          ...sorted.map((p) => _playerRow(context, st, p, roundsPlayed)),
         ],
       ),
     );
@@ -580,7 +614,8 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
     );
   }
 
-  Widget _playerRow(BuildContext context, AppState st, MatchPlayer p) {
+  Widget _playerRow(
+      BuildContext context, AppState st, MatchPlayer p, int? roundsPlayed) {
     return InkWell(
       // 点人进档案 (v1.4.5): 只传身份进 PlayerPage, 由该页按 puuid
       // (优先) 或 name+tag 自行加载并自持数据; 不再先写共享 AppState
@@ -676,7 +711,8 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                     ),
                   if (p.damageMade != null)
                     Text(
-                      '${st.t('damage')}: ${p.damageMade}',
+                      // v1.4.6: ADR = 总伤害 / 回合数; 回合数缺失时显示 —.
+                      '${st.t('damage')}: ${p.damageMade} · ${st.t('adr')}: ${computeAdr(p.damageMade, roundsPlayed) ?? '—'}',
                       style: const TextStyle(
                           fontSize: 10, color: AppTheme.textMuted),
                     ),
@@ -832,6 +868,15 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
               ],
             ),
           ),
+          // v1.4.6: 响应不带安包/拆除事件字段时如实说明, 不猜测.
+          if (!d.bombEventsAvailable) ...[
+            const SizedBox(height: 6),
+            Text(
+              st.t('noBombEvents'),
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textMuted),
+            ),
+          ],
           if (_roundsExpanded) ...[
             const SizedBox(height: 8),
             ...d.rounds.map((r) {
@@ -881,6 +926,37 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          // v1.4.6: 安包/拆除事件 — 仅当响应携带该字段且
+                          // 本回合确实安包时显示; 已拆除绿色, 已安包未
+                          // 拆除橙色 (是否引爆以 endType 为准, 不推断).
+                          if (d.bombEventsAvailable && r.bombPlanted)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(right: 6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: (r.bombDefused
+                                          ? AppTheme.defenseGreen
+                                          : Colors.orange)
+                                      .withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  r.bombDefused
+                                      ? st.t('bombDefused')
+                                      : st.t('bombPlanted'),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: r.bombDefused
+                                        ? AppTheme.defenseGreen
+                                        : Colors.orange,
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (myStat != null)
                             Text(
                               '${st.t('damage')} ${myStat.damageEventsSum ?? myStat.damage ?? '—'} · ${st.t('kills')} ${myStat.kills ?? '—'} · ACS ${myStat.score ?? '—'}',
