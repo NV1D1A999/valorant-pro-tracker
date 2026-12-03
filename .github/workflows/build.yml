@@ -45,8 +45,30 @@ jobs:
         run: flutter analyze
       - name: Tests
         run: flutter test
+      - name: Decrypt release keystore
+        # 正式签名密钥: 仓库里放的是 openssl 加密后的密钥库
+        # (android/app/release.keystore.enc), 解密口令只存在 GitHub Secret
+        # KEYSTORE_ENC_PASSWORD 中 (短口令, 不进仓库)。不用 KEYSTORE_BASE64
+        # 的原因是 3600 字符的 base64 串两次粘贴都只能贴进 3191 字符,
+        # 改走加密文件后不再依赖超长粘贴。解密后指纹由下一步骤强制校验。
+        env:
+          KEYSTORE_ENC_PASSWORD: ${{ secrets.KEYSTORE_ENC_PASSWORD }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in android/app/release.keystore.enc -out android/app/release.keystore -k "$KEYSTORE_ENC_PASSWORD"
+          echo "KEYSTORE_PATH=$PWD/android/app/release.keystore" >> $GITHUB_ENV
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
+          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
       - name: Build release APK
         run: flutter build apk --release
+      - name: Verify release signature
+        # 强制校验: APK 必须由固定正式证书签名 (SHA-256 指纹见下).
+        # 换证书会导致用户无法覆盖安装, 此步骤失败即阻断发布.
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$SIGNER" verify --print-certs "$APK"
+          "$SIGNER" verify --print-certs "$APK" | grep -q "93:73:F8:12:2A:70:B0:84:C4:A3:17:CD:3B:3F:7A:A7:44:E9:27:4D:AF:30:6A:91:A0:D0:FD:25:98:59:96:F4" || (echo "SIGNATURE MISMATCH: APK 不是正式证书签名" && exit 1)
       - name: Build web
         run: flutter build web --release --base-href /valorant-pro-tracker/
       - name: Upload APK
