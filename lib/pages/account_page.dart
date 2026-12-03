@@ -33,6 +33,9 @@ class _AccountPageState extends State<AccountPage> {
   bool _busy = false;
   String? _error;
   String? _changeNotice;
+  // Phase 5: 手动刷新配额进行中 / 失败提示.
+  bool _quotaBusy = false;
+  String? _quotaError;
 
   List<UserSession>? _sessions;
   String? _sessionsError;
@@ -43,6 +46,24 @@ class _AccountPageState extends State<AccountPage> {
     super.initState();
     _loadSessions();
     _loadNotices();
+    // 打开个人中心即拉一次最新剩余次数 (后端统一计算, 客户端只显示).
+    _refreshQuota();
+  }
+
+  /// 手动刷新配额 (Phase 5): 读后端最新剩余次数; 失败不阻塞页面.
+  Future<void> _refreshQuota() async {
+    if (_quotaBusy) return;
+    setState(() {
+      _quotaBusy = true;
+      _quotaError = null;
+    });
+    try {
+      await widget.state.fetchQuota();
+    } catch (e) {
+      if (mounted) setState(() => _quotaError = e.toString());
+    } finally {
+      if (mounted) setState(() => _quotaBusy = false);
+    }
   }
 
   @override
@@ -262,6 +283,52 @@ class _AccountPageState extends State<AccountPage> {
                     style: const TextStyle(
                         fontSize: 12, color: AppTheme.textSecondary),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // 查询次数 (Phase 5): 今日还可查询 X/5 次 (PRO 不限次);
+            // 右侧为手动刷新入口. 次数由后端统一计算, 客户端只显示.
+            VCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          st.quotaPlan == 'pro'
+                              ? st.t('quotaUnlimited')
+                              : st.quotaRemaining != null
+                                  ? st.t('quotaRemaining', params: {
+                                      'remaining': '${st.quotaRemaining}',
+                                      'total': '${st.quotaTotal}',
+                                    })
+                                  : st.t('noData'),
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      IconButton(
+                        icon: _quotaBusy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh, size: 18),
+                        tooltip: st.t('refreshQuota'),
+                        onPressed: _quotaBusy ? null : _refreshQuota,
+                      ),
+                    ],
+                  ),
+                  if (_quotaError != null) ...[
+                    const SizedBox(height: 4),
+                    Text(_quotaError!,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppTheme.valorantRed)),
+                  ],
                 ],
               ),
             ),
