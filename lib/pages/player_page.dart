@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
+import '../services/match_stats.dart';
+import '../services/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/acs_chart.dart';
+import '../widgets/agent_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import 'history_page.dart';
@@ -11,10 +14,115 @@ import 'match_detail_page.dart';
 
 /// 玩家主页: Riot ID 突出、头像、等级、大段位图标、RR 独立卡片、
 /// 胜率/KDA 独立统计模块、胜率环、K/D 趋势、最近对局、最近活跃 + 实时状态(未知).
-class PlayerPage extends StatelessWidget {
+///
+/// v1.4.5 结构修正: 每页自持一份档案数据 (PlayerPageData), 身份由
+/// 路由参数 PlayerIdentity (puuid + name/tag) 传入, 不再读共享
+/// AppState 的 profile/matches. A→B→C 再返回时, 各页仍显示自己的
+/// 玩家, 不会被后打开的页面覆盖. 搜索页传入 initialData 快照免重复
+/// 查询; 对局详情/好友页不传快照, 本页按 puuid (优先) 或 name+tag
+/// 自行加载 (AppState.fetchPlayerPage, 轻量优先、守卫 403 回退完整查询).
+class PlayerPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
-  const PlayerPage({super.key, required this.state, required this.prefs});
+
+  /// 本页玩家身份: puuid 优先 (对局详情自带), 无 puuid 时 name+tag.
+  final PlayerIdentity identity;
+
+  /// 已有数据快照 (搜索页传入, 免重复查询); 为 null 时本页自行加载.
+  final PlayerPageData? initialData;
+
+  /// 查询地区; 为 null 时用 AppState 当前地区.
+  final String? region;
+
+  const PlayerPage({
+    super.key,
+    required this.state,
+    required this.prefs,
+    required this.identity,
+    this.initialData,
+    this.region,
+  });
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  PlayerProfile? _profile;
+  List<MatchSummary> _matches = [];
+  PlayerStats _stats = const PlayerStats();
+  bool _loading = true;
+  HenrikException? _error;
+
+  String get _region => widget.region ?? widget.state.region;
+
+  @override
+  void initState() {
+    super.initState();
+    final snapshot = widget.initialData;
+    if (snapshot != null) {
+      _profile = snapshot.profile;
+      _matches = snapshot.matches;
+      _stats = snapshot.stats;
+      _loading = false;
+    } else {
+      _load();
+    }
+  }
+
+  /// 本页加载: 只写本页字段, 不碰共享 AppState 的档案.
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await widget.state
+          .fetchPlayerPage(widget.identity, _region, widget.prefs);
+      if (!mounted) return;
+      setState(() {
+        _profile = data.profile;
+        _matches = data.matches;
+        _stats = data.stats;
+        _loading = false;
+      });
+    } on HenrikException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  /// 本页刷新: 读已完成结果 (不扣次), 无已完成结果时回退新查询.
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await widget.state
+          .refreshPlayerPage(widget.identity, _region, widget.prefs);
+      if (!mounted) return;
+      setState(() {
+        _profile = data.profile;
+        _matches = data.matches;
+        _stats = data.stats;
+        _loading = false;
+      });
+    } on HenrikException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  /// 最近活跃 = 本页最近一场比赛时间; 实时状态恒为「未知」.
+  DateTime? get _lastMatchTime =>
+      _matches.isEmpty ? null : _matches.first.startedAt;
 
   String _fmtDate(DateTime? d, String locale) {
     if (d == null) return '—';
@@ -37,406 +145,502 @@ class PlayerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final st = state;
-    return AnimatedBuilder(
-      animation: st,
-      builder: (context, _) {
-        final profile = st.profile;
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(profile?.riotId ?? st.t('playerHome')),
-            actions: [
-              IconButton(
-                // 刷新已完成页面: 读后端缓存结果, 不扣次数;
-                // 后端没有已完成结果时回退为一次新查询 (扣 1 次).
-                icon: const Icon(Icons.refresh),
-                tooltip: st.t('retry'),
-                onPressed: st.isLoading || st.lastQueryRiotId == null
-                    ? null
-                    : () => st.refreshPlayer(
-                        st.lastQueryRiotId!, st.region, prefs),
-              ),
-            ],
+    final st = widget.state;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_profile?.riotId ?? widget.identity.riotId),
+        actions: [
+          IconButton(
+            // 刷新本页: 读后端缓存结果, 不扣次数;
+            // 后端没有已完成结果时回退为一次新查询 (扣 1 次).
+            icon: const Icon(Icons.refresh),
+            tooltip: st.t('retry'),
+            onPressed: _loading ? null : _refresh,
           ),
-          body: Builder(
-            builder: (_) {
-              if (st.isLoading) return const PlayerSkeleton();
-              if (st.lastError != null && profile == null) {
-                return _errorBody(context, st);
-              }
-              if (profile == null) {
-                return StateScreen(
-                  icon: Icons.person_search,
-                  title: st.t('searchPlayer'),
-                  desc: st.t('noRecent'),
-                  actionLabel: st.t('back'),
-                  onAction: () => Navigator.of(context).pop(),
-                );
-              }
-              final stats = st.stats;
-              // 近 10 场 ACS (时间顺序旧 -> 新, 只取最近 10 场).
-              final acsRecent = stats.acsTrend.length > 10
-                  ? stats.acsTrend.sublist(stats.acsTrend.length - 10)
-                  : stats.acsTrend;
-              final width = MediaQuery.of(context).size.width;
-              final isDesktop = width > 1024;
-              return SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-                  vertical: 16,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1100),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // 头像 + 昵称突出
-                        VCard(
-                          accentTop: true,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _avatar(profile),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      profile.name,
-                                      style: const TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '#${profile.tag}',
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        _chip(Icons.military_tech,
-                                            '${st.t('level')} ${profile.accountLevel ?? st.t('noData')}'),
-                                        if (profile.region != null)
-                                          _chip(Icons.public,
-                                              profile.region!.toUpperCase()),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // 段位 + RR 独立数据卡片
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: VCard(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        _rankIcon(profile.currentTier),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                st.t('rank'),
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      AppTheme.textSecondary,
-                                                ),
-                                              ),
-                                              Text(
-                                                profile.currentTierName ??
-                                                    st.t('noData'),
-                                                style: const TextStyle(
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: AppTheme.textPrimary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    if (profile.rankingInTier != null)
-                                      RankProgressBar(
-                                        rr: profile.rankingInTier!,
-                                        label: st.t('rankProgress'),
-                                      )
-                                    else
-                                      Text(st.t('noData'),
-                                          style: const TextStyle(
-                                              color: AppTheme.textMuted)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: VCard(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      st.t('rr'),
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      profile.rankingInTier != null
-                                          ? '${profile.rankingInTier} RR'
-                                          : st.t('noData'),
-                                      style: AppTheme.num(24),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      '${st.t('peakRank')}: ${profile.peakTierName ?? st.t('noData')}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        // 最近活跃 + 实时状态 (严格区分, 不伪造)
-                        VCard(
-                          child: Column(
-                            children: [
-                              _statusRow(
-                                Icons.schedule,
-                                st.t('lastActive'),
-                                st.lastMatchTime != null
-                                    ? _fmtDate(st.lastMatchTime, st.locale)
-                                    : st.t('neverPlayed'),
-                              ),
-                              const Divider(height: 20),
-                              _statusRow(
-                                Icons.circle_outlined,
-                                st.t('liveStatus'),
-                                st.t('liveUnknown'),
-                                trailing: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.textMuted.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    st.t('liveUnknown'),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  st.t('noIpNote'),
+        ],
+      ),
+      body: Builder(
+        builder: (_) {
+          if (_loading) return const PlayerSkeleton();
+          if (_error != null && _profile == null) {
+            return _errorBody(context, st);
+          }
+          final profile = _profile;
+          if (profile == null) {
+            return StateScreen(
+              icon: Icons.person_search,
+              title: st.t('searchPlayer'),
+              desc: st.t('noRecent'),
+              actionLabel: st.t('back'),
+              onAction: () => Navigator.of(context).pop(),
+            );
+          }
+          final stats = _stats;
+          // 近 10 场 ACS (时间顺序旧 -> 新, 只取最近 10 场).
+          final acsRecent = stats.acsTrend.length > 10
+              ? stats.acsTrend.sublist(stats.acsTrend.length - 10)
+              : stats.acsTrend;
+          final width = MediaQuery.of(context).size.width;
+          final isDesktop = width > 1024;
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: isDesktop ? 48 : AppTheme.pagePadding,
+              vertical: 16,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 头像 + 昵称突出
+                    VCard(
+                      accentTop: true,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _avatar(profile),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  profile.name,
                                   style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.textMuted),
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // 独立统计模块
-                        GridView.count(
-                          crossAxisCount: isDesktop ? 3 : 2,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: 1.7,
-                          children: [
-                            StatCard(
-                              label: st.t('winRate'),
-                              value: stats.winRate != null
-                                  ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
-                                  : st.t('noData'),
-                              sub: '${st.t('wins')} ${stats.wins} · ${st.t('losses')} ${stats.losses}',
-                              icon: Icons.emoji_events,
-                            ),
-                            StatCard(
-                              label: st.t('kd'),
-                              value: stats.avgKd != null
-                                  ? stats.avgKd!.toStringAsFixed(2)
-                                  : st.t('noData'),
-                              icon: Icons.leaderboard,
-                            ),
-                            StatCard(
-                              label: st.t('headshotRate'),
-                              value: stats.headshotPct != null
-                                  ? '${stats.headshotPct!.toStringAsFixed(1)}%'
-                                  : st.t('noData'),
-                              icon: Icons.gps_fixed,
-                            ),
-                            StatCard(
-                              label: st.t('avgKills'),
-                              value: stats.avgKills != null
-                                  ? stats.avgKills!.toStringAsFixed(1)
-                                  : st.t('noData'),
-                              icon: Icons.bolt,
-                            ),
-                            StatCard(
-                              label: st.t('totalMatches'),
-                              value: '${stats.totalMatches}',
-                              icon: Icons.sports_esports,
-                            ),
-                            StatCard(
-                              label: st.t('seasonWinRate'),
-                              value: stats.winRate != null
-                                  ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
-                                  : st.t('noData'),
-                              icon: Icons.trending_up,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        // 胜率环 + 近期表现
-                        VCard(
-                          child: Row(
-                            children: [
-                              WinRateRing(
-                                winRate: stats.winRate,
-                                noDataLabel: st.t('noData'),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                Text(
+                                  '#${profile.tag}',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
-                                    Text(
-                                      st.t('recentForm'),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
+                                    _chip(Icons.military_tech,
+                                        '${st.t('level')} ${profile.accountLevel ?? st.t('noData')}'),
+                                    if (profile.region != null)
+                                      _chip(Icons.public,
+                                          profile.region!.toUpperCase()),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // 段位 + RR 独立数据卡片
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: VCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    _rankIcon(profile.currentTier),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            st.t('rank'),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                          Text(
+                                            profile.currentTierName ??
+                                                st.t('noData'),
+                                            style: const TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    FormBars(
-                                      form: stats.recentForm,
-                                      noDataLabel: st.t('noData'),
                                     ),
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // K/D 趋势
-                        VCard(
-                          child: TrendChart(
-                            values: stats.kdTrend,
-                            title: st.t('kdTrend'),
-                            unit: st.t('kd'),
-                            noDataLabel: st.t('noChartData'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // 近 10 场 ACS 趋势 (v1.4, fl_chart): 只用已有比赛的
-                        // 真实 ACS 数据, 无数据时显示「暂无数据」, 不编造曲线.
-                        VCard(
-                          child: AcsChart(
-                            acsValues:
-                                acsRecent.map((v) => v.round()).toList(),
-                            title: st.t('acsTrendTitle'),
-                            noDataLabel: st.t('noChartData'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // 最近对局
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              st.t('history'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                              ),
+                                const SizedBox(height: 12),
+                                if (profile.rankingInTier != null)
+                                  RankProgressBar(
+                                    rr: profile.rankingInTier!,
+                                    label: st.t('rankProgress'),
+                                  )
+                                else
+                                  Text(st.t('noData'),
+                                      style: const TextStyle(
+                                          color: AppTheme.textMuted)),
+                              ],
                             ),
-                            TextButton(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => HistoryPage(
-                                        state: st, prefs: prefs),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: VCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  st.t('rr'),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
                                   ),
-                                );
-                              },
-                              child: Text(st.t('history')),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  profile.rankingInTier != null
+                                      ? '${profile.rankingInTier} RR'
+                                      : st.t('noData'),
+                                  style: AppTheme.num(24),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${st.t('peakRank')}: ${profile.peakTierName ?? st.t('noData')}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        if (st.matches.isEmpty)
-                          StateScreen(
-                            icon: Icons.sports_esports,
-                            title: st.t('emptyMatches'),
-                            desc: st.t('noChartData'),
-                          )
-                        else
-                          ...st.matches.take(5).map((m) => Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: _matchCard(context, m),
-                              )),
-                        const SizedBox(height: 16),
-                        Center(
-                          child: Text(
-                            st.t('dataFromHenrik'),
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.textMuted),
                           ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    // 本赛季段位 + 历史最高 (分开标注赛季, 均来自 MMR v2 by_season /
+                    // highest_rank; 赛季 id 直接展示, 不编造赛季名)
+                    if (profile.currentSeason != null ||
+                        profile.peakTierName != null)
+                      VCard(
+                        child: Column(
+                          children: [
+                            _seasonRow(
+                              Icons.calendar_month,
+                              st.t('seasonRank'),
+                              profile.currentSeason?.finalRankName ??
+                                  st.t('noData'),
+                              profile.currentSeasonId,
+                            ),
+                            if (profile.currentSeason != null) ...[
+                              const Divider(height: 20),
+                              _statusRow(
+                                Icons.emoji_events,
+                                st.t('rankedWinRate'),
+                                profile.currentSeason!.winRate != null
+                                    ? '${(profile.currentSeason!.winRate! * 100).toStringAsFixed(1)}% · ${st.t('rankedGames')} ${profile.currentSeason!.games ?? '—'}'
+                                    : st.t('noData'),
+                              ),
+                            ],
+                            if (profile.peakTierName != null) ...[
+                              const Divider(height: 20),
+                              _seasonRow(
+                                Icons.military_tech,
+                                st.t('peakRank'),
+                                profile.peakTierName!,
+                                profile.peakSeasonId,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (profile.currentSeason != null ||
+                        profile.peakTierName != null)
+                      const SizedBox(height: 12),
+                    // 最近活跃 + 实时状态 (严格区分, 不伪造)
+                    VCard(
+                      child: Column(
+                        children: [
+                          _statusRow(
+                            Icons.schedule,
+                            st.t('lastActive'),
+                            _lastMatchTime != null
+                                ? _fmtDate(_lastMatchTime, st.locale)
+                                : st.t('neverPlayed'),
+                          ),
+                          const Divider(height: 20),
+                          _statusRow(
+                            Icons.circle_outlined,
+                            st.t('liveStatus'),
+                            st.t('liveUnknown'),
+                            trailing: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppTheme.textMuted.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                st.t('liveUnknown'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              st.t('noIpNote'),
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textMuted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // 独立统计模块
+                    GridView.count(
+                      crossAxisCount: isDesktop ? 3 : 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.7,
+                      children: [
+                        StatCard(
+                          label: st.t('winRate'),
+                          value: stats.winRate != null
+                              ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
+                              : st.t('noData'),
+                          sub: '${st.t('wins')} ${stats.wins} · ${st.t('losses')} ${stats.losses}',
+                          icon: Icons.emoji_events,
+                        ),
+                        StatCard(
+                          label: st.t('kd'),
+                          value: stats.avgKd != null
+                              ? stats.avgKd!.toStringAsFixed(2)
+                              : st.t('noData'),
+                          icon: Icons.leaderboard,
+                        ),
+                        StatCard(
+                          label: st.t('headshotRate'),
+                          value: stats.headshotPct != null
+                              ? '${stats.headshotPct!.toStringAsFixed(1)}%'
+                              : st.t('noData'),
+                          icon: Icons.gps_fixed,
+                        ),
+                        StatCard(
+                          label: st.t('avgKills'),
+                          value: stats.avgKills != null
+                              ? stats.avgKills!.toStringAsFixed(1)
+                              : st.t('noData'),
+                          icon: Icons.bolt,
+                        ),
+                        StatCard(
+                          label: st.t('totalMatches'),
+                          value: '${stats.totalMatches}',
+                          icon: Icons.sports_esports,
+                        ),
+                        StatCard(
+                          label: st.t('seasonWinRate'),
+                          value: stats.winRate != null
+                              ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
+                              : st.t('noData'),
+                          icon: Icons.trending_up,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // 胜率环 + 近期表现
+                    VCard(
+                      child: Row(
+                        children: [
+                          WinRateRing(
+                            winRate: stats.winRate,
+                            noDataLabel: st.t('noData'),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  st.t('recentForm'),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                FormBars(
+                                  form: stats.recentForm,
+                                  noDataLabel: st.t('noData'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // K/D 趋势
+                    VCard(
+                      child: TrendChart(
+                        values: stats.kdTrend,
+                        title: st.t('kdTrend'),
+                        unit: st.t('kd'),
+                        noDataLabel: st.t('noChartData'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // 近 10 场 ACS 趋势 (v1.4, fl_chart): 只用已有比赛的
+                    // 真实 ACS 数据, 无数据时显示「暂无数据」, 不编造曲线.
+                    VCard(
+                      child: AcsChart(
+                        acsValues:
+                            acsRecent.map((v) => v.round()).toList(),
+                        title: st.t('acsTrendTitle'),
+                        noDataLabel: st.t('noChartData'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // 常用特工 + 各特工胜率 (对局列表按特工聚合, 只计真实对局)
+                    if (agentWinRates(_matches).isNotEmpty)
+                      VCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              st.t('mostPlayedAgents'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ...agentWinRates(_matches).take(5).map((a) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 6),
+                                child: Row(
+                                  children: [
+                                    AgentAvatar(
+                                      agentName: a.agent,
+                                      assets: st.valorantAssets,
+                                      size: 28,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        a.agent,
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${a.matches}',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    SizedBox(
+                                      width: 56,
+                                      child: Text(
+                                        a.winRate != null
+                                            ? '${(a.winRate! * 100).toStringAsFixed(1)}%'
+                                            : st.t('noData'),
+                                        textAlign: TextAlign.right,
+                                        style: AppTheme.num(13,
+                                            w: FontWeight.w700),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    if (agentWinRates(_matches).isNotEmpty)
+                      const SizedBox(height: 12),
+                    // 最近对局 (本页自己的对局, 不是共享档案的)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          st.t('history'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => HistoryPage(
+                                  state: st,
+                                  prefs: widget.prefs,
+                                  matchesOverride: _matches,
+                                  playerLabel: widget.identity.riotId,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Text(st.t('history')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (_matches.isEmpty)
+                      StateScreen(
+                        icon: Icons.sports_esports,
+                        title: st.t('emptyMatches'),
+                        desc: st.t('noChartData'),
+                      )
+                    else
+                      ..._matches.take(5).map((m) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _matchCard(context, m),
+                          )),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: Text(
+                        st.t('dataFromHenrik'),
+                        style: const TextStyle(
+                            fontSize: 11, color: AppTheme.textMuted),
+                      ),
+                    ),
+                  ],
                 ),
-              );
-            },
-          ),
-        );
-      },
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
   Widget _errorBody(BuildContext context, AppState st) {
-    final e = st.lastError!;
+    final e = _error!;
     IconData icon;
     String title;
     String desc;
@@ -503,15 +707,13 @@ class PlayerPage extends StatelessWidget {
       title: title,
       desc: desc,
       actionLabel: st.t('retry'),
-      onAction: st.lastQueryRiotId == null
-          ? null
-          : () => st.searchPlayer(st.lastQueryRiotId!, st.region, prefs),
+      onAction: _load,
       secondaryLabel: st.t('back'),
       onSecondary: () => Navigator.of(context).pop(),
     );
   }
 
-  Widget _avatar(profile) {
+  Widget _avatar(PlayerProfile profile) {
     if (profile.cardSmallImage != null) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(12),
@@ -527,7 +729,7 @@ class PlayerPage extends StatelessWidget {
     return _initialAvatar(profile);
   }
 
-  Widget _initialAvatar(profile) {
+  Widget _initialAvatar(PlayerProfile profile) {
     return Container(
       width: 72,
       height: 72,
@@ -580,6 +782,38 @@ class PlayerPage extends StatelessWidget {
     );
   }
 
+  /// 段位行: 段位名 + 赛季 id (赛季 id 直接展示, 不编造赛季名).
+  Widget _seasonRow(
+      IconData icon, String label, String rankName, String? seasonId) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: AppTheme.textSecondary),
+        const SizedBox(width: 10),
+        Text(label,
+            style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            rankName,
+            style: AppTheme.num(13, w: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (seasonId != null)
+          Flexible(
+            child: Text(
+              seasonId,
+              style:
+                  const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+    );
+  }
+
   /// 大段位图标 (valorant-api.com 高清素材, 失败时回退到文字徽章).
   Widget _rankIcon(int? tier) {
     if (tier == null) {
@@ -615,13 +849,14 @@ class PlayerPage extends StatelessWidget {
     );
   }
 
-  Widget _matchCard(BuildContext context, m) {
+  Widget _matchCard(BuildContext context, MatchSummary m) {
+    final st = widget.state;
     return VCard(
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MatchDetailPage(
-                state: state, prefs: prefs, matchId: m.matchId),
+                state: st, prefs: widget.prefs, matchId: m.matchId),
           ),
         );
       },
@@ -640,6 +875,13 @@ class PlayerPage extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
+          AgentAvatar(
+            agentName: m.agentName,
+            imageUrl: m.agentImage,
+            assets: st.valorantAssets,
+            size: 40,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -648,12 +890,12 @@ class PlayerPage extends StatelessWidget {
                   children: [
                     WinLossBadge(
                       won: m.won,
-                      winLabel: state.t('win'),
-                      lossLabel: state.t('loss'),
+                      winLabel: st.t('win'),
+                      lossLabel: st.t('loss'),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      m.mapName ?? state.t('noData'),
+                      m.mapName ?? st.t('noData'),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(width: 8),
@@ -667,7 +909,7 @@ class PlayerPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${m.agentName ?? state.t('noData')} · ${m.mode ?? ''} · ${_fmtDuration(m.durationMs, state)}',
+                  '${m.agentName ?? st.t('noData')} · ${m.mode ?? ''} · ${_fmtDuration(m.durationMs, st)}',
                   style: const TextStyle(
                       fontSize: 12, color: AppTheme.textSecondary),
                 ),
