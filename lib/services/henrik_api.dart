@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'auth_api.dart';
+import 'match_stats.dart';
 import 'membership.dart';
 import 'models.dart';
 import 'proxy_client.dart';
@@ -134,6 +135,13 @@ class CompleteLookupResult {
     required this.cached,
     this.quota,
   });
+}
+
+/// 轻量档案结果 (附属 /query 调用, 不扣次数): account + MMR v2 + matches.
+class LightProfileResult {
+  final PlayerProfile profile;
+  final List<MatchSummary> matches;
+  const LightProfileResult({required this.profile, required this.matches});
 }
 
 /// 最后一次请求的网络诊断 (成功与失败都记录, 仅存本机, 供设置页/报错页展示).
@@ -407,6 +415,9 @@ class HenrikApi {
   /// 与直连 _get 的返回约定一致. 后端错误码映射:
   /// 401 -> unauthorized (未登录/Token 失效), 403 免费次数用完 ->
   /// rateLimited, 404 -> notFound, 503 未配 Key -> server.
+  /// 注意: 403 的 kind 统一为 rateLimited, 但 statusCode 保留真实值,
+  /// 守卫拒绝 (COMPLETED_LOOKUP_REQUIRED, 403) 的调用方一律按
+  /// statusCode == 403 判断回退, 不按 kind 判断.
   Future<Map<String, dynamic>> _getViaBackend(String path,
       {Map<String, String>? query}) async {
     final body = _backendBodyFor(path, query);
@@ -414,13 +425,20 @@ class HenrikApi {
       throw const HenrikException(
           HenrikErrorKind.server, 'Unsupported path for backend proxy');
     }
+    return _postQueryBody(body, 'POST /api/v1/query (${body['endpoint']})');
+  }
+
+  /// 向后端 /api/v1/query 直发一次附属查询 (body 已是后端白名单格式).
+  /// _getViaBackend 与 by-puuid 系列共用同一实现: 同样的 Token 刷新、
+  /// 重试、错误映射与诊断记录, 行为完全一致.
+  Future<Map<String, dynamic>> _postQueryBody(
+      Map<String, dynamic> body, String endpoint) async {
     if (backendToken == null || backendToken!.trim().isEmpty) {
       throw const HenrikException(HenrikErrorKind.unauthorized,
           'Backend login required (no user token)');
     }
     final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$base/api/v1/query');
-    final endpoint = 'POST /api/v1/query (${body['endpoint']})';
     final stopwatch = Stopwatch()..start();
     // 本次请求实际用的 Token: 401 刷新后换新值重试, 其余逻辑不变.
     var token = backendToken!.trim();
@@ -892,12 +910,96 @@ class HenrikApi {
     return PlayerProfile.fromAccountJson(j);
   }
 
-  /// GET /v1/mmr/{affinity}/{name}/{tag} — 当前段位、RR、历史最高.
+  /// GET /v2/mmr/{affinity}/{name}/{tag} — 当前段位、RR、历史最高.
+  /// v1.4.4: 改用 v2 (不用 v3): current_data / highest_rank /
+  /// by_season (当前赛季与历史最高分开标注, 见 withMmr).
   Future<PlayerProfile> getMmr(
       PlayerProfile base, String affinity, String name, String tag) async {
     final j = await _get(
-        '/v1/mmr/$affinity/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}');
+        '/v2/mmr/$affinity/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}');
     return base.withMmr(j);
+  }
+
+  /// 轻量玩家档案 (v1.4.4): account + MMR v2 + matches, 全部走附属
+  /// /api/v1/query 调用 (charged=FALSE), 不扣完整查询次数.
+  /// 前提: 该玩家必须出现在请求者一次已完成查询的对局里 (后端
+  /// COMPLETED_LOOKUP_REQUIRED 守卫会拒绝未覆盖的玩家, 抛 403);
+  /// 调用方捕获 403 后回退到完整查询 lookupComplete (扣 1 次).
+  /// 不改 AppState 的当前档案, 只返回数据, 供好友列表与点人进档案复用.
+  Future<LightProfileResult> getLightProfile(
+      String name, String tag, String affinity) async {
+    var prof = await getAccount(name, tag);
+    try {
+      prof = await getMmr(prof, affinity, name, tag);
+    } catch (_) {
+      // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
+    }
+    final list = await getMatches(affinity, name, tag, size: 20);
+    return LightProfileResult(profile: prof, matches: list);
+  }
+
+  /// 轻量玩家档案 (by-puuid, v1.4.5): 与 getLightProfile 相同的三件套,
+  /// 但以 puuid 为身份键, 不受改名影响, 适合从对局详情点人进档案.
+  /// 后端走 /api/v1/query 附属端点 by-puuid-account / by-puuid-mmr /
+  /// by-puuid-matches (charged=FALSE, 与 match detail 同样的守卫原则:
+  /// 需先有已完成查询覆盖该玩家, 否则后端 403, 调用方捕获 403/404
+  /// 后回退 name+tag 路径); 直连模式走 Henrik 原生
+  /// /v1/by-puuid/account、/v3/by-puuid/mmr、/v4/by-puuid/matches.
+  /// MMR 失败不阻塞主流程 (段位记为暂无数据).
+  Future<LightProfileResult> getLightProfileByPuuid(
+      String puuid, String affinity,
+      {String platform = 'pc'}) async {
+    if (useBackend) {
+      final accountJson = await _postQueryBody(
+        {'endpoint': 'by-puuid-account', 'puuid': puuid},
+        'POST /api/v1/query (by-puuid-account)',
+      );
+      var prof = PlayerProfile.fromAccountJson(accountJson);
+      try {
+        final mmrJson = await _postQueryBody(
+          {
+            'endpoint': 'by-puuid-mmr',
+            'puuid': puuid,
+            'affinity': affinity,
+            'platform': platform,
+          },
+          'POST /api/v1/query (by-puuid-mmr)',
+        );
+        prof = prof.withMmr(mmrJson);
+      } catch (_) {
+        // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
+      }
+      final matchesJson = await _postQueryBody(
+        {
+          'endpoint': 'by-puuid-matches',
+          'puuid': puuid,
+          'affinity': affinity,
+          'platform': platform,
+          'size': 20,
+        },
+        'POST /api/v1/query (by-puuid-matches)',
+      );
+      final list = parseMatches(matchesJson, prof.name, prof.tag);
+      return LightProfileResult(profile: prof, matches: list);
+    }
+    if (!directModeEnabled) {
+      throw const HenrikException(
+          HenrikErrorKind.noKey, 'Backend required (backend-only build)');
+    }
+    var prof = PlayerProfile.fromAccountJson(await _get(
+        '/v1/by-puuid/account/${Uri.encodeComponent(puuid)}'));
+    try {
+      prof = prof.withMmr(await _get(
+          '/v3/by-puuid/mmr/$affinity/${Uri.encodeComponent(platform)}/${Uri.encodeComponent(puuid)}'));
+    } catch (_) {
+      // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
+    }
+    final matchesJson = await _get(
+      '/v4/by-puuid/matches/$affinity/${Uri.encodeComponent(platform)}/${Uri.encodeComponent(puuid)}',
+      query: {'size': '20'},
+    );
+    final list = parseMatches(matchesJson, prof.name, prof.tag);
+    return LightProfileResult(profile: prof, matches: list);
   }
 
   /// GET /v3/matches/{affinity}/{name}/{tag} — 历史对局 (分页 size, 默认 20).
@@ -934,6 +1036,10 @@ class HenrikApi {
       }
       final stats = me?['stats'] as Map<String, dynamic>?;
       final character = me?['character'] as String?;
+      // 特工图: v3 响应自带 assets.agent.small (无需 UUID 查表).
+      final assets = me?['assets'] as Map<String, dynamic>?;
+      final agentAssets = assets?['agent'] as Map<String, dynamic>?;
+      final agentImage = agentAssets?['small'] as String?;
       final team = (me?['team'] as String?) ?? '';
       final roundsWon = (m['teams'] as Map<String, dynamic>?)?[team.toLowerCase()]
           as Map<String, dynamic>?;
@@ -969,6 +1075,7 @@ class HenrikApi {
         mapName: meta['map'] as String?,
         mode: meta['mode'] as String?,
         agentName: character,
+        agentImage: agentImage,
         startedAt: meta['game_start'] is num
             ? DateTime.fromMillisecondsSinceEpoch(
                 (meta['game_start'] as num).toInt() * 1000)
@@ -984,16 +1091,23 @@ class HenrikApi {
         kills: kills,
         deaths: deaths,
         assists: assists,
-        acs: (score != null && roundsPlayed > 0)
-            ? (score / roundsPlayed).round()
-            : null,
+        // ACS = 总战斗分 / 回合数 (回合数 = 双方 rounds_won 之和).
+        acs: computeAcs(score, roundsPlayed),
+        combatScore: score,
+        roundsPlayed: roundsPlayed > 0 ? roundsPlayed : null,
+        damageMade: (stats?['damage_made'] as num?)?.toInt(),
         headshotPct: hsPct,
       ));
     }
     return out;
   }
 
-  /// GET /v2/match/{match_id} — 完整对局详情 (5v5, 双方各 5 人).
+  /// GET /v2/match/{match_id} — 完整对局详情.
+  /// v1.4.4: ACS 修正为 score / 回合数 (之前误把 stats.score 总分当 ACS);
+  /// 特工图取 assets.agent.small、卡面取 assets.card.small;
+  /// 伤害优先用 rounds[] damage_events 求和 (口径说明见 match_stats);
+  /// 解析 rounds[] (逐回合) 与 kills[] (武器击杀、首杀推导用).
+  /// 非 5v5 模式按实际人数分组, 不强制 5v5.
   Future<MatchDetail> getMatchDetail(String matchId,
       {required String currentName, required String currentTag}) async {
     final j = await _get('/v2/match/${Uri.encodeComponent(matchId)}');
@@ -1001,15 +1115,158 @@ class HenrikApi {
     final meta = data['metadata'] as Map<String, dynamic>? ?? {};
     final players = data['players'] as Map<String, dynamic>? ?? {};
     final all = players['all_players'] as List<dynamic>? ?? [];
-    // 攻守: v2 详情按 rounds 段落无法直接区分攻守方; 用 team (Red/Blue) 分组,
-    // 界面按「进攻方/防守方」分栏时以 match 实际 rounds 为准, 此处先按 API 的
-    // Red/Blue 分组并在界面注明; 若 API 返回 teams 含 rounds 信息则以其为准.
-    // 注: 用户已确认红=进攻、绿=防守的配色, 分栏标题以攻守为准.
     final teamsJson = data['teams'] as Map<String, dynamic>? ?? {};
     final redRounds =
         (teamsJson['red'] as Map<String, dynamic>?)?['rounds_won'] as num?;
     final blueRounds =
         (teamsJson['blue'] as Map<String, dynamic>?)?['rounds_won'] as num?;
+    final roundsPlayed =
+        roundsPlayedFromTeams(redRounds?.toInt(), blueRounds?.toInt());
+
+    // puuid -> (name, tag) 映射, 供击杀事件还原人名.
+    final namesByPuuid = <String, Map<String, String>>{};
+    for (final raw in all) {
+      final p = raw as Map<String, dynamic>;
+      final puuid = (p['puuid'] ?? '').toString();
+      if (puuid.isNotEmpty) {
+        namesByPuuid[puuid] = {
+          'name': (p['name'] ?? '').toString(),
+          'tag': (p['tag'] ?? '').toString(),
+        };
+      }
+    }
+
+    // ---- 逐回合 + 击杀事件 (rounds[]) ----
+    final roundsRaw = data['rounds'] as List<dynamic>? ?? [];
+    final rounds = <MatchRound>[];
+    final allKills = <KillEvent>[];
+    final seenKills = <String>{};
+    // 每名玩家的 rounds damage_events 求和 (key: puuid).
+    final roundsDamageByPuuid = <String, int>{};
+    final hasDamageEvents = <String>{};
+    for (var i = 0; i < roundsRaw.length; i++) {
+      final r = roundsRaw[i] as Map<String, dynamic>;
+      final roundNumber = i + 1; // Henrik rounds[] 无回合号字段, 按顺序编号.
+      final playerStatsRaw =
+          r['player_stats'] as List<dynamic>? ?? [];
+      final roundStats = <RoundPlayerStat>[];
+      for (final rawPs in playerStatsRaw) {
+        final ps = rawPs as Map<String, dynamic>;
+        final puuid = (ps['player_puuid'] ?? '').toString();
+        final economy = ps['economy'] as Map<String, dynamic>?;
+        final loadoutValue =
+            (economy?['loadout_value'] as num?)?.toInt();
+        // damage_events 求和 (排除尖刺自伤 999, 见 match_stats).
+        final damageEventsRaw =
+            ps['damage_events'] as List<dynamic>? ?? [];
+        final damageEvents = <DamageEvent>[];
+        for (final rawDe in damageEventsRaw) {
+          final de = rawDe as Map<String, dynamic>;
+          damageEvents.add(DamageEvent(
+            receiverPuuid: (de['receiver_puuid'] ?? '').toString(),
+            damage: (de['damage'] as num?)?.toInt() ?? 0,
+          ));
+        }
+        if (damageEvents.isNotEmpty) {
+          hasDamageEvents.add(puuid);
+          roundsDamageByPuuid[puuid] =
+              (roundsDamageByPuuid[puuid] ?? 0) +
+                  sumDamageEvents(damageEvents, puuid);
+        }
+        roundStats.add(RoundPlayerStat(
+          puuid: puuid.isEmpty ? null : puuid,
+          name: namesByPuuid[puuid]?['name'],
+          tag: namesByPuuid[puuid]?['tag'],
+          damage: (ps['damage'] as num?)?.toInt(),
+          damageEventsSum: damageEvents.isEmpty
+              ? null
+              : sumDamageEvents(damageEvents, puuid),
+          kills: (ps['kills'] as num?)?.toInt(),
+          score: (ps['score'] as num?)?.toInt(),
+          loadoutValue: loadoutValue,
+          weapon: economy?['weapon'] as String?,
+          armor: economy?['armor'] as String?,
+          credits: (economy?['remaining'] as num?)?.toInt(),
+        ));
+        // kill_events (归属击杀者的逐回合击杀记录).
+        final killEventsRaw = ps['kill_events'] as List<dynamic>? ?? [];
+        for (final rawKe in killEventsRaw) {
+          final ke = rawKe as Map<String, dynamic>;
+          final killerPuuid = (ke['killer_puuid'] ?? '').toString();
+          final victimPuuid = (ke['victim_puuid'] ?? '').toString();
+          final timeMs = (ke['time_in_round'] as num?)?.toInt();
+          // 同一击杀可能在击杀者与受害者两侧各出现一次: 去重.
+          final dedupKey =
+              '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
+          if (!seenKills.add(dedupKey)) continue;
+          final weaponAssets =
+              ke['damage_weapon_assets'] as Map<String, dynamic>?;
+          allKills.add(KillEvent(
+            roundNumber: roundNumber,
+            killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
+            killerName: namesByPuuid[killerPuuid]?['name'],
+            killerTag: namesByPuuid[killerPuuid]?['tag'],
+            victimPuuid: victimPuuid.isEmpty ? null : victimPuuid,
+            victimName: namesByPuuid[victimPuuid]?['name'],
+            victimTag: namesByPuuid[victimPuuid]?['tag'],
+            weaponName: ke['damage_weapon_name'] as String?,
+            weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
+                ? null
+                : (ke['damage_weapon_id'] ?? '').toString(),
+            weaponIconUrl: weaponAssets?['display_icon'] as String? ??
+                weaponAssets?['killfeed_icon'] as String?,
+            timeInRoundMs: timeMs,
+            timeInMatchMs: (ke['kill_time_in_match'] as num?)?.toInt() ?? (ke['time_in_match'] as num?)?.toInt(),
+            assistants: ((ke['assistants'] as List<dynamic>?) ?? [])
+                .map((e) => e.toString())
+                .toList(),
+          ));
+        }
+      }
+      rounds.add(MatchRound(
+        roundNumber: roundNumber,
+        winningTeam: r['winning_team'] as String?,
+        endType: r['end_type'] as String?,
+        bombPlanted: r['bomb_planted'] == true,
+        bombDefused: r['bomb_defused'] == true,
+        playerStats: roundStats,
+      ));
+    }
+    // 顶层 kills[] (若 rounds 里没有 kill_events, 用它补; 同样去重).
+    final topKills = data['kills'] as List<dynamic>? ?? [];
+    for (final rawKe in topKills) {
+      final ke = rawKe as Map<String, dynamic>;
+      final killerPuuid = (ke['killer_puuid'] ?? '').toString();
+      final victimPuuid = (ke['victim_puuid'] ?? '').toString();
+      final timeMs = (ke['time_in_round'] as num?)?.toInt();
+      final roundNumber = (ke['round'] as num?)?.toInt() ?? 0;
+      final dedupKey =
+          '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
+      if (!seenKills.add(dedupKey)) continue;
+      final weaponAssets =
+          ke['damage_weapon_assets'] as Map<String, dynamic>?;
+      allKills.add(KillEvent(
+        roundNumber: roundNumber,
+        killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
+        killerName: namesByPuuid[killerPuuid]?['name'],
+        killerTag: namesByPuuid[killerPuuid]?['tag'],
+        victimPuuid: victimPuuid.isEmpty ? null : victimPuuid,
+        victimName: namesByPuuid[victimPuuid]?['name'],
+        victimTag: namesByPuuid[victimPuuid]?['tag'],
+        weaponName: ke['damage_weapon_name'] as String?,
+        weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
+            ? null
+            : (ke['damage_weapon_id'] ?? '').toString(),
+        weaponIconUrl: weaponAssets?['display_icon'] as String? ??
+            weaponAssets?['killfeed_icon'] as String?,
+        timeInRoundMs: timeMs,
+        timeInMatchMs: (ke['kill_time_in_match'] as num?)?.toInt() ?? (ke['time_in_match'] as num?)?.toInt(),
+        assistants: ((ke['assistants'] as List<dynamic>?) ?? [])
+            .map((e) => e.toString())
+            .toList(),
+      ));
+    }
+
     final parsed = <MatchPlayer>[];
     for (final raw in all) {
       final p = raw as Map<String, dynamic>;
@@ -1025,24 +1282,48 @@ class HenrikApi {
       }
       final kills = (stats?['kills'] as num?)?.toInt();
       final deaths = (stats?['deaths'] as num?)?.toInt();
+      final score = (stats?['score'] as num?)?.toInt();
+      final puuid = (p['puuid'] ?? '').toString();
+      // 特工图与卡面: 直接取响应里的 assets (无需 UUID 查表).
+      final assets = p['assets'] as Map<String, dynamic>?;
+      final agentAssets = assets?['agent'] as Map<String, dynamic>?;
+      final cardAssets = assets?['card'] as Map<String, dynamic>?;
+      final economy = p['economy'] as Map<String, dynamic>?;
+      final spent = economy?['spent'] as Map<String, dynamic>?;
+      final loadout = economy?['loadout_value'] as Map<String, dynamic>?;
+      // 伤害: rounds damage_events 求和优先 (更准), 无逐回合数据时
+      // 回退 stats.damage_made; 两者都没有则为 null (暂无数据).
+      final fromRounds = hasDamageEvents.contains(puuid);
+      final damageMade = fromRounds
+          ? roundsDamageByPuuid[puuid]
+          : (stats?['damage_made'] as num?)?.toInt();
       parsed.add(MatchPlayer(
         name: (p['name'] ?? '').toString(),
         tag: (p['tag'] ?? '').toString(),
-        puuid: (p['puuid'] ?? '').toString(),
+        puuid: puuid,
         teamId: (p['team'] ?? '').toString(),
         agentName: p['character'] as String?,
+        agentImage: agentAssets?['small'] as String?,
+        characterId: p['character'] as String?,
+        cardSmallImage: cardAssets?['small'] as String?,
         kills: kills,
         deaths: deaths,
         assists: (stats?['assists'] as num?)?.toInt(),
-        acs: (stats?['score'] as num?)?.toInt(),
+        // ACS = 总战斗分 / 回合数 (不是 score 本身).
+        acs: computeAcs(score, roundsPlayed),
+        combatScore: score,
+        damageMade: damageMade,
+        damageReceived: (stats?['damage_received'] as num?)?.toInt(),
+        roundsDamage:
+            fromRounds ? roundsDamageByPuuid[puuid] : null,
+        damageFromRounds: fromRounds,
         headShots: headshots,
         bodyShots: body,
         legShots: leg,
         kd: _kdRatio(stats),
         headshotPct: hsPct,
-        economySpent: (p['economy'] as Map<String, dynamic>?)?['spent'] is num
-            ? ((p['economy'] as Map<String, dynamic>)['spent'] as num).toInt()
-            : null,
+        economySpent: (spent?['overall'] as num?)?.toInt(),
+        loadoutValue: (loadout?['overall'] as num?)?.toInt(),
         isCurrentUser: (p['name'] as String?)?.toLowerCase() ==
                 currentName.toLowerCase() &&
             (p['tag'] as String?)?.toLowerCase() == currentTag.toLowerCase(),
@@ -1066,24 +1347,34 @@ class HenrikApi {
               agentName: p.agentName,
               agentImage: p.agentImage,
               characterId: p.characterId,
+              cardSmallImage: p.cardSmallImage,
               kills: p.kills,
               deaths: p.deaths,
               assists: p.assists,
               acs: p.acs,
+              combatScore: p.combatScore,
+              damageMade: p.damageMade,
+              damageReceived: p.damageReceived,
+              roundsDamage: p.roundsDamage,
+              damageFromRounds: p.damageFromRounds,
               kd: p.kd,
               headshotPct: p.headshotPct,
               headShots: p.headShots,
               bodyShots: p.bodyShots,
               legShots: p.legShots,
               economySpent: p.economySpent,
+              loadoutValue: p.loadoutValue,
               primaryWeapon: p.primaryWeapon,
               isMvp: identical(p, mvp),
               isCurrentUser: p.isCurrentUser,
             ))
         .toList();
     // Red 队 = 进攻方配色, Blue 队 = 防守方配色 (按用户确认的红攻绿守).
-    // 注意: 实际攻守会随半场互换; v2 详情不直接给攻守归属, 因此分栏标题
-    // 写「进攻方 (红队)」「防守方 (蓝队)」并以比分段落为准, 不伪造归属.
+    // 注意: 实际攻守会随半场互换; 分栏标题写「进攻方 (红队)」「防守方
+    // (蓝队)」并以比分段落为准, 攻守拆分见 attackDefenseSplit 推导.
+    // 非红/蓝队伍 (其它模式) 不强制归入两队, 单独列在进攻方栏下方
+    // —— 由 MatchDetailPage 按实际 team 分组渲染, 此处保留原分组
+    // 以兼容旧调用, others 仍并入 attackers.
     final attackers =
         withMvp.where((p) => p.teamId.toLowerCase() == 'red').toList();
     final defenders =
@@ -1099,9 +1390,14 @@ class HenrikApi {
           : null,
       roundsAttackWon: redRounds?.toInt(),
       roundsDefenseWon: blueRounds?.toInt(),
+      roundsPlayed: roundsPlayed,
       attackers: [...attackers, ...others],
       defenders: defenders,
       mvp: mvp,
+      rounds: rounds,
+      kills: allKills,
+      weaponKills: aggregateWeaponKills(allKills),
+      firstBloods: firstBloodsOfMatch(allKills),
     );
   }
 
