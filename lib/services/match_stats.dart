@@ -1,0 +1,393 @@
+// 纯函数统计工具 (v1.4.4): ACS / 特工胜率 / 首杀推导 / 队伍分组 /
+// 攻守拆分 / 武器击杀聚合. 全部为纯函数, 不发请求、不读存储,
+// 缺失数据返回 null 或空列表, 绝不编造数字. 单元测试见
+// test/match_stats_test.dart.
+import 'models.dart';
+
+/// ACS = 总战斗分 / 回合数, 四舍五入取整.
+/// score 或 roundsPlayed 缺失 / 回合数 <= 0 时返回 null (暂无数据).
+int? computeAcs(int? score, int? roundsPlayed) {
+  if (score == null || roundsPlayed == null || roundsPlayed <= 0) return null;
+  return (score / roundsPlayed).round();
+}
+
+/// 某场比赛的回合数 = 双方 rounds_won 之和.
+/// 任一队缺失时按已知的那队计, 两队都缺失返回 null.
+int? roundsPlayedFromTeams(int? redWon, int? blueWon) {
+  if (redWon == null && blueWon == null) return null;
+  return (redWon ?? 0) + (blueWon ?? 0);
+}
+
+/// 单个特工的出场 + 胜率聚合.
+class AgentWinRate {
+  final String agent;
+  final int matches;
+  final int wins;
+  const AgentWinRate({
+    required this.agent,
+    required this.matches,
+    required this.wins,
+  });
+
+  double? get winRate => matches > 0 ? wins / matches : null;
+}
+
+/// 按对局列表聚合每名特工的场次与胜场 (只计 won != null 的胜负).
+/// 按场次降序, 场次相同按胜率降序. 无数据返回空列表.
+List<AgentWinRate> agentWinRates(List<MatchSummary> matches) {
+  final played = <String, int>{};
+  final won = <String, int>{};
+  for (final m in matches) {
+    final agent = m.agentName;
+    if (agent == null || agent.isEmpty) continue;
+    played[agent] = (played[agent] ?? 0) + 1;
+    if (m.won == true) won[agent] = (won[agent] ?? 0) + 1;
+  }
+  final out = played.entries
+      .map((e) =>
+          AgentWinRate(agent: e.key, matches: e.value, wins: won[e.key] ?? 0))
+      .toList();
+  out.sort((a, b) {
+    final byMatches = b.matches.compareTo(a.matches);
+    if (byMatches != 0) return byMatches;
+    return (b.winRate ?? 0).compareTo(a.winRate ?? 0);
+  });
+  return out;
+}
+
+/// 按 teamId 分组 (保留 API 原始 team 值, 不强制 5v5, 不补人数).
+/// 未分组 (teamId 为空) 的玩家单独归入 '' 组, 调用方自行决定是否展示.
+Map<String, List<MatchPlayer>> groupPlayersByTeam(
+    List<MatchPlayer> players) {
+  final groups = <String, List<MatchPlayer>>{};
+  for (final p in players) {
+    groups.putIfAbsent(p.teamId, () => []).add(p);
+  }
+  return groups;
+}
+
+/// 单队合计 (只对已返回的字段求和, 任一字段缺失则该合计为 null).
+class TeamTotals {
+  final String teamId;
+  final int playerCount;
+  final int? kills;
+  final int? deaths;
+  final int? assists;
+  final int? damage;
+  final double? avgAcs; // 队内有 ACS 的玩家均值
+  const TeamTotals({
+    required this.teamId,
+    required this.playerCount,
+    this.kills,
+    this.deaths,
+    this.assists,
+    this.damage,
+    this.avgAcs,
+  });
+}
+
+Map<String, TeamTotals> teamTotals(List<MatchPlayer> players) {
+  final groups = groupPlayersByTeam(players);
+  final out = <String, TeamTotals>{};
+  for (final entry in groups.entries) {
+    final list = entry.value;
+    int? sum(int? Function(MatchPlayer) pick) {
+      var total = 0;
+      var seen = false;
+      for (final p in list) {
+        final v = pick(p);
+        if (v != null) {
+          total += v;
+          seen = true;
+        }
+      }
+      return seen ? total : null;
+    }
+
+    final acsValues =
+        list.map((p) => p.acs).whereType<int>().toList();
+    out[entry.key] = TeamTotals(
+      teamId: entry.key,
+      playerCount: list.length,
+      kills: sum((p) => p.kills),
+      deaths: sum((p) => p.deaths),
+      assists: sum((p) => p.assists),
+      damage: sum((p) => p.damageMade),
+      avgAcs: acsValues.isEmpty
+          ? null
+          : acsValues.reduce((a, b) => a + b) / acsValues.length,
+    );
+  }
+  return out;
+}
+
+/// 某回合的首杀: 该回合 kills[] 中 time_in_round 最小的一条.
+/// Henrik 没有首杀原生字段, 只能这样推导; 时间缺失的击杀不参与比较.
+/// 若该回合无带时间的击杀记录, 返回 null.
+FirstBloodEvent? firstBloodOfRound(int roundNumber, List<KillEvent> kills) {
+  KillEvent? earliest;
+  for (final k in kills) {
+    if (k.roundNumber != roundNumber) continue;
+    final t = k.timeInRoundMs;
+    if (t == null) continue;
+    if (earliest == null ||
+        (earliest.timeInRoundMs ?? 1 << 62) > t) {
+      earliest = k;
+    }
+  }
+  if (earliest == null) return null;
+  return FirstBloodEvent(
+    roundNumber: roundNumber,
+    killerName: earliest.killerName,
+    killerTag: earliest.killerTag,
+    victimName: earliest.victimName,
+    victimTag: earliest.victimTag,
+    timeInRoundMs: earliest.timeInRoundMs!,
+  );
+}
+
+/// 全场每回合的首杀 (只含能推导出的回合, 其余回合不补假数据).
+List<FirstBloodEvent> firstBloodsOfMatch(List<KillEvent> kills) {
+  final rounds = kills.map((k) => k.roundNumber).toSet().toList()..sort();
+  final out = <FirstBloodEvent>[];
+  for (final r in rounds) {
+    final fb = firstBloodOfRound(r, kills);
+    if (fb != null) out.add(fb);
+  }
+  return out;
+}
+
+/// 按武器名聚合击杀 (只计 damage_weapon_name 已返回的击杀).
+/// 图标取该武器出现过的第一张 display_icon (响应里有才有, 没有为 null).
+List<WeaponKillStat> aggregateWeaponKills(List<KillEvent> kills) {
+  final counts = <String, int>{};
+  final icons = <String, String?>{};
+  for (final k in kills) {
+    final name = k.weaponName;
+    if (name == null || name.isEmpty) continue;
+    counts[name] = (counts[name] ?? 0) + 1;
+    icons.putIfAbsent(name, () => k.weaponIconUrl);
+  }
+  final out = counts.entries
+      .map((e) => WeaponKillStat(
+          weaponName: e.key, kills: e.value, iconUrl: icons[e.key]))
+      .toList();
+  out.sort((a, b) => b.kills.compareTo(a.kills));
+  return out;
+}
+
+/// 某玩家在 rounds[] 里的逐回合 damage_events 求和.
+/// 准确性说明: Henrik v3 的 damage_made 与 tracker.gg 等站点的统计口径
+/// 已知存在差异; 直接对 rounds[].player_stats[].damage_events 求和
+/// 更接近实际造成的伤害, 但仍以 Henrik 返回为准.
+/// 排除尖刺自伤: receiver 为本人且 damage == 999 的事件 (尖刺爆炸自伤),
+/// 不计入总伤害.
+int sumDamageEvents(
+    List<DamageEvent> events, String selfPuuid) {
+  var total = 0;
+  for (final e in events) {
+    if (e.receiverPuuid == selfPuuid && e.damage >= 999) continue;
+    total += e.damage;
+  }
+  return total;
+}
+
+/// 攻守拆分: 按 rounds[] 的 winning_team + 玩家所在队伍推导.
+/// Henrik 不给每回合攻守原生字段, 按标准规则推导: 上半场 (1-12 回合)
+/// Red 为进攻方、Blue 为防守方, 下半场 (13-24 回合) 互换;
+/// 加时 (25 回合起) 攻守轮换规则不固定, 不猜, 计入 unknown 不参与拆分.
+/// 返回该玩家队伍在攻 / 守回合的胜负场; 无法推导的回合不计入.
+class AttackDefenseSplit {
+  final int attackRounds;
+  final int attackWon;
+  final int defenseRounds;
+  final int defenseWon;
+  const AttackDefenseSplit({
+    required this.attackRounds,
+    required this.attackWon,
+    required this.defenseRounds,
+    required this.defenseWon,
+  });
+}
+
+AttackDefenseSplit attackDefenseSplit(
+    List<MatchRound> rounds, String playerTeamId) {
+  var attackRounds = 0;
+  var attackWon = 0;
+  var defenseRounds = 0;
+  var defenseWon = 0;
+  final team = playerTeamId.toLowerCase();
+  if (team.isEmpty) {
+    return const AttackDefenseSplit(
+        attackRounds: 0,
+        attackWon: 0,
+        defenseRounds: 0,
+        defenseWon: 0);
+  }
+  for (final r in rounds) {
+    final winner = r.winningTeam?.toLowerCase();
+    if (winner == null || winner.isEmpty) continue;
+    // 攻守归属: 1-12 回合 Red 攻 / Blue 守, 13-24 回合互换, 25+ 不推导.
+    bool? isAttack;
+    if (r.roundNumber >= 1 && r.roundNumber <= 12) {
+      isAttack = team == 'red';
+    } else if (r.roundNumber >= 13 && r.roundNumber <= 24) {
+      isAttack = team == 'blue';
+    } else {
+      isAttack = null;
+    }
+    if (isAttack == null) continue;
+    final won = winner == team;
+    if (isAttack) {
+      attackRounds++;
+      if (won) attackWon++;
+    } else {
+      defenseRounds++;
+      if (won) defenseWon++;
+    }
+  }
+  return AttackDefenseSplit(
+    attackRounds: attackRounds,
+    attackWon: attackWon,
+    defenseRounds: defenseRounds,
+    defenseWon: defenseWon,
+  );
+}
+
+/// 某玩家在某回合的首死: 该回合中最早被击杀且受害者为该玩家的事件.
+/// 返回 null 表示该回合无该玩家的首死记录 (不是“没死过”的证明,
+/// 只是 kills[] 里没有这条记录).
+FirstBloodEvent? firstDeathOfPlayerInRound(
+    int roundNumber, List<KillEvent> kills, String playerPuuid) {
+  KillEvent? earliest;
+  for (final k in kills) {
+    if (k.roundNumber != roundNumber) continue;
+    if (k.victimPuuid != playerPuuid) continue;
+    final t = k.timeInRoundMs;
+    if (t == null) continue;
+    if (earliest == null ||
+        (earliest.timeInRoundMs ?? 1 << 62) > t) {
+      earliest = k;
+    }
+  }
+  if (earliest == null) return null;
+  return FirstBloodEvent(
+    roundNumber: roundNumber,
+    killerName: earliest.killerName,
+    killerTag: earliest.killerTag,
+    victimName: earliest.victimName,
+    victimTag: earliest.victimTag,
+    timeInRoundMs: earliest.timeInRoundMs!,
+  );
+}
+
+// ---- 击杀时间线 (v1.4.5) ----
+// 时间一律是比赛相对时间 (kill_time_in_round / kill_time_in_match),
+// 绝不显示真实时钟时间. 缺失时间返回 null -> 界面显示「暂无数据」.
+
+/// 回合内时间格式化: 毫秒 -> "m:ss" (如 0:23、1:05), 即回合开始后第几秒.
+/// ms 为 null 或负数时返回 null (暂无数据, 不编造).
+String? formatTimeInRound(int? ms) {
+  if (ms == null || ms < 0) return null;
+  final totalSeconds = ms ~/ 1000;
+  return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
+}
+
+/// 玩家筛选键: 有 puuid 用 puuid, 否则用小写 name#tag.
+/// 击杀者与受害者用同一规则取键, 保证筛选能命中两侧.
+String killPlayerKey({String? puuid, String? name, String? tag}) {
+  if (puuid != null && puuid.isNotEmpty) return 'puuid:$puuid';
+  return 'riot:${(name ?? '').toLowerCase()}#${(tag ?? '').toLowerCase()}';
+}
+
+/// 击杀事件排序 (时间线顺序): 回合升序, 同回合按回合内时间升序,
+/// 无时间的事件排在同回合最后. 不丢弃任何事件.
+List<KillEvent> sortKillsChronologically(List<KillEvent> kills) {
+  final out = [...kills];
+  out.sort((a, b) {
+    final byRound = a.roundNumber.compareTo(b.roundNumber);
+    if (byRound != 0) return byRound;
+    final ta = a.timeInRoundMs;
+    final tb = b.timeInRoundMs;
+    if (ta == null && tb == null) return 0;
+    if (ta == null) return 1;
+    if (tb == null) return -1;
+    return ta.compareTo(tb);
+  });
+  return out;
+}
+
+/// 击杀事件筛选: 回合 / 玩家 / 武器, 全部可选、可组合.
+/// 玩家筛选命中击杀者或受害者任一侧 (该玩家的全部相关事件);
+/// 武器按武器名精确匹配; 条件组合为“与”. 无匹配时返回空列表.
+List<KillEvent> filterKills(
+  List<KillEvent> kills, {
+  int? round,
+  String? playerKey,
+  String? weaponName,
+}) {
+  return kills.where((k) {
+    if (round != null && k.roundNumber != round) return false;
+    if (playerKey != null) {
+      final killerKey = killPlayerKey(
+          puuid: k.killerPuuid, name: k.killerName, tag: k.killerTag);
+      final victimKey = killPlayerKey(
+          puuid: k.victimPuuid, name: k.victimName, tag: k.victimTag);
+      if (killerKey != playerKey && victimKey != playerKey) return false;
+    }
+    if (weaponName != null && k.weaponName != weaponName) return false;
+    return true;
+  }).toList();
+}
+
+/// 时间线里出现过的回合 (升序去重, 供回合筛选下拉用).
+List<int> killRounds(List<KillEvent> kills) {
+  final rounds = kills.map((k) => k.roundNumber).toSet().toList()..sort();
+  return rounds;
+}
+
+/// 时间线里出现过的玩家选项 (供玩家筛选下拉与点名筛选共用).
+/// key 与 killPlayerKey 同规则; label 为 Riot ID, 无名时用 puuid 短写.
+class KillPlayerOption {
+  final String key;
+  final String label;
+  const KillPlayerOption({required this.key, required this.label});
+}
+
+List<KillPlayerOption> killPlayerOptions(List<KillEvent> kills) {
+  final seen = <String, String>{};
+  void add(String? puuid, String? name, String? tag) {
+    final key = killPlayerKey(puuid: puuid, name: name, tag: tag);
+    if (seen.containsKey(key)) return;
+    final riotId = '${name ?? ''}#${tag ?? ''}';
+    final label = (name == null || name.isEmpty)
+        ? (puuid != null && puuid.length > 8
+            ? '…${puuid.substring(puuid.length - 8)}'
+            : '—')
+        : riotId;
+    seen[key] = label;
+  }
+
+  for (final k in kills) {
+    add(k.killerPuuid, k.killerName, k.killerTag);
+    add(k.victimPuuid, k.victimName, k.victimTag);
+  }
+  final out = seen.entries
+      .map((e) => KillPlayerOption(key: e.key, label: e.value))
+      .toList();
+  out.sort((a, b) => a.label.compareTo(b.label));
+  return out;
+}
+
+/// 时间线里出现过的武器名 (按出现次数降序, 供武器筛选下拉用).
+List<String> killWeapons(List<KillEvent> kills) {
+  final counts = <String, int>{};
+  for (final k in kills) {
+    final w = k.weaponName;
+    if (w == null || w.isEmpty) continue;
+    counts[w] = (counts[w] ?? 0) + 1;
+  }
+  final out = counts.keys.toList();
+  out.sort((a, b) => counts[b]!.compareTo(counts[a]!));
+  return out;
+}
