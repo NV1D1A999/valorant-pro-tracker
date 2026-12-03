@@ -51,6 +51,9 @@ class _PlayerPageState extends State<PlayerPage> {
   PlayerProfile? _profile;
   List<MatchSummary> _matches = [];
   PlayerStats _stats = const PlayerStats();
+  // v1.4.6: 本页数据的更新时间 (后端 completed_lookups.updated_at),
+  // 档案页与对局页显示.
+  DateTime? _dataUpdatedAt;
   bool _loading = true;
   HenrikException? _error;
 
@@ -64,6 +67,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _profile = snapshot.profile;
       _matches = snapshot.matches;
       _stats = snapshot.stats;
+      _dataUpdatedAt = snapshot.dataUpdatedAt;
       _loading = false;
     } else {
       _load();
@@ -84,12 +88,22 @@ class _PlayerPageState extends State<PlayerPage> {
         _profile = data.profile;
         _matches = data.matches;
         _stats = data.stats;
+        _dataUpdatedAt = data.dataUpdatedAt;
         _loading = false;
       });
     } on HenrikException catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e;
+        _loading = false;
+      });
+    } catch (e) {
+      // v1.4.6: 非 Henrik 异常也进错误态 (同对局详情页 Bug #1),
+      // 避免 _profile 保持 null 又无 _error 的空白页.
+      if (!mounted) return;
+      setState(() {
+        _error = HenrikException(
+            HenrikErrorKind.server, widget.state.t('parseError'));
         _loading = false;
       });
     }
@@ -109,12 +123,21 @@ class _PlayerPageState extends State<PlayerPage> {
         _profile = data.profile;
         _matches = data.matches;
         _stats = data.stats;
+        _dataUpdatedAt = data.dataUpdatedAt;
         _loading = false;
       });
     } on HenrikException catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e;
+        _loading = false;
+      });
+    } catch (e) {
+      // v1.4.6: 同 _load, 非 Henrik 异常也进错误态.
+      if (!mounted) return;
+      setState(() {
+        _error = HenrikException(
+            HenrikErrorKind.server, widget.state.t('parseError'));
         _loading = false;
       });
     }
@@ -378,6 +401,16 @@ class _PlayerPageState extends State<PlayerPage> {
                                 ? _fmtDate(_lastMatchTime, st.locale)
                                 : st.t('neverPlayed'),
                           ),
+                          // v1.4.6: 数据更新时间 (后端拉取时间, 非本地
+                          // 打开时间); 未知时显示暂无数据, 不编造.
+                          const Divider(height: 20),
+                          _statusRow(
+                            Icons.update,
+                            st.t('dataUpdatedAt'),
+                            _dataUpdatedAt != null
+                                ? _fmtDate(_dataUpdatedAt, st.locale)
+                                : st.t('noData'),
+                          ),
                           const Divider(height: 20),
                           _statusRow(
                             Icons.circle_outlined,
@@ -428,7 +461,10 @@ class _PlayerPageState extends State<PlayerPage> {
                           value: stats.winRate != null
                               ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
                               : st.t('noData'),
-                          sub: '${st.t('wins')} ${stats.wins} · ${st.t('losses')} ${stats.losses}',
+                          // v1.4.6: 平局单独列出, 不再并入负场.
+                          sub: stats.draws > 0
+                              ? '${st.t('wins')} ${stats.wins} · ${st.t('losses')} ${stats.losses} · ${st.t('draws')} ${stats.draws}'
+                              : '${st.t('wins')} ${stats.wins} · ${st.t('losses')} ${stats.losses}',
                           icon: Icons.emoji_events,
                         ),
                         StatCard(
@@ -455,12 +491,21 @@ class _PlayerPageState extends State<PlayerPage> {
                         StatCard(
                           label: st.t('totalMatches'),
                           value: '${stats.totalMatches}',
+                          // v1.4.6: 诚实标注窗口 — 统计只覆盖最近 N 场,
+                          // 不是全部历史对局.
+                          sub: stats.totalMatches > 0
+                              ? st.t('recentMatchesWindow',
+                                  params: {'n': '${stats.totalMatches}'})
+                              : null,
                           icon: Icons.sports_esports,
                         ),
                         StatCard(
                           label: st.t('seasonWinRate'),
-                          value: stats.winRate != null
-                              ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
+                          // v1.4.6 (Bug #2): 赛季胜率只用 MMR v2
+                          // by_season 的当前赛季数据, 绝不用总胜率冒充;
+                          // 当前赛季数据缺失时显示暂无数据.
+                          value: profile.currentSeason?.winRate != null
+                              ? '${(profile.currentSeason!.winRate! * 100).toStringAsFixed(1)}%'
                               : st.t('noData'),
                           icon: Icons.trending_up,
                         ),
@@ -601,6 +646,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   prefs: widget.prefs,
                                   matchesOverride: _matches,
                                   playerLabel: widget.identity.riotId,
+                                  dataUpdatedAt: _dataUpdatedAt,
                                 ),
                               ),
                             );
@@ -658,7 +704,8 @@ class _PlayerPageState extends State<PlayerPage> {
       case HenrikErrorKind.notFound:
         icon = Icons.person_search;
         title = st.t('notFound');
-        desc = st.t('searchHint');
+        // v1.4.6: 明确说明是该赛区没有此玩家, 而不是泛泛的输入提示.
+        desc = st.t('regionNotFoundHint');
         break;
       case HenrikErrorKind.rateLimited:
         icon = Icons.timer_off_outlined;
