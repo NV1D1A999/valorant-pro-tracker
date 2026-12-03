@@ -579,7 +579,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.5',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.6',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
