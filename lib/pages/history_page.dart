@@ -3,15 +3,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'match_detail_page.dart';
 
 /// 历史对局: 筛选 (模式/地图/特工) + 每场独立卡片 (地图背景元素、胜负徽章、
 /// KDA/ACS/爆头率重点突出), 点击展开动画, 再点进详情.
+///
+/// 默认读共享 AppState 的对局 (底部导航历史页).
+/// v1.4.5: PlayerPage 可传入 matchesOverride + playerLabel, 此时
+/// 只显示该页玩家自己的对局 (多页返回时各页历史互不串位), 不读共享档案.
 class HistoryPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
-  const HistoryPage({super.key, required this.state, required this.prefs});
+
+  /// 覆盖显示的对局列表 (为 null 时读共享 AppState.matches).
+  final List<MatchSummary>? matchesOverride;
+
+  /// 覆盖显示时的标题 (玩家 Riot ID); 为 null 时显示「历史」.
+  final String? playerLabel;
+
+  const HistoryPage({
+    super.key,
+    required this.state,
+    required this.prefs,
+    this.matchesOverride,
+    this.playerLabel,
+  });
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
@@ -40,7 +58,8 @@ class _HistoryPageState extends State<HistoryPage> {
     return AnimatedBuilder(
       animation: st,
       builder: (context, _) {
-        final all = st.matches;
+        // v1.4.5: 有覆盖列表时用它 (某玩家页自己的对局), 否则读共享档案.
+        final all = widget.matchesOverride ?? st.matches;
         final modes = <String>{};
         final maps = <String>{};
         final agents = <String>{};
@@ -56,7 +75,8 @@ class _HistoryPageState extends State<HistoryPage> {
           return true;
         }).toList();
         return Scaffold(
-          appBar: AppBar(title: Text(st.t('history'))),
+          appBar: AppBar(
+              title: Text(widget.playerLabel ?? st.t('history'))),
           body: Column(
             children: [
               if (all.isNotEmpty)
@@ -78,7 +98,7 @@ class _HistoryPageState extends State<HistoryPage> {
                   ),
                 ),
               Expanded(
-                child: st.isLoading
+                child: st.isLoading && widget.matchesOverride == null
                     ? const PlayerSkeleton()
                     : all.isEmpty
                         ? StateScreen(
@@ -87,13 +107,17 @@ class _HistoryPageState extends State<HistoryPage> {
                             desc: st.lastError == null
                                 ? st.t('noChartData')
                                 : st.t('errorTitle'),
-                            actionLabel:
-                                st.lastError == null ? null : st.t('retry'),
-                            onAction: st.lastError == null ||
-                                    st.lastQueryRiotId == null
-                                ? null
-                                : () => st.searchPlayer(st.lastQueryRiotId!,
-                                    st.region, widget.prefs),
+                            // 覆盖列表无重试 (数据已随玩家页加载, 无共享查询可重试).
+                            actionLabel: widget.matchesOverride == null &&
+                                    st.lastError != null
+                                ? st.t('retry')
+                                : null,
+                            onAction: widget.matchesOverride == null &&
+                                    st.lastError != null &&
+                                    st.lastQueryRiotId != null
+                                ? () => st.searchPlayer(st.lastQueryRiotId!,
+                                    st.region, widget.prefs)
+                                : null,
                           )
                         : filtered.isEmpty
                             ? StateScreen(
@@ -164,21 +188,16 @@ class _HistoryPageState extends State<HistoryPage> {
           borderRadius: BorderRadius.circular(AppTheme.cardRadius),
           child: Column(
             children: [
-              // 地图图片作为背景元素 (低透明度) + 内容
+              // 地图图片作为背景元素 (低透明度): 对局自带 mapImage 优先,
+              // 否则按地图名查 valorant-api.com splash; 无图时不显示.
               Stack(
                 children: [
-                  if (m.mapImage != null)
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: 0.25,
-                        child: Image.network(
-                          m.mapImage!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
+                  MapSplashBackground(
+                    mapName: m.mapName,
+                    mapImage: m.mapImage,
+                    assets: st.valorantAssets,
+                    opacity: 0.25,
+                  ),
                   Padding(
                     padding: const EdgeInsets.all(16),
                     child: Row(
@@ -194,6 +213,13 @@ class _HistoryPageState extends State<HistoryPage> {
                                     : AppTheme.textMuted,
                             borderRadius: BorderRadius.circular(2),
                           ),
+                        ),
+                        const SizedBox(width: 12),
+                        AgentAvatar(
+                          agentName: m.agentName,
+                          imageUrl: m.agentImage,
+                          assets: st.valorantAssets,
+                          size: 40,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
