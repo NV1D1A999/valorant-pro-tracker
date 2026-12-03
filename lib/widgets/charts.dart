@@ -441,6 +441,11 @@ class HitDistribution extends StatelessWidget {
   final String bodyLabel;
   final String legsLabel;
   final String noDataLabel;
+  /// 各部位命中次数 (v1.4.9, 记分板展开: 参考 App 显示 "11.36% 10次
+  /// 命中"); 提供时右侧显示 "百分比 · 次数", 缺失时只显示百分比.
+  final int? headCount;
+  final int? bodyCount;
+  final int? legCount;
   const HitDistribution({
     super.key,
     required this.headPct,
@@ -450,6 +455,9 @@ class HitDistribution extends StatelessWidget {
     required this.bodyLabel,
     required this.legsLabel,
     required this.noDataLabel,
+    this.headCount,
+    this.bodyCount,
+    this.legCount,
   });
 
   @override
@@ -458,9 +466,9 @@ class HitDistribution extends StatelessWidget {
       return _ChartEmpty(title: '', label: noDataLabel);
     }
     final rows = [
-      (headLabel, headPct ?? 0, AppTheme.valorantRed),
-      (bodyLabel, bodyPct ?? 0, AppTheme.defenseGreen),
-      (legsLabel, legPct ?? 0, AppTheme.textSecondary),
+      (headLabel, headPct ?? 0, AppTheme.valorantRed, headCount),
+      (bodyLabel, bodyPct ?? 0, AppTheme.defenseGreen, bodyCount),
+      (legsLabel, legPct ?? 0, AppTheme.textSecondary, legCount),
     ];
     return Column(
       children: rows
@@ -488,8 +496,11 @@ class HitDistribution extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     SizedBox(
-                      width: 44,
-                      child: Text('${r.$2.toStringAsFixed(0)}%',
+                      width: r.$4 != null ? 72 : 44,
+                      child: Text(
+                          r.$4 != null
+                              ? '${r.$2.toStringAsFixed(0)}% · ${r.$4}'
+                              : '${r.$2.toStringAsFixed(0)}%',
                           textAlign: TextAlign.right, style: AppTheme.num(12)),
                     ),
                   ],
