@@ -178,7 +178,7 @@ class _VipContactPageState extends State<VipContactPage> {
               ),
               Text(widget.plan.priceText, style: AppTheme.num(20)),
               const SizedBox(width: 4),
-              Text('/ ${widget.plan.daysText}',
+              Text('/ ${st.t('vipPerDays', params: {'days': '${widget.plan.days}'})}',
                   style: const TextStyle(
                       fontSize: 12, color: AppTheme.textSecondary)),
             ],

@@ -305,7 +305,7 @@ class _VipPageState extends State<VipPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  '/ ${plan.daysText}',
+                  '/ ${st.t('vipPerDays', params: {'days': '${plan.days}'})}',
                   style: const TextStyle(
                       fontSize: 13, color: AppTheme.textSecondary),
                 ),
