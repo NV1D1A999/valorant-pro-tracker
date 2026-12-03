@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/localization.dart';
 import '../services/proxy_client.dart';
-import '../services/system_proxy.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -28,6 +27,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _backendUrlController = TextEditingController();
   final _proxyHostController = TextEditingController();
   final _proxyPortController = TextEditingController();
+  bool _proxyDetecting = false;
 
   @override
   void initState() {
@@ -35,8 +35,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _backendUrlController.text = widget.state.backendBaseUrl ?? '';
     _proxyHostController.text = widget.state.proxyConfig.host;
     _proxyPortController.text = '${widget.state.proxyConfig.port}';
-    // 設定頁打開時重新讀取一次系統代理 (v1.4.3, best-effort 不拋錯).
-    SystemProxy.refreshInto(widget.state.proxyConfig).then((_) {
+    // 設定頁打開時重探測一次代理 (v1.4.4, best-effort 不拋錯).
+    widget.state.redetectProxy(widget.prefs).then((_) {
       if (mounted) setState(() {});
     });
   }
@@ -350,10 +350,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                // 本機代理 (v1.4.2, v1.4.3 改為自動跟隨系統代理):
-                // 預設 auto, 跟瀏覽器一樣讀 Android 系統代理, VPN 開著
-                // 就能查; 手動模式才需要填主機/端口. 變更即時儲存並
-                // 生效, 不用重啟 App.
+                // 本機代理 (v1.4.2, v1.4.3 自動跟隨系統代理,
+                // v1.4.4 無系統代理時探測本機端口作備援):
+                // 預設 auto: 先用 OS / Wi-Fi 提供的系統代理, 讀不到時
+                // 探測本機常用端口 (見 proxy_probe.dart); Clash VPN
+                // (TUN) 模式本身不設定系統代理, 但系統代理仍可能由
+                // OS/代理 App 提供, 實測本機上確實可用. 診斷行顯示
+                // 偵測到的代理 (來源: 系統 / 已探測 / 無)、模式與啟用
+                // 狀態, 供截圖排查; 手動模式才需要填主機/端口.
+                // 變更即時儲存並生效, 不用重啟 App.
                 VCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -407,27 +412,44 @@ class _SettingsPageState extends State<SettingsPage> {
                           contentPadding: EdgeInsets.zero,
                         ),
                         const SizedBox(height: 4),
+                        // 代理診斷行 (v1.4.4): 偵測到的代理 (來源: 系統 /
+                        // 已探測 / 無) + 模式 + 啟用狀態, 與登錄頁頁尾共用.
                         Text(
-                          st.proxyConfig.systemHost != null &&
-                                  st.proxyConfig.systemPort != null
-                              ? st.t('proxySystemDetected', params: {
-                                  'host': st.proxyConfig.systemHost!,
-                                  'port': '${st.proxyConfig.systemPort!}',
-                                })
-                              : st.t('proxySystemNone'),
+                          st.proxyStatusText(),
                           style: const TextStyle(
                             fontSize: 13,
                             height: 1.6,
                             color: AppTheme.textSecondary,
                           ),
                         ),
+                        // 最近一次請求實際走的路徑 (v1.4.4): 發過請求後才顯示.
+                        if (st.proxyRouteText().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            st.proxyRouteText(),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.6,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         OutlinedButton(
-                          onPressed: () async {
-                            await SystemProxy.refreshInto(st.proxyConfig);
-                            if (mounted) setState(() {});
-                          },
-                          child: Text(st.t('proxyRefresh')),
+                          onPressed: _proxyDetecting
+                              ? null
+                              : () async {
+                                  setState(() => _proxyDetecting = true);
+                                  try {
+                                    await st.redetectProxy(widget.prefs);
+                                  } finally {
+                                    if (mounted) {
+                                      setState(
+                                          () => _proxyDetecting = false);
+                                    }
+                                  }
+                                },
+                          child: Text(st.t('proxyRedetect')),
                         ),
                         if (st.proxyConfig.mode == ProxyMode.manual) ...[
                           const SizedBox(height: 8),
@@ -557,7 +579,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.3',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.4',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
