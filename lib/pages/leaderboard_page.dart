@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
+import '../services/valorant_assets.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'player_page.dart';
 
@@ -227,56 +229,82 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     final name = e.isAnonymous
         ? st.t('leaderboardAnonymous')
         : e.riotId;
-    final tile = ListTile(
-      leading: SizedBox(
-        width: 36,
-        child: Text(
-          '#${e.rank}',
-          style: TextStyle(
-            fontSize: isTop3 ? 17 : 15,
-            fontWeight: FontWeight.w900,
-            color: rankColor,
-          ),
-        ),
-      ),
-      title: Text(
-        name,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: e.isAnonymous ? AppTheme.textMuted : AppTheme.textPrimary,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        '${_tierName(e.tier)} · ${st.t('leaderboardWins')} ${e.wins ?? '—'}',
-        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${e.rr} RR',
-                style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary),
-              ),
-              _rankChangeChip(e),
-            ],
-          ),
-          if (!e.isAnonymous) ...[
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right,
-                size: 18, color: AppTheme.textMuted),
-          ],
-        ],
-      ),
+    // 玩家卡面头像 (v1.4.9): Henrik v3 card UUID -> valorant-api.com
+    // media; 匿名玩家无 card, 用占位图 (名字传空串 -> 显示 '?').
+    final avatarUrl = ValorantAssets.playerCardIcon(e.playerCardId);
+    final tile = InkWell(
       onTap: e.isAnonymous ? null : () => _openPlayer(e),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppTheme.border)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 40,
+              child: Text(
+                '#${e.rank}',
+                style: TextStyle(
+                  fontSize: isTop3 ? 17 : 15,
+                  fontWeight: FontWeight.w900,
+                  color: rankColor,
+                ),
+              ),
+            ),
+            CardAvatar(
+              cardSmallImage: avatarUrl,
+              name: e.isAnonymous ? '' : e.riotId,
+              size: 40,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: e.isAnonymous
+                          ? AppTheme.textMuted
+                          : AppTheme.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_tierName(e.tier)} · ${st.t('leaderboardWins')} ${e.wins ?? '—'}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.textSecondary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${e.rr} RR',
+                  style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary),
+                ),
+                _rankChangeChip(e),
+              ],
+            ),
+            if (!e.isAnonymous) ...[
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right,
+                  size: 18, color: AppTheme.textMuted),
+            ],
+          ],
+        ),
+      ),
     );
     return Opacity(opacity: e.isAnonymous ? 0.6 : 1.0, child: tile);
   }
