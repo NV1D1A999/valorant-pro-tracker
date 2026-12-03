@@ -186,34 +186,37 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
               style: AppTheme.num(12),
             ),
           ),
+          // Phase 5 (截图问题 7): 杀者/受害者上下两行排, 各占整行宽度,
+          // 全名看得清 (之前左右并排挤在约一半宽度里, 全被截成
+          // Sov... / NV1...); 点名字仍按该玩家筛选.
           Expanded(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
-                  child: _playerName(
-                    k.killerName,
-                    k.killerTag,
-                    killPlayerKey(
-                        puuid: k.killerPuuid,
-                        name: k.killerName,
-                        tag: k.killerTag),
-                  ),
+                _playerName(
+                  k.killerName,
+                  k.killerTag,
+                  killPlayerKey(
+                      puuid: k.killerPuuid,
+                      name: k.killerName,
+                      tag: k.killerTag),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6),
-                  child: Text('→',
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.textMuted)),
-                ),
-                Flexible(
-                  child: _playerName(
-                    k.victimName,
-                    k.victimTag,
-                    killPlayerKey(
-                        puuid: k.victimPuuid,
-                        name: k.victimName,
-                        tag: k.victimTag),
-                  ),
+                Row(
+                  children: [
+                    const Text('→ ',
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.textMuted)),
+                    Expanded(
+                      child: _playerName(
+                        k.victimName,
+                        k.victimTag,
+                        killPlayerKey(
+                            puuid: k.victimPuuid,
+                            name: k.victimName,
+                            tag: k.victimTag),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
