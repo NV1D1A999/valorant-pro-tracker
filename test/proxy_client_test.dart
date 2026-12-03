@@ -1,0 +1,288 @@
+// 本機代理客戶端測試 (v1.4.2).
+//
+// 覆蓋: 啟用時代理字串正確、關閉時直連、代理失敗時只重試一次直連且成功、
+// 代理與直連都失敗時錯誤只拋出一次且不循環、帶 body 的 POST 重試正確、
+// 非連線錯誤不重試、設定讀寫預設值與持久化.
+// MockClient 攔截全部請求, 不發真實請求.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:valorant_pro_tracker/services/proxy_client.dart';
+
+final _uri = Uri.parse('https://valorant-pro-tracker-backend.onrender.com/api/v1/auth/login');
+
+http.Response _ok(String body) => http.Response(
+      body,
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('proxyForUri', () {
+    test('啟用時回傳 PROXY host:port (預設 127.0.0.1:7890)', () {
+      expect(
+        proxyForUri(ProxyConfig(), _uri),
+        'PROXY 127.0.0.1:7890',
+      );
+    });
+
+    test('自訂主機與埠號', () {
+      expect(
+        proxyForUri(
+          ProxyConfig(host: '192.168.1.1', port: 8080),
+          _uri,
+        ),
+        'PROXY 192.168.1.1:8080',
+      );
+    });
+
+    test('關閉時回傳 DIRECT', () {
+      expect(
+        proxyForUri(ProxyConfig(enabled: false), _uri),
+        'DIRECT',
+      );
+    });
+  });
+
+  group('ProxyHttpClient.send', () {
+    test('啟用且代理成功: 只走代理, 不走直連', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((req) async {
+          proxyCalls++;
+          expect(req.url, _uri);
+          return _ok('{"ok":true}');
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          return _ok('{}');
+        }),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 200);
+      expect(res.body, '{"ok":true}');
+      expect(proxyCalls, 1);
+      expect(directCalls, 0);
+      client.close();
+    });
+
+    test('關閉時: 不走代理, 只直連一次', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(enabled: false),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          return _ok('{}');
+        }),
+        directClient: MockClient((req) async {
+          directCalls++;
+          expect(req.url, _uri);
+          return _ok('{"ok":true}');
+        }),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 200);
+      expect(res.body, '{"ok":true}');
+      expect(proxyCalls, 0);
+      expect(directCalls, 1);
+      client.close();
+    });
+
+    test('代理 SocketException 時只重試一次直連且成功', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw const SocketException('Failed host lookup');
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          return _ok('{"ok":true}');
+        }),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 200);
+      expect(res.body, '{"ok":true}');
+      expect(proxyCalls, 1);
+      expect(directCalls, 1);
+      client.close();
+    });
+
+    test('代理 ClientException 時也重試一次直連', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw http.ClientException('proxy refused', _uri);
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          return _ok('{"ok":true}');
+        }),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 200);
+      expect(proxyCalls, 1);
+      expect(directCalls, 1);
+      client.close();
+    });
+
+    test('代理與直連都失敗: 直連的錯只拋出一次, 不循環', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw const SocketException('proxy down');
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          throw const SocketException('direct down');
+        }),
+      );
+      await expectLater(
+        client.get(_uri),
+        throwsA(
+          isA<SocketException>()
+              .having((e) => e.message, 'message', 'direct down'),
+        ),
+      );
+      expect(proxyCalls, 1);
+      expect(directCalls, 1);
+      client.close();
+    });
+
+    test('代理失敗但直連回 500: 不再重試, 原樣回傳 500', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw const SocketException('proxy down');
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          return http.Response('server error', 500);
+        }),
+      );
+      final res = await client.get(_uri);
+      expect(res.statusCode, 500);
+      expect(proxyCalls, 1);
+      expect(directCalls, 1);
+      client.close();
+    });
+
+    test('代理拋非連線錯誤時不重試, 原樣拋出', () async {
+      var proxyCalls = 0;
+      var directCalls = 0;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw const FormatException('bad response');
+        }),
+        directClient: MockClient((_) async {
+          directCalls++;
+          return _ok('{}');
+        }),
+      );
+      await expectLater(client.get(_uri), throwsA(isA<FormatException>()));
+      expect(proxyCalls, 1);
+      expect(directCalls, 0);
+      client.close();
+    });
+
+    test('帶 body 的 POST 重試: method/url/headers/body 全部正確複製', () async {
+      const body = '{"email":"343322736@qq.com","password":"secret-pw"}';
+      var proxyCalls = 0;
+      http.BaseRequest? retried;
+      final client = ProxyHttpClient(
+        config: ProxyConfig(),
+        proxyClient: MockClient((_) async {
+          proxyCalls++;
+          throw const SocketException('proxy down');
+        }),
+        directClient: MockClient((req) async {
+          retried = req;
+          return _ok('{"accessToken":"new-token"}');
+        }),
+      );
+      final res = await client.post(
+        _uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer old-token',
+        },
+        body: body,
+      );
+      expect(res.statusCode, 200);
+      expect(proxyCalls, 1);
+      expect(retried, isNotNull);
+      expect(retried!.method, 'POST');
+      expect(retried!.url, _uri);
+      expect(retried!.headers['Authorization'], 'Bearer old-token');
+      expect(retried!.headers['Content-Type'], 'application/json');
+      expect(retried, isA<http.Request>());
+      expect(
+        (retried as http.Request).body,
+        body,
+      );
+      expect(
+        utf8.decode((retried as http.Request).bodyBytes),
+        body,
+      );
+      client.close();
+    });
+  });
+
+  group('ProxyConfig 持久化', () {
+    test('預設值: 啟用, 127.0.0.1:7890', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final config = ProxyConfig.fromPrefs(prefs);
+      expect(config.enabled, isTrue);
+      expect(config.host, '127.0.0.1');
+      expect(config.port, 7890);
+    });
+
+    test('寫入後重讀一致, 共用實例原地更新', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final saved = ProxyConfig(
+        enabled: false,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      await saved.save(prefs);
+      final reloaded = ProxyConfig.fromPrefs(prefs);
+      expect(reloaded.enabled, isFalse);
+      expect(reloaded.host, '10.0.0.2');
+      expect(reloaded.port, 1080);
+
+      ProxyConfig.shared.loadFrom(reloaded);
+      expect(ProxyConfig.shared.enabled, isFalse);
+      expect(ProxyConfig.shared.host, '10.0.0.2');
+      expect(ProxyConfig.shared.port, 1080);
+      // 恢復預設, 不污染其它測試.
+      ProxyConfig.shared.loadFrom(ProxyConfig());
+      expect(ProxyConfig.shared.enabled, isTrue);
+    });
+  });
+}
