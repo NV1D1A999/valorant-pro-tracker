@@ -137,11 +137,19 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final state = AppState();
     await state.load(prefs);
-    // 未配置后端地址: 直接拒绝, lastError 为 noKey.
-    final okNoBackend =
-        await state.searchPlayer('KiasaaToT#impig', 'ap', prefs);
-    expect(okNoBackend, isFalse);
-    expect(state.lastError?.kind, HenrikErrorKind.noKey);
+    if (kDefaultBackendUrl.isEmpty) {
+      // 未配置后端地址 (且无内置默认): 直接拒绝, lastError 为 noKey.
+      final okNoBackend =
+          await state.searchPlayer('KiasaaToT#impig', 'ap', prefs);
+      expect(okNoBackend, isFalse);
+      expect(state.lastError?.kind, HenrikErrorKind.noKey);
+    } else {
+      // 内置了默认后端地址: 后端视为已配置, 未登录时拒绝为未授权.
+      final okDefault =
+          await state.searchPlayer('KiasaaToT#impig', 'ap', prefs);
+      expect(okDefault, isFalse);
+      expect(state.lastError?.kind, HenrikErrorKind.unauthorized);
+    }
     // 配了后端地址但未登录: 拒绝为未授权, 同样不发请求.
     await state.setBackendBaseUrl('https://backend.example.com', prefs);
     final okNoLogin =
