@@ -7,7 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/localization.dart';
 import 'pages/friends_page.dart';
-import 'pages/history_page.dart';
+import 'pages/leaderboard_page.dart';
 import 'pages/search_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/stats_page.dart';
@@ -21,6 +21,10 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   final state = AppState();
   await state.load(prefs);
+  // 关注同步 (v1.4.8, 后端为准; 失败静默保留本机缓存, 不阻塞启动).
+  // 放这里而不是 AppState.load() 内: load() 会被单测直接调用,
+  // 同步的网络请求不应在单测里对假后端地址发出.
+  unawaited(state.syncFollows());
   // 首次启动自动识别系统语言 (用户手动选择后优先保留).
   final systemLocale = ui.PlatformDispatcher.instance.locale;
   await state.autoLocale(
@@ -90,7 +94,9 @@ class ValorantProTrackerApp extends StatelessWidget {
   }
 }
 
-/// 底部导航: 查询 / 历史 / 数据 / 好友 / 设置.
+/// 底部导航: 查询 / 排行榜 / 数据 / 关注 / 设置.
+/// (v1.4.8: 第二栏“对战记录”换成“排行榜”; 对战记录不删, 只在个人页内
+/// 打开 — PlayerPage 已有“最近对局”入口; “好友”已改名“关注”.)
 /// 手机竖屏单列; 平板/桌面内容区居中 (各页内部按断点调整).
 class HomeShell extends StatefulWidget {
   final AppState state;
@@ -165,7 +171,7 @@ class _HomeShellState extends State<HomeShell> {
     final st = widget.state;
     final pages = <Widget>[
       SearchPage(state: st, prefs: widget.prefs),
-      HistoryPage(state: st, prefs: widget.prefs),
+      LeaderboardPage(state: st, prefs: widget.prefs),
       StatsPage(state: st),
       FriendsPage(state: st, prefs: widget.prefs),
       SettingsPage(state: st, prefs: widget.prefs),
@@ -197,8 +203,8 @@ class _HomeShellState extends State<HomeShell> {
                 label: st.t('home'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.history),
-                label: st.t('history'),
+                icon: const Icon(Icons.leaderboard),
+                label: st.t('leaderboard'),
               ),
               BottomNavigationBarItem(
                 icon: const Icon(Icons.bar_chart),
