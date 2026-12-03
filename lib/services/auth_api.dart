@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_models.dart';
+import 'proxy_client.dart';
 
 /// 刷新 access token 的回调 (由 AppState 实现): 调
 /// POST /api/v1/auth/refresh, 成功返回新 access token 并已持久化,
@@ -64,7 +65,7 @@ class AuthApi {
     http.Client? client,
     this.deviceHeadersProvider,
     this.onRefreshToken,
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? ProxyHttpClient();
 
   String get _base => backendBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 

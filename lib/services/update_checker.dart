@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'proxy_client.dart';
 
 /// 更新信息 (服务端返回).
 class UpdateInfo {
@@ -108,7 +109,7 @@ class UpdateChecker {
   final http.Client _client;
 
   UpdateChecker({required this.backendBaseUrl, http.Client? client})
-      : _client = client ?? http.Client();
+      : _client = client ?? ProxyHttpClient();
 
   /// 查一次新版. 返回 null 表示无新版或检查失败 (调用方静默跳过).
   /// updateAvailable=false 时也返回 null (不打扰用户).

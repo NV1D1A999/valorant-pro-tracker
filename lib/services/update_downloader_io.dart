@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'proxy_client.dart';
 
 class UpdateDownloadException implements Exception {
   final String message;
@@ -26,7 +27,7 @@ Future<String> downloadAndVerifyApk({
   required bool Function() isCancelled,
   http.Client? client,
 }) async {
-  final httpClient = client ?? http.Client();
+  final httpClient = client ?? ProxyHttpClient();
   final dir = await getApplicationDocumentsDirectory();
   final file = File('${dir.path}/valorant-pro-tracker-$buildNumber.apk');
   if (await file.exists()) await file.delete();

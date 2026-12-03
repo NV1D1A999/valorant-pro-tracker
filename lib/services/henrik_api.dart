@@ -5,6 +5,7 @@ import '../config.dart';
 import 'auth_api.dart';
 import 'membership.dart';
 import 'models.dart';
+import 'proxy_client.dart';
 
 // HenrikDev API v4.6.0 (Swagger, 2026-12-03 已验证).
 // Base: https://api.henrikdev.xyz
@@ -200,7 +201,7 @@ class HenrikApi {
       bool? directModeEnabled,
       http.Client? client})
       : directModeEnabled = directModeEnabled ?? kDirectModeEnabled,
-        _client = client ?? http.Client();
+        _client = client ?? ProxyHttpClient();
 
   bool get useBackend =>
       backendBaseUrl != null && backendBaseUrl!.trim().isNotEmpty;
