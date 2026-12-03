@@ -68,9 +68,10 @@ class _AuthPageState extends State<AuthPage> {
     return e.message;
   }
 
-  /// 登錄錯誤後附代理路徑提示 (v1.4.4): 最近一次請求代理失敗後
-  /// 直連重試過時, 說明直連的錯誤不能掩蓋真正的代理失敗.
-  /// 代理正常 (如密碼錯誤 401) 時不附加.
+  /// 登錄錯誤後附代理路徑提示 (v1.4.4, v1.4.5 備援鏈全列出):
+  /// 最近一次請求代理失敗後直連重試過時, 說明直連的錯誤不能掩蓋
+  /// 真正的代理失敗 (附整條嘗試鏈). 代理正常 (如密碼錯誤 401)
+  /// 時不附加.
   String _withProxyHint(String text) {
     final st = widget.state;
     if (!st.lastProxyFailed) return text;
