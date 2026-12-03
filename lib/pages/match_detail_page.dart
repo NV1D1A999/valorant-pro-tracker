@@ -21,11 +21,20 @@ class MatchDetailPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
   final String matchId;
+
+  /// v1.4.8 (跳转链路修复): 该场比赛属于哪位玩家 (name/tag),
+  /// 供「本人」高亮与个人总览判定; 不传时回退共享档案, 两者都
+  /// 没有时不标记任何人为本人, 详情照常返回.
+  final String? currentName;
+  final String? currentTag;
+
   const MatchDetailPage({
     super.key,
     required this.state,
     required this.prefs,
     required this.matchId,
+    this.currentName,
+    this.currentTag,
   });
 
   @override
@@ -51,7 +60,11 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
       _error = null;
     });
     try {
-      final d = await widget.state.fetchMatchDetail(widget.matchId);
+      final d = await widget.state.fetchMatchDetail(
+        widget.matchId,
+        currentName: widget.currentName,
+        currentTag: widget.currentTag,
+      );
       if (mounted) setState(() => _detail = d);
     } on HenrikException catch (e) {
       if (mounted) setState(() => _error = e);
@@ -983,40 +996,220 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
                     Padding(
                       padding: const EdgeInsets.only(left: 8, bottom: 8),
                       child: Column(
-                        children: r.playerStats.map((s) {
-                          final isMe = me != null && s.puuid == me.puuid;
-                          return Padding(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${s.name ?? '—'}#${s.tag ?? ''}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: isMe
-                                          ? FontWeight.w700
-                                          : FontWeight.w400,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                Text(
-                                  '${st.t('damage')} ${s.damageEventsSum ?? s.damage ?? '—'} · ${st.t('kills')} ${s.kills ?? '—'} · ${s.score ?? '—'} · ${s.weapon ?? ''}',
-                                  style: AppTheme.num(11),
-                                ),
-                              ],
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // v1.4.8 (用户 2026-12-04 要求): 本回合事件流 —
+                          // 击杀 + 安包/拆包按回合内时间排成一条.
+                          // 时间只用比赛相对时间 (timeInRoundMs -> m:ss),
+                          // 缺失显示暂无数据; 安包/拆包时间来自
+                          // rounds[].plant_events / defuse_events
+                          // (之前只读布尔值是实现缺口, 不是接口缺失),
+                          // 事件数组为空但布尔值为真时只显示事件本身.
+                          Text(
+                            st.t('roundEvents'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textSecondary,
                             ),
-                          );
-                        }).toList(),
+                          ),
+                          const SizedBox(height: 4),
+                          Builder(builder: (_) {
+                            final events =
+                                buildRoundEvents(r, d.kills);
+                            if (events.isEmpty) {
+                              if (r.bombPlanted) {
+                                return _roundSpikeRow(
+                                  st,
+                                  const SpikeEvent(
+                                    isPlant: true,
+                                    site: null,
+                                    timeInRoundMs: null,
+                                  ),
+                                  // 布尔值回退: 只有「已安包/已拆除」,
+                                  // 无安装者、无时间, 不编造.
+                                  fallbackLabel: r.bombDefused
+                                      ? st.t('bombDefused')
+                                      : st.t('bombPlanted'),
+                                );
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 2),
+                                child: Text(
+                                  d.kills.isEmpty &&
+                                          r.plantEvents.isEmpty &&
+                                          r.defuseEvents.isEmpty
+                                      ? st.t('noData')
+                                      : st.t('roundNoKills'),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textMuted),
+                                ),
+                              );
+                            }
+                            return Column(
+                              children: events
+                                  .map((e) => e.kill != null
+                                      ? _roundKillRow(st, e.kill!, me)
+                                      : _roundSpikeRow(st, e.spike!))
+                                  .toList(),
+                            );
+                          }),
+                          const Divider(height: 16),
+                          ...r.playerStats.map((s) {
+                            final isMe = me != null && s.puuid == me.puuid;
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${s.name ?? '—'}#${s.tag ?? ''}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: isMe
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${st.t('damage')} ${s.damageEventsSum ?? s.damage ?? '—'} · ${st.t('kills')} ${s.kills ?? '—'} · ${s.score ?? '—'} · ${s.weapon ?? ''}',
+                                    style: AppTheme.num(11),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
                       ),
                     ),
                 ],
               );
             }),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// 回合事件流里的一条击杀 (v1.4.8): m:ss (回合内相对时间) +
+  /// 杀者#标签 → 受害者#标签 + 武器图标/名; 时间缺失显示暂无数据.
+  Widget _roundKillRow(AppState st, KillEvent k, MatchPlayer? me) {
+    final killerIsMe = me != null &&
+        k.killerName == me.name &&
+        k.killerTag == me.tag;
+    final victimIsMe = me != null &&
+        k.victimName == me.name &&
+        k.victimTag == me.tag;
+    final timeText = formatTimeInRound(k.timeInRoundMs) ?? st.t('noData');
+    TextStyle lineStyle(bool isMe) => TextStyle(
+          fontSize: 12,
+          fontWeight: isMe ? FontWeight.w700 : FontWeight.w400,
+          color: isMe ? AppTheme.valorantRed : AppTheme.textPrimary,
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 44,
+            child: Text(timeText, style: AppTheme.num(11)),
+          ),
+          // Phase 5 (截图问题 7): 杀者/受害者上下两行排, 各占整行宽度,
+          // 全名看得清 (之前单行并排, 长名字全被截断); 本人那行仍加粗标红.
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${k.killerName ?? st.t('noData')}#${k.killerTag ?? ''}',
+                  style: lineStyle(killerIsMe),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '→ ${k.victimName ?? st.t('noData')}#${k.victimTag ?? ''}',
+                  style: lineStyle(victimIsMe),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (k.weaponIconUrl != null)
+            Image.network(
+              k.weaponIconUrl!,
+              width: 40,
+              height: 15,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) =>
+                  const SizedBox(width: 40, height: 15),
+            )
+          else
+            const SizedBox(width: 40, height: 15),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 64,
+            child: Text(
+              k.weaponName ?? st.t('noData'),
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 回合事件流里的一条安包/拆包 (v1.4.8): m:ss + 谁安包/拆包 +
+  /// 点位 (有才显示); 安装者/时间缺失时只显示事件本身, 不编造.
+  /// fallbackLabel 用于事件数组为空、只有布尔值时的回退显示.
+  Widget _roundSpikeRow(AppState st, SpikeEvent e, {String? fallbackLabel}) {
+    final isPlant = e.isPlant;
+    final label = fallbackLabel ??
+        (e.playerLabel.isNotEmpty
+            ? (isPlant
+                ? st.t('plantedBy', params: {'name': e.playerLabel})
+                : st.t('defusedBy', params: {'name': e.playerLabel}))
+            : (isPlant ? st.t('bombPlanted') : st.t('bombDefused')));
+    final timeText = formatTimeInRound(e.timeInRoundMs) ?? st.t('noData');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 44,
+            child: Text(timeText, style: AppTheme.num(11)),
+          ),
+          Icon(
+            Icons.local_fire_department,
+            size: 14,
+            color: isPlant ? Colors.orange : AppTheme.defenseGreen,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              e.site != null && e.site!.isNotEmpty
+                  ? '$label · ${st.t('spikeSite', params: {'site': e.site!})}'
+                  : label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isPlant ? Colors.orange : AppTheme.defenseGreen,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );
