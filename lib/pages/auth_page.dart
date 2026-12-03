@@ -68,6 +68,16 @@ class _AuthPageState extends State<AuthPage> {
     return e.message;
   }
 
+  /// 登錄錯誤後附代理路徑提示 (v1.4.4): 最近一次請求代理失敗後
+  /// 直連重試過時, 說明直連的錯誤不能掩蓋真正的代理失敗.
+  /// 代理正常 (如密碼錯誤 401) 時不附加.
+  String _withProxyHint(String text) {
+    final st = widget.state;
+    if (!st.lastProxyFailed) return text;
+    final route = st.proxyRouteText();
+    return route.isEmpty ? text : '$text\n$route';
+  }
+
   Future<void> _submit() async {
     final st = widget.state;
     final email = _emailController.text.trim();
@@ -133,9 +143,9 @@ class _AuthPageState extends State<AuthPage> {
       if (e.emailNotVerified) {
         setState(() => _pendingVerifyEmail = email);
       }
-      setState(() => _error = _errorText(e));
+      setState(() => _error = _withProxyHint(_errorText(e)));
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = _withProxyHint(e.toString()));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -292,6 +302,40 @@ class _AuthPageState extends State<AuthPage> {
                   ],
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            // 代理診斷行 (v1.4.4): 偵測到的代理 + 模式 + 啟用狀態,
+            // 與設定頁共用, 下次出問題一張截圖就能診斷;
+            // 偵測完成後自動更新 (AnimatedBuilder 監聽 AppState).
+            AnimatedBuilder(
+              animation: st,
+              builder: (context, _) {
+                final route = st.proxyRouteText();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      st.proxyStatusText(),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.6,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                    if (route.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        route,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.6,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         ),
