@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'auth_api.dart';
@@ -119,6 +120,164 @@ class MembershipQuota {
   /// 是否为有效 PRO (未暂停、未过期). 到期后后端自动返回 plan='free',
   /// 客户端只按服务端返回判断, 不自己算过期.
   bool get isProActive => plan == 'pro' && !suspended;
+}
+
+/// 一条后端关注 (GET/POST /api/v1/users/me/follows, 后端 1.2.8).
+/// 关注以这张表为准: App 启动/登录时同步, 增删走接口, 本机只做离线缓存.
+/// createdAt = 关注时间; updatedAt = 该行最后变动时间 (关注列表的
+/// "数据更新时间" 用的是轻量档案缓存时间, 见 AppState.lightProfileCachedAt,
+/// 不是这个字段 — 别把关注时间当成数据时间显示).
+class Follow {
+  final String id;
+  final String riotName;
+  final String riotTag;
+  final String affinity;
+  final String? puuid;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  const Follow({
+    required this.id,
+    required this.riotName,
+    required this.riotTag,
+    required this.affinity,
+    this.puuid,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  String get riotId => '$riotName#$riotTag';
+
+  factory Follow.fromJson(Map<String, dynamic> j) => Follow(
+        id: (j['id'] as String?) ?? '',
+        riotName: (j['riotName'] as String?) ?? '',
+        riotTag: (j['riotTag'] as String?) ?? '',
+        affinity: (j['affinity'] as String?) ?? 'ap',
+        puuid: j['puuid'] as String?,
+        createdAt: j['createdAt'] == null
+            ? null
+            : DateTime.tryParse(j['createdAt'].toString()),
+        updatedAt: j['updatedAt'] == null
+            ? null
+            : DateTime.tryParse(j['updatedAt'].toString()),
+      );
+}
+
+/// 排行榜上的一名玩家 (GET /api/v1/leaderboard/{region} 返回的 players[]).
+/// 只含榜单公开的数据 (名次、Riot ID、RR、胜场、段位); 匿名玩家
+/// puuid 与名字均为 null, isAnonymous 为 true, 该行不可点、不可搜.
+/// rankChange: 正数 = 上升、负数 = 下降、0 = 持平、null = 无历史
+/// (首次快照 / 匿名 / 新上榜); isNew = 本次快照新上榜.
+class LeaderboardEntry {
+  final int rank;
+  final String? puuid;
+  final String? gameName;
+  final String? tagLine;
+  final int rr;
+  final int? wins;
+  final int? tier;
+  final String? playerCardId;
+  final bool isAnonymous;
+  final int? rankChange;
+  final bool isNew;
+  const LeaderboardEntry({
+    required this.rank,
+    this.puuid,
+    this.gameName,
+    this.tagLine,
+    required this.rr,
+    this.wins,
+    this.tier,
+    this.playerCardId,
+    required this.isAnonymous,
+    this.rankChange,
+    required this.isNew,
+  });
+
+  String get riotId =>
+      gameName == null ? '' : (tagLine == null ? gameName! : '$gameName#$tagLine');
+
+  factory LeaderboardEntry.fromJson(Map<String, dynamic> j) {
+    final puuid = j['puuid'] as String?;
+    final gameName = j['gameName'] as String?;
+    return LeaderboardEntry(
+      rank: (j['rank'] as num?)?.toInt() ?? 0,
+      puuid: (puuid == null || puuid.isEmpty) ? null : puuid,
+      gameName: (gameName == null || gameName.isEmpty) ? null : gameName,
+      tagLine: j['tagLine'] as String?,
+      rr: (j['rr'] as num?)?.toInt() ?? 0,
+      wins: (j['wins'] as num?)?.toInt(),
+      tier: (j['tier'] as num?)?.toInt(),
+      playerCardId: j['playerCardId'] as String?,
+      isAnonymous: j['isAnonymous'] == true,
+      rankChange: (j['rankChange'] as num?)?.toInt(),
+      isNew: j['isNew'] == true,
+    );
+  }
+}
+
+/// 一次排行榜快照读取 (GET /api/v1/leaderboard/{region}).
+/// status: 'ok' 有榜可看; 'failed' 上次同步失败, 看的是上次成功
+/// 的旧榜; 'syncing' 该区尚无快照 (首次同步中). totalPlayers 恒为
+/// null — Henrik v3 不给总人数, 绝不编造.
+class LeaderboardSnapshot {
+  final String region;
+  final String actId;
+  final String? actName;
+  final int? totalPlayers;
+  final String status;
+  final DateTime? fetchedAt;
+  final DateTime? nextSyncAt;
+  final int? cacheAgeSeconds;
+  final bool stale;
+  final List<LeaderboardEntry> players;
+  const LeaderboardSnapshot({
+    required this.region,
+    required this.actId,
+    this.actName,
+    this.totalPlayers,
+    required this.status,
+    this.fetchedAt,
+    this.nextSyncAt,
+    this.cacheAgeSeconds,
+    required this.stale,
+    required this.players,
+  });
+
+  bool get hasBoard => status != 'syncing' && players.isNotEmpty;
+
+  factory LeaderboardSnapshot.fromJson(Map<String, dynamic> j) {
+    final raw = j['players'] as List<dynamic>? ?? [];
+    return LeaderboardSnapshot(
+      region: (j['region'] as String?) ?? '',
+      actId: (j['actId'] as String?) ?? 'current',
+      actName: j['actName'] as String?,
+      totalPlayers: (j['totalPlayers'] as num?)?.toInt(),
+      status: (j['status'] as String?) ?? 'syncing',
+      fetchedAt: j['fetchedAt'] == null
+          ? null
+          : DateTime.tryParse(j['fetchedAt'].toString()),
+      nextSyncAt: j['nextSyncAt'] == null
+          ? null
+          : DateTime.tryParse(j['nextSyncAt'].toString()),
+      cacheAgeSeconds: (j['cacheAgeSeconds'] as num?)?.toInt(),
+      stale: j['stale'] == true,
+      players: raw
+          .map((e) => LeaderboardEntry.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+/// 在已载入的榜单内按 Riot ID 子字串筛选 (本地过滤, 不发请求).
+/// 匿名行没有名字, 永远不匹配. 空查询返回原列表.
+List<LeaderboardEntry> filterLeaderboardEntries(
+    List<LeaderboardEntry> entries, String query) {
+  final needle = query.trim().toLowerCase();
+  if (needle.isEmpty) return entries;
+  return entries.where((e) {
+    if (e.gameName == null) return false;
+    return e.riotId.toLowerCase().contains(needle);
+  }).toList();
 }
 
 /// 一次完整查询的结果 (POST /api/v1/query/complete).
@@ -578,6 +737,16 @@ class HenrikApi {
     }
   }
 
+  /// HTTP 状态码 -> 错误种类 (后端认证类请求共用, 与 _requestBackend
+  /// 内的 switch 一致; 401 在调用点已由 _authedWithRefresh 处理过).
+  static HenrikErrorKind _kindForStatus(int status) => switch (status) {
+        401 => HenrikErrorKind.unauthorized,
+        403 => HenrikErrorKind.forbidden,
+        404 => HenrikErrorKind.notFound,
+        429 => HenrikErrorKind.rateLimited,
+        _ => HenrikErrorKind.server,
+      };
+
   /// 解析 429 的等待秒数: Retry-After 优先, 否则 X-RateLimit-Reset.
   static int? _parseRetryAfter(Map<String, String> headers) {
     final direct = int.tryParse(
@@ -626,6 +795,143 @@ class HenrikApi {
       final decoded = jsonDecode(res.body);
       if (decoded is! Map<String, dynamic>) return null;
       return MembershipQuota.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// GET /api/v1/users/me/follows — 后端关注列表 (后端 1.2.8).
+  /// 未登录时返回 null; 失败 (含 401) 同样返回 null, 调用方回退本机缓存.
+  Future<List<Follow>?> fetchFollows() async {
+    if (!_backendAuthed) return null;
+    try {
+      final res = await _authedWithRefresh((token) => _client
+          .get(Uri.parse('$_backendBase/api/v1/users/me/follows'), headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+          .timeout(requestTimeout));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final raw = decoded['follows'] as List<dynamic>? ?? [];
+      return raw
+          .map((e) => Follow.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// POST /api/v1/users/me/follows — 新增关注 (后端 1.2.8).
+  /// 后端幂等: 同一 Riot ID + 赛区重复添加返回已有行 (不抛错).
+  /// 成功返回该行; 400 (Riot ID/赛区非法) 抛 HenrikException.
+  /// 401 时自动刷新 Token 重试一次.
+  Future<Follow> addFollow({
+    required String riotName,
+    required String riotTag,
+    String affinity = 'ap',
+    String? puuid,
+  }) async {
+    if (!_backendAuthed) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    final res = await _authedWithRefresh((token) => _client
+        .post(Uri.parse('$_backendBase/api/v1/users/me/follows'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'riotName': riotName,
+              'riotTag': riotTag,
+              'affinity': affinity,
+              if (puuid != null && puuid.isNotEmpty) 'puuid': puuid,
+            }))
+        .timeout(requestTimeout));
+    final decoded = jsonDecode(res.body);
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      throw HenrikException(_kindForStatus(res.statusCode),
+          'Add follow failed (HTTP ${res.statusCode})',
+          statusCode: res.statusCode);
+    }
+    if (decoded is! Map<String, dynamic> ||
+        decoded['follow'] is! Map<String, dynamic>) {
+      throw const HenrikException(
+          HenrikErrorKind.server, 'Bad follow response');
+    }
+    return Follow.fromJson(decoded['follow'] as Map<String, dynamic>);
+  }
+
+  /// DELETE /api/v1/users/me/follows/{id} — 删除一条关注 (后端 1.2.8).
+  /// 成功返回 true; 404 (无此行或不是本人的) 返回 false, 不抛错.
+  /// 其余失败抛 HenrikException. 401 时自动刷新 Token 重试一次.
+  Future<bool> removeFollow(String id) async {
+    if (!_backendAuthed) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    final res = await _authedWithRefresh((token) => _client.delete(
+            Uri.parse('$_backendBase/api/v1/users/me/follows/${Uri.encodeComponent(id)}'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            }).timeout(requestTimeout));
+    if (res.statusCode == 200) return true;
+    if (res.statusCode == 404) return false;
+    throw HenrikException(_kindForStatus(res.statusCode),
+        'Remove follow failed (HTTP ${res.statusCode})',
+        statusCode: res.statusCode);
+  }
+
+  // ---- 排行榜 v1.4.8 (V2.0 排行榜模块) ----
+  // GET /api/v1/leaderboard/{region} 读后端快照 (每赛区前 500 名),
+  // 不扣配额、不直连 Henrik. status 'syncing' 表示该区尚无快照
+  // (首次同步中), 客户端显示"排行榜同步中, 请稍后再试".
+  Future<LeaderboardSnapshot?> fetchLeaderboard(String region) async {
+    if (!_backendAuthed) return null;
+    try {
+      final res = await _authedWithRefresh((token) => _client
+          .get(
+              Uri.parse(
+                  '$_backendBase/api/v1/leaderboard/${Uri.encodeComponent(region)}'),
+              headers: {
+                'Accept': 'application/json',
+                'Authorization': 'Bearer $token',
+              }).timeout(requestTimeout));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      return LeaderboardSnapshot.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// GET /api/v1/leaderboard/{region}/search?q= — 在已载入的快照内
+  /// 按 Riot ID 子字串搜寻 (大小写不敏感), 不扣配额. 失败返回 null.
+  Future<List<LeaderboardEntry>?> searchLeaderboard(
+      String region, String query) async {
+    if (!_backendAuthed) return null;
+    try {
+      final res = await _authedWithRefresh((token) => _client
+          .get(
+              Uri.parse(
+                  '$_backendBase/api/v1/leaderboard/${Uri.encodeComponent(region)}/search')
+              .replace(queryParameters: {'q': query}),
+              headers: {
+                'Accept': 'application/json',
+                'Authorization': 'Bearer $token',
+              }).timeout(requestTimeout));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final raw = decoded['players'] as List<dynamic>? ?? [];
+      return raw
+          .map((e) => LeaderboardEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (_) {
       return null;
     }
@@ -785,15 +1091,28 @@ class HenrikApi {
     var prof = await getAccount(name, tag);
     try {
       prof = await getMmr(prof, affinity, name, tag);
+    } on HenrikException catch (e) {
+      // Phase 5 (截图问题 8): MMR 404 = 无段位记录, 显示「未定级」;
+      // 其它失败仍记为暂无数据, 不阻塞主流程.
+      if (e.statusCode == 404) prof = prof.withMmrUnranked();
     } catch (_) {
       // MMR 失败不阻塞主流程: 段位记为暂无数据, 其余继续.
     }
-    final list = await getMatches(affinity, name, tag, size: 20);
+    final list = await getMatches(affinity, name, tag,
+        size: 20, puuid: prof.puuid.isEmpty ? null : prof.puuid);
     return CompleteLookupResult(
         profile: prof,
         matches: list,
         cached: false,
         updatedAt: DateTime.now());
+  }
+
+  /// 幂等键 (Phase 5): 微秒时间戳 + 随机数, 一次调用内唯一;
+  /// 不依赖 uuid 包. 后端用 (user_id, key) 去重, 碰撞概率可忽略.
+  static String _newIdempotencyKey() {
+    final r = Random();
+    final rand = List.generate(4, (_) => r.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')).join();
+    return '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-$rand';
   }
 
   Future<CompleteLookupResult> _lookupCompleteViaBackend(String name,
@@ -802,6 +1121,10 @@ class HenrikApi {
       throw const HenrikException(HenrikErrorKind.unauthorized,
           'Backend login required (no user token)');
     }
+    // Phase 5: 每次主动查询带一个幂等键 (同一次调用内重试共用同一键,
+    // 刷新不带键); 后端用它去重 — 客户端重试 (401 刷新、5xx、断网)
+    // 不会重复扣次. 每次新查询生成新键, 同一天内特意重查同一人仍扣 1 次.
+    final idempotencyKey = refresh ? null : _newIdempotencyKey();
     final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$base/api/v1/query/complete');
     final endpoint = 'POST /api/v1/query/complete${refresh ? ' (refresh)' : ''}';
@@ -826,6 +1149,8 @@ class HenrikApi {
                   'riotTag': tag,
                   'affinity': affinity,
                   'refresh': refresh,
+                  if (idempotencyKey != null)
+                    'idempotencyKey': idempotencyKey,
                 }))
             .timeout(requestTimeout);
       } catch (e) {
@@ -866,6 +1191,10 @@ class HenrikApi {
         final mmrJson = data['mmr'];
         if (mmrJson is Map<String, dynamic>) {
           prof = prof.withMmr(mmrJson);
+        } else if (data['mmrUnranked'] == true) {
+          // Phase 5 (截图问题 8): 后端明确说该玩家无段位记录
+          // (MMR 404) — 显示「未定级」, 而不是「暂无数据」.
+          prof = prof.withMmrUnranked();
         }
         final matchesJson = data['matches'];
         final list = matchesJson is Map<String, dynamic>
@@ -970,10 +1299,15 @@ class HenrikApi {
     var prof = await getAccount(name, tag);
     try {
       prof = await getMmr(prof, affinity, name, tag);
+    } on HenrikException catch (e) {
+      // Phase 5 (截图问题 8): MMR 404 = 无段位记录, 显示「未定级」;
+      // 其它失败仍记为暂无数据, 不阻塞主流程.
+      if (e.statusCode == 404) prof = prof.withMmrUnranked();
     } catch (_) {
       // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
     }
-    final list = await getMatches(affinity, name, tag, size: 20);
+    final list = await getMatches(affinity, name, tag,
+        size: 20, puuid: prof.puuid.isEmpty ? null : prof.puuid);
     return LightProfileResult(
         profile: prof, matches: list, updatedAt: DateTime.now());
   }
@@ -1006,6 +1340,10 @@ class HenrikApi {
           'POST /api/v1/query (by-puuid-mmr)',
         );
         prof = prof.withMmr(mmrJson);
+      } on HenrikException catch (e) {
+        // Phase 5 (截图问题 8): MMR 404 = 无段位记录, 显示「未定级」;
+        // 其它失败仍记为暂无数据, 不阻塞主流程.
+        if (e.statusCode == 404) prof = prof.withMmrUnranked();
       } catch (_) {
         // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
       }
@@ -1019,7 +1357,11 @@ class HenrikApi {
         },
         'POST /api/v1/query (by-puuid-matches)',
       );
-      final list = parseMatches(matchesJson, prof.name, prof.tag);
+      // Phase 5 (截图问题 8): puuid 必须传进 parseMatches — 只按
+      // name/tag 认本人, 对方改过名就会整页找不到人 (KDA 全 null、
+      // 胜负全判 null → 全算平局). puuid 优先, 改名也不怕.
+      final list =
+          parseMatches(matchesJson, prof.name, prof.tag, puuid: puuid);
       return LightProfileResult(
           profile: prof, matches: list, updatedAt: DateTime.now());
     }
@@ -1032,6 +1374,9 @@ class HenrikApi {
     try {
       prof = prof.withMmr(await _get(
           '/v3/by-puuid/mmr/$affinity/${Uri.encodeComponent(platform)}/${Uri.encodeComponent(puuid)}'));
+    } on HenrikException catch (e) {
+      // Phase 5 (截图问题 8): 同上, MMR 404 = 未定级.
+      if (e.statusCode == 404) prof = prof.withMmrUnranked();
     } catch (_) {
       // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
     }
@@ -1039,19 +1384,22 @@ class HenrikApi {
       '/v4/by-puuid/matches/$affinity/${Uri.encodeComponent(platform)}/${Uri.encodeComponent(puuid)}',
       query: {'size': '20'},
     );
-    final list = parseMatches(matchesJson, prof.name, prof.tag);
+    final list =
+        parseMatches(matchesJson, prof.name, prof.tag, puuid: puuid);
     return LightProfileResult(
         profile: prof, matches: list, updatedAt: DateTime.now());
   }
 
   /// GET /v3/matches/{affinity}/{name}/{tag} — 历史对局 (分页 size, 默认 20).
+  /// puuid 已知时传进 parseMatches, 按 puuid 认本人 (改名也不怕);
+  /// 不传时按 name/tag 认.
   Future<List<MatchSummary>> getMatches(String affinity, String name,
-      String tag, {int size = 20}) async {
+      String tag, {int size = 20, String? puuid}) async {
     final j = await _get(
       '/v3/matches/$affinity/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}',
       query: {'size': '$size'},
     );
-    return parseMatches(j, name, tag);
+    return parseMatches(j, name, tag, puuid: puuid);
   }
 
   /// 安全取 Map/List (v1.4.6): JSON 解码得到的是 Map<String, dynamic>,
@@ -1064,90 +1412,282 @@ class HenrikApi {
   static String? _asString(dynamic v) => v is String ? v : null;
   static num? _asNum(dynamic v) => v is num ? v : null;
 
-  /// 解析 matches 响应体 (Henrik v3 格式) 为对局列表.
+  /// 对局时长单位换算 (v1.4.8, 截图问题 5): Henrik 官方发布说明
+  /// 明确写明 `metadata.game_length` 以**秒**为单位 (与 game_start
+  /// 一致); 旧代码直接当毫秒用, 2400 秒的比赛被显示成 0:02.
+  /// 阈值 10000: 真实比赛秒数 < 10000 (2.7 小时, 不可能更长),
+  /// 毫秒数 >= 10000 (10 秒以下的比赛不存在) — 两区间无重叠.
+  static int? _gameLengthToMs(dynamic v) {
+    final n = _asNum(v)?.toInt();
+    if (n == null) return null;
+    if (n < 10000) return n * 1000;
+    return n;
+  }
+
+  /// 比赛开始时间 (v1.4.8): v3/v4 的 game_start 是秒级时间戳;
+  /// 也接受 ISO 字符串与 Henrik 的 game_start_patched
+  /// ("Saturday, November 19, 2022 11:04 PM", UTC); 都没有则 null.
+  static DateTime? _parseGameStart(dynamic v) {
+    if (v is num) {
+      final sec = v.toInt();
+      if (sec <= 0) return null;
+      // 秒 (< 1e11) 或毫秒 (>= 1e11, 容错).
+      final ms = sec < 100000000000 ? sec * 1000 : sec;
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    }
+    if (v is String && v.isNotEmpty) {
+      final iso = DateTime.tryParse(v);
+      if (iso != null) return iso;
+      // "Saturday, November 19, 2022 11:04 PM"
+      final m = RegExp(
+              r'^\w+, (\w+) (\d{1,2}), (\d{4}) (\d{1,2}):(\d{2}) (AM|PM)$')
+          .firstMatch(v.trim());
+      if (m != null) {
+        const months = {
+          'January': 1, 'February': 2, 'March': 3, 'April': 4,
+          'May': 5, 'June': 6, 'July': 7, 'August': 8,
+          'September': 9, 'October': 10, 'November': 11, 'December': 12,
+        };
+        final month = months[m.group(1)];
+        if (month != null) {
+          var hour = int.parse(m.group(4)!);
+          if (m.group(6) == 'PM' && hour < 12) hour += 12;
+          if (m.group(6) == 'AM' && hour == 12) hour = 0;
+          return DateTime.utc(
+            int.parse(m.group(3)!),
+            month,
+            int.parse(m.group(2)!),
+            hour,
+            int.parse(m.group(5)!),
+          ).toLocal();
+        }
+      }
+    }
+    return null;
+  }
+
+  /// 命中数 (v1.4.8, 截图问题 2/3): Henrik 实际返回的是平铺字段
+  /// headshots / bodyshots / legshots (Phase 1 报告 §二#12 与
+  /// v4 zod schema 一致); 旧代码只读 stats['shots']['head'...],
+  /// 该对象不存在 -> 爆头率与命中分布全空. 平铺优先, shots 兜底.
+  static ({int? head, int? body, int? leg}) _readShots(
+      Map<String, dynamic>? stats) {
+    if (stats == null) return (head: null, body: null, leg: null);
+    final head = _asNum(stats['headshots'])?.toInt();
+    final body = _asNum(stats['bodyshots'])?.toInt();
+    final leg = _asNum(stats['legshots'])?.toInt();
+    if (head != null || body != null || leg != null) {
+      return (head: head, body: body, leg: leg);
+    }
+    final shots = _asMap(stats['shots']);
+    if (shots == null) return (head: null, body: null, leg: null);
+    return (
+      head: _asNum(shots['head'])?.toInt(),
+      body: _asNum(shots['body'])?.toInt(),
+      leg: _asNum(shots['leg'])?.toInt(),
+    );
+  }
+
+  /// 地图名: 字符串, 或 {name} 对象 (v4 metadata.map 是对象).
+  static String? _readMapName(dynamic v) {
+    if (v is String) return v;
+    return _asString(_asMap(v)?['name']);
+  }
+
+  /// 模式名: 字符串, 或 {name} 对象; 兜底 queue.name.
+  static String? _readModeName(Map<String, dynamic> meta) {
+    final mode = meta['mode'];
+    if (mode is String) return mode;
+    final name = _asString(_asMap(mode)?['name']);
+    if (name != null) return name;
+    final queue = _asMap(meta['queue']);
+    return _asString(queue?['name']);
+  }
+
+  /// 对局 id: matchid / match_id (meta 或顶层).
+  static String _readMatchId(Map<String, dynamic> m, Map<String, dynamic> meta) {
+    final v = meta['matchid'] ?? meta['match_id'] ?? m['match_id'] ?? m['id'];
+    return (v ?? '').toString();
+  }
+
+  /// 是否队伍模式 (v1.4.8): 死斗 / 升级模式是自由混战, 没有队伍
+  /// 胜负; 其它 (含未知模式) 默认按队伍模式, 不改变旧行为.
+  /// 注意 'Team Deathmatch' 是队伍模式, 必须先排除.
+  static bool _isTeamMode(String? mode) {
+    final lower = (mode ?? '').toLowerCase();
+    if (lower.contains('team deathmatch')) return true;
+    if (lower.contains('deathmatch') || lower.contains('escalation')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// 双方回合数: teams 可能是 v3 的 {red: {rounds_won}, blue: {...}}
+  /// 或 v4 的 [{team_id: 'Red', rounds_won}, ...] 列表.
+  static ({int? my, int? other}) _readTeamRounds(
+      dynamic teamsRaw, String team) {
+    int? red;
+    int? blue;
+    final teamsMap = _asMap(teamsRaw);
+    if (teamsMap != null) {
+      red = _asNum(_asMap(teamsMap['red'])?['rounds_won'])?.toInt();
+      blue = _asNum(_asMap(teamsMap['blue'])?['rounds_won'])?.toInt();
+    } else {
+      for (final raw in _asList(teamsRaw)) {
+        final t = _asMap(raw);
+        if (t == null) continue;
+        final id = (_asString(t['team_id']) ?? _asString(t['team']) ?? '')
+            .toLowerCase();
+        final won = _asNum(t['rounds_won'])?.toInt();
+        if (id == 'red') red = won;
+        if (id == 'blue') blue = won;
+      }
+    }
+    final t = team.toLowerCase();
+    // 本人没在对局里找到时 team 为 '' (或非法值): 哪队都不是,
+    // 回合数一律 null, 不默认归到蓝队 (否则会凭空多一场败仗).
+    if (t != 'red' && t != 'blue') return (my: null, other: null);
+    final mine = t == 'red' ? red : blue;
+    final other = t == 'red' ? blue : red;
+    return (my: mine, other: other);
+  }
+
+  /// 回合内击杀时间 (v1.4.8, 截图问题 1): Phase 1 报告 §四证实
+  /// 真实键名是 kill_time_in_round, 旧代码只读 time_in_round
+  /// (不存在) -> 全部 null. 按候选键宽容读取, 都没有即 null.
+  static int? _readKillTimeInRound(Map<String, dynamic> ke) {
+    for (final k in const [
+      'kill_time_in_round', // Henrik 实际键名 (Phase 1 报告 §四)
+      'time_in_round',
+      'round_time_in_ms',
+      'round_time',
+      'time',
+    ]) {
+      final v = _asNum(ke[k])?.toInt();
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  /// 全场击杀时间: kill_time_in_match / time_in_match.
+  static int? _readKillTimeInMatch(Map<String, dynamic> ke) {
+    for (final k in const ['kill_time_in_match', 'time_in_match']) {
+      final v = _asNum(ke[k])?.toInt();
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  /// 解析 matches 响应体 (Henrik v3/v4) 为对局列表.
   /// getMatches 与完整查询 lookupComplete 共用, 保证两路口径一致.
   /// v1.4.6: 畸形 JSON 不抛错 — 结构不对的条目直接跳过 (而非 `as`
   /// 强制转型抛 TypeError 让整页崩溃); head/body/leg 命中数一并
   /// 保留, 供加权总爆头率计算.
+  /// v1.4.8 (截图问题: 跨玩家个人页全空): v4 by-puuid matches
+  /// 的形状与 v3 不同 — players 是列表 (不是 {all_players}),
+  /// 队伍是 team_id (不是 team), teams 是列表, map 是对象,
+  /// damage 是 {dealt} 对象, headshots 是平铺字段, game_length
+  /// 是秒. 旧代码只认 v3 形状, 导致 by-puuid 路径下每场都找不
+  /// 到本人 (KDA 全 null、胜负全判 null → 全算平局、startedAt
+  /// 全 null → 最近活跃「尚無比賽紀錄」). 这里两种形状都认.
+  /// puuid 已知时优先按 puuid 认本人 (改名也不怕), 否则按 name/tag.
   static List<MatchSummary> parseMatches(
-      Map<String, dynamic> j, String name, String tag) {
+      Map<String, dynamic> j, String name, String tag,
+      {String? puuid}) {
     final data = _asList(j['data']);
     final out = <MatchSummary>[];
     for (final raw in data) {
       final m = _asMap(raw);
       if (m == null) continue;
-      final meta = _asMap(m['metadata']) ?? {};
-      final players = _asMap(m['players']) ?? {};
-      final all = _asList(players['all_players']);
-      // 找到查询玩家本人 (按 puuid 无法在此处匹配; 用第一条玩家数据兜底时
-      // 必须以 name/tag 精确匹配, 匹配不上则该场 KDA 等记为 null, 不猜).
+      final meta = _asMap(m['metadata']) ?? _asMap(m['meta']) ?? {};
+      // v3: players.all_players; v4: players 本身就是列表.
+      final playersRaw = m['players'];
+      final all = playersRaw is List
+          ? playersRaw
+          : _asList(_asMap(playersRaw)?['all_players']);
+      // 找到查询玩家本人: puuid 优先, 否则 name/tag 精确匹配;
+      // 匹配不上则该场 KDA 等记为 null, 不猜.
       Map<String, dynamic>? me;
-      for (final p in all) {
-        final pm = _asMap(p);
-        if (pm == null) continue;
-        if (_asString(pm['name'])?.toLowerCase() == name.toLowerCase() &&
-            _asString(pm['tag'])?.toLowerCase() == tag.toLowerCase()) {
-          me = pm;
-          break;
+      if (puuid != null && puuid.isNotEmpty) {
+        for (final p in all) {
+          final pm = _asMap(p);
+          if (pm == null) continue;
+          if (_asString(pm['puuid']) == puuid) {
+            me = pm;
+            break;
+          }
         }
       }
+      me ??= () {
+        for (final p in all) {
+          final pm = _asMap(p);
+          if (pm == null) continue;
+          if (_asString(pm['name'])?.toLowerCase() == name.toLowerCase() &&
+              _asString(pm['tag'])?.toLowerCase() == tag.toLowerCase()) {
+            return pm;
+          }
+        }
+        return null;
+      }();
       final stats = _asMap(me?['stats']);
-      final character = _asString(me?['character']);
+      // 特工: v3 character 字符串; v4 agent: {name}.
+      final character = _asString(me?['character']) ??
+          _asString(_asMap(me?['agent'])?['name']) ??
+          _asString(me?['agent_name']);
       // 特工图: v3 响应自带 assets.agent.small (无需 UUID 查表).
       final assets = _asMap(me?['assets']);
       final agentAssets = _asMap(assets?['agent']);
       final agentImage = _asString(agentAssets?['small']);
-      final team = _asString(me?['team']) ?? '';
-      final teams = _asMap(m['teams']);
-      final roundsWon = _asMap(teams?[team.toLowerCase()]);
-      final redWon =
-          _asNum((_asMap(teams?['red']))?['rounds_won']);
-      final blueWon =
-          _asNum((_asMap(teams?['blue']))?['rounds_won']);
-      final myRounds = _asNum(roundsWon?['rounds_won'])?.toInt();
-      final otherRounds = team.toLowerCase() == 'red'
-          ? blueWon?.toInt()
-          : redWon?.toInt();
+      // 队伍: v3 team ('Red'/'Blue'); v4 team_id.
+      final team = _asString(me?['team']) ?? _asString(me?['team_id']) ?? '';
+      final teamRounds = _readTeamRounds(m['teams'], team);
+      final myRounds = teamRounds.my;
+      final otherRounds = teamRounds.other;
       final kills = _asNum(stats?['kills'])?.toInt();
       final deaths = _asNum(stats?['deaths'])?.toInt();
       final assists = _asNum(stats?['assists'])?.toInt();
       final score = _asNum(stats?['score'])?.toInt();
-      final roundsPlayed =
-          (myRounds ?? 0) + (otherRounds ?? 0);
-      // 爆头率: v3 matches 不一定返回; 若无 headshots 字段则为 null (暂无数据).
-      // 注意: 字段级验证待 Key, 此处只解析明确存在的字段.
+      final roundsPlayed = (myRounds ?? 0) + (otherRounds ?? 0);
+      // 爆头率: 平铺 headshots/bodyshots/legshots 优先 (v1.4.8),
+      // 旧 shots.head 形态兜底; 都没有则为 null (暂无数据).
       // head/body/leg 原始命中数一并保留 (v1.4.6): 总爆头率按总命中数
       // 加权, 不再对每场百分比取算术平均.
-      final shots = _asMap(stats?['shots']);
-      final headshots = _asNum(shots?['head'])?.toInt();
-      final body = _asNum(shots?['body'])?.toInt();
-      final leg = _asNum(shots?['leg'])?.toInt();
+      final shots = _readShots(stats);
+      final headshots = shots.head;
+      final body = shots.body;
+      final leg = shots.leg;
       double? hsPct;
       final totalShots = (headshots ?? 0) + (body ?? 0) + (leg ?? 0);
       if (headshots != null && totalShots > 0) {
         hsPct = headshots / totalShots * 100;
       }
+      // 伤害: v3 stats.damage_made; v4 stats.damage.dealt.
+      final damageMade = _asNum(stats?['damage_made'])?.toInt() ??
+          _asNum(_asMap(stats?['damage'])?['dealt'])?.toInt() ??
+          _asNum(stats?['damage_dealt'])?.toInt();
+      final mode = _readModeName(meta);
+      final teamMode = _isTeamMode(mode);
       out.add(MatchSummary(
-        matchId: (meta['matchid'] ?? '').toString(),
-        mapName: _asString(meta['map']),
-        mode: _asString(meta['mode']),
+        matchId: _readMatchId(m, meta),
+        mapName: _readMapName(meta['map']),
+        mode: mode,
         agentName: character,
         agentImage: agentImage,
-        startedAt: meta['game_start'] is num
-            ? DateTime.fromMillisecondsSinceEpoch(
-                (meta['game_start'] as num).toInt() * 1000)
-            : null,
-        durationMs: (meta['game_length'] is num)
-            ? (meta['game_length'] as num).toInt()
-            : null,
+        startedAt: _parseGameStart(
+            meta['game_start'] ?? meta['game_start_patched']),
+        durationMs: _gameLengthToMs(meta['game_length']),
         teamScore: myRounds,
         enemyScore: otherRounds,
         // v1.4.6 (Bug #3b): 平局 (双方回合数相等) 记为 null — 既不算胜
         // 也不算负; 与「回合数未知」同为 null, 界面统一显示 —,
         // 统计里单独记 draws (见 _aggregate).
-        won: (myRounds != null && otherRounds != null)
-            ? (myRounds == otherRounds ? null : myRounds > otherRounds)
-            : null,
+        // v1.4.8: 非队伍模式 (死斗/升级) 本来就没有胜负, won 同样
+        // 为 null, 但 isTeamMode=false 让统计不把它算成平局.
+        won: !teamMode
+            ? null
+            : (myRounds != null && otherRounds != null)
+                ? (myRounds == otherRounds ? null : myRounds > otherRounds)
+                : null,
         kills: kills,
         deaths: deaths,
         assists: assists,
@@ -1155,11 +1695,138 @@ class HenrikApi {
         acs: computeAcs(score, roundsPlayed),
         combatScore: score,
         roundsPlayed: roundsPlayed > 0 ? roundsPlayed : null,
-        damageMade: _asNum(stats?['damage_made'])?.toInt(),
+        damageMade: damageMade,
         headshotPct: hsPct,
         headShots: headshots,
         bodyShots: body,
         legShots: leg,
+        isTeamMode: teamMode,
+      ));
+    }
+    return out;
+  }
+
+  /// 解析 rounds[] 里的 plant_events / defuse_events (v1.4.8).
+  ///
+  /// 字段核对状态 (2026-12-04, 诚实记录): 数组本身的存在已由 Phase 1
+  /// 检查报告 (TECHNICAL_INSPECTION_REPORT_PHASE1.md §二#20、§四,
+  /// 以真实响应核对) 与 HF 真实对局数据集
+  /// (slay048/valorant-random-matches-detailed, rounds 里确实出现
+  /// plant_events 键) 双重证实; 但事件内部的键名没有一份可直接读取
+  /// 的权威文档 (Henrik 文档站不可达、SwaggerHub 旧链接 404),
+  /// 因此这里按以下有来源的候选键名宽容读取, 任一字段缺失即为
+  /// null (界面只显示事件本身, 不编造时间/位置/人名):
+  /// - 安装者/拆除者: Riot 官方 VAL-MATCH-V1 的 bomb_planter /
+  ///   bomb_defuser; Henrik v4 公开 schema 的 player 对象
+  ///   ({puuid, display_name}); 以及 player_puuid / puuid 平铺字段.
+  /// - 回合内时间: Riot 官方 plant_round_time / defuse_round_time;
+  ///   Henrik v4 的 round_time_in_ms; 以及 time_in_round / time.
+  /// - 点位: Riot 官方 plant_site; Henrik v4 的 site.
+  /// - 位置: 只有字符串才保留; {x, y} 坐标不对用户显示.
+  /// 玩家名优先用 puuid 查本场映射 (namesByPuuid, 与击杀事件同源),
+  /// 只有 display_name 时按 'Name#Tag' 拆分; 两者都没有则只留 puuid.
+  static List<SpikeEvent> parseSpikeEvents(List<dynamic> raw, bool isPlant,
+      Map<String, Map<String, String>> namesByPuuid) {
+    final out = <SpikeEvent>[];
+    final timeKeys = isPlant
+        ? const [
+            'plant_round_time', // Riot 官方 VAL-MATCH-V1
+            'plant_time_in_round',
+            'round_time_in_ms',
+            'time_in_round',
+            'round_time',
+            'time',
+          ]
+        : const [
+            'defuse_round_time', // Riot 官方 VAL-MATCH-V1
+            'defuse_time_in_round',
+            'round_time_in_ms',
+            'time_in_round',
+            'round_time',
+            'time',
+          ];
+    final playerKeys = isPlant
+        ? const ['planted_by', 'planter', 'player', 'bomb_planter']
+        : const ['defused_by', 'defuser', 'player', 'bomb_defuser'];
+    final siteKeys =
+        isPlant ? const ['plant_site', 'site'] : const ['site'];
+    final locationKeys = isPlant
+        ? const ['plant_location', 'location']
+        : const ['defuse_location', 'location'];
+    for (final item in raw) {
+      final e = _asMap(item);
+      if (e == null) continue;
+      // 玩家: 对象 (planted_by/player 等) 或平铺 puuid/display_name.
+      Map<String, dynamic>? playerObj;
+      for (final k in playerKeys) {
+        final v = _asMap(e[k]);
+        if (v != null) {
+          playerObj = v;
+          break;
+        }
+      }
+      var puuid = _asString(e['player_puuid']) ?? _asString(e['puuid']);
+      var displayName = _asString(e['display_name']);
+      if (playerObj != null) {
+        puuid ??= _asString(playerObj['puuid']);
+        displayName ??= _asString(playerObj['display_name']);
+      }
+      // v1.4.8: 裸字符串玩家字段 — Riot 官方 VAL-MATCH-V1 的
+      // bomb_planter / bomb_defuser 本身就是 puuid 字符串 (不是对象),
+      // 之前只认对象会把安装者丢成空. 含 '#' 的当 display_name,
+      // 否则当 puuid (再走本场映射还原名字).
+      for (final k in playerKeys) {
+        final v = e[k];
+        if (v is String && v.isNotEmpty) {
+          if (v.contains('#')) {
+            displayName ??= v;
+          } else {
+            puuid ??= v;
+          }
+          break;
+        }
+      }
+      String? playerName;
+      String? playerTag;
+      if (puuid != null && namesByPuuid.containsKey(puuid)) {
+        playerName = namesByPuuid[puuid]!['name'];
+        playerTag = namesByPuuid[puuid]!['tag'];
+      } else if (displayName != null && displayName.isNotEmpty) {
+        final parts = displayName.split('#');
+        playerName = parts.first;
+        playerTag = parts.length > 1 ? parts.sublist(1).join('#') : null;
+      }
+      int? timeMs;
+      for (final k in timeKeys) {
+        final v = _asNum(e[k])?.toInt();
+        if (v != null) {
+          timeMs = v;
+          break;
+        }
+      }
+      String? site;
+      for (final k in siteKeys) {
+        final v = _asString(e[k]);
+        if (v != null && v.isNotEmpty) {
+          site = v;
+          break;
+        }
+      }
+      // 位置: 只保留字符串点位说明; {x, y} 坐标不对用户显示.
+      for (final k in locationKeys) {
+        final v = e[k];
+        if (v is String && v.isNotEmpty) {
+          site ??= v;
+          break;
+        }
+      }
+      out.add(SpikeEvent(
+        isPlant: isPlant,
+        puuid: (puuid == null || puuid.isEmpty) ? null : puuid,
+        playerName: playerName,
+        playerTag: playerTag,
+        site: site,
+        timeInRoundMs: timeMs,
       ));
     }
     return out;
@@ -1171,20 +1838,34 @@ class HenrikApi {
   /// 伤害优先用 rounds[] damage_events 求和 (口径说明见 match_stats);
   /// 解析 rounds[] (逐回合) 与 kills[] (武器击杀、首杀推导用).
   /// 非 5v5 模式按实际人数分组, 不强制 5v5.
+  /// v1.4.8: currentName/currentTag 改为可选 — 从好友/对手个人页
+  /// 点进某场比赛时, 共享档案可能是别人或为空; 为空时不标记任何人
+  /// 为「本人」, 但详情照常返回 (见 AppState.fetchMatchDetail).
   Future<MatchDetail> getMatchDetail(String matchId,
-      {required String currentName, required String currentTag}) async {
+      {String currentName = '', String currentTag = ''}) async {
     final j = await _get('/v2/match/${Uri.encodeComponent(matchId)}');
+    return parseMatchDetail(j, matchId,
+        currentName: currentName, currentTag: currentTag);
+  }
+
+  /// 解析 /v2/match 响应体为 MatchDetail (纯函数, v1.4.8 从
+  /// getMatchDetail 抽出, 供测试直接覆盖, 不走网络).
+  /// v1.4.6: 下面全部用 _asMap/_asList 安全取字段, 畸形 JSON 的坏条目
+  /// 直接跳过, 不抛 TypeError (见 _load 的兜底与 fetchMatchDetail 的转换).
+  static MatchDetail parseMatchDetail(Map<String, dynamic> j, String matchId,
+      {String currentName = '', String currentTag = ''}) {
     // v1.4.6: 下面全部用 _asMap/_asList 安全取字段, 畸形 JSON 的坏条目
     // 直接跳过, 不抛 TypeError (见 _load 的兜底与 fetchMatchDetail 的转换).
     final data = _asMap(j['data']) ?? {};
-    final meta = _asMap(data['metadata']) ?? {};
-    final players = _asMap(data['players']) ?? {};
-    final all = _asList(players['all_players']);
-    final teamsJson = _asMap(data['teams']) ?? {};
-    final redRounds =
-        _asNum((_asMap(teamsJson['red']))?['rounds_won']);
-    final blueRounds =
-        _asNum((_asMap(teamsJson['blue']))?['rounds_won']);
+    final meta = _asMap(data['metadata']) ?? _asMap(data['meta']) ?? {};
+    // v2: players.all_players; v4: players 本身就是列表.
+    final playersRaw = data['players'];
+    final all = playersRaw is List
+        ? _asList(playersRaw)
+        : _asList(_asMap(playersRaw)?['all_players']);
+    final teamsJson = data['teams'];
+    final redRounds = _readTeamRounds(teamsJson, 'red').my;
+    final blueRounds = _readTeamRounds(teamsJson, 'blue').my;
     final roundsPlayed =
         roundsPlayedFromTeams(redRounds?.toInt(), blueRounds?.toInt());
 
@@ -1207,6 +1888,10 @@ class HenrikApi {
     final rounds = <MatchRound>[];
     final allKills = <KillEvent>[];
     final seenKills = <String>{};
+    // 回合+杀者+受害者+武器 -> allKills 下标 (v1.4.8): rounds 里
+    // 的击杀若无时间, 用顶层 kills[] 的同条击杀把时间补上去,
+    // 而不是多加一条重复记录.
+    final killIndexByBase = <String, int>{};
     // 每名玩家的 rounds damage_events 求和 (key: puuid).
     final roundsDamageByPuuid = <String, int>{};
     final hasDamageEvents = <String>{};
@@ -1266,13 +1951,19 @@ class HenrikApi {
           if (ke == null) continue;
           final killerPuuid = (ke['killer_puuid'] ?? '').toString();
           final victimPuuid = (ke['victim_puuid'] ?? '').toString();
-          final timeMs = _asNum(ke['time_in_round'])?.toInt();
-          // 同一击杀可能在击杀者与受害者两侧各出现一次: 去重.
-          final dedupKey =
-              '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
+          // v1.4.8 (截图问题 1): 回合内时间只认 time_in_round 是错的,
+          // 真实键名是 kill_time_in_round (Phase 1 报告 §四).
+          final timeMs = _readKillTimeInRound(ke);
+          final weaponId = (ke['damage_weapon_id'] ?? '').toString();
+          // 同一击杀可能在击杀者与受害者两侧各出现一次: 去重;
+          // 去重键含武器 (同回合同对杀手用不同武器杀两次不能合并).
+          final baseKey =
+              '$roundNumber|$killerPuuid|$victimPuuid|$weaponId';
+          final dedupKey = '$baseKey|${timeMs ?? ''}';
           if (!seenKills.add(dedupKey)) continue;
           final weaponAssets =
               _asMap(ke['damage_weapon_assets']);
+          killIndexByBase.putIfAbsent(baseKey, () => allKills.length);
           allKills.add(KillEvent(
             roundNumber: roundNumber,
             killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
@@ -1282,13 +1973,11 @@ class HenrikApi {
             victimName: namesByPuuid[victimPuuid]?['name'],
             victimTag: namesByPuuid[victimPuuid]?['tag'],
             weaponName: _asString(ke['damage_weapon_name']),
-            weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
-                ? null
-                : (ke['damage_weapon_id'] ?? '').toString(),
+            weaponId: weaponId.isEmpty ? null : weaponId,
             weaponIconUrl: _asString(weaponAssets?['display_icon']) ??
                 _asString(weaponAssets?['killfeed_icon']),
             timeInRoundMs: timeMs,
-            timeInMatchMs: _asNum(ke['kill_time_in_match'])?.toInt() ?? _asNum(ke['time_in_match'])?.toInt(),
+            timeInMatchMs: _readKillTimeInMatch(ke),
             assistants: _asList(ke['assistants'])
                 .map((e) => e.toString())
                 .toList(),
@@ -1302,22 +1991,53 @@ class HenrikApi {
         bombPlanted: r['bomb_planted'] == true,
         bombDefused: r['bomb_defused'] == true,
         playerStats: roundStats,
+        plantEvents: parseSpikeEvents(
+            _asList(r['plant_events']), true, namesByPuuid),
+        defuseEvents: parseSpikeEvents(
+            _asList(r['defuse_events']), false, namesByPuuid),
       ));
     }
     // 顶层 kills[] (若 rounds 里没有 kill_events, 用它补; 同样去重).
+    // v1.4.8 (截图问题 1): rounds 里的击杀若无时间, 用顶层同条击杀
+    // (同回合+同杀者+同受害者+同武器) 的时间补上去, 而不是多加一条.
     final topKills = _asList(data['kills']);
     for (final rawKe in topKills) {
       final ke = _asMap(rawKe);
       if (ke == null) continue;
       final killerPuuid = (ke['killer_puuid'] ?? '').toString();
       final victimPuuid = (ke['victim_puuid'] ?? '').toString();
-      final timeMs = _asNum(ke['time_in_round'])?.toInt();
+      final timeMs = _readKillTimeInRound(ke);
+      final timeInMatchMs = _readKillTimeInMatch(ke);
       final roundNumber = _asNum(ke['round'])?.toInt() ?? 0;
-      final dedupKey =
-          '$roundNumber|$killerPuuid|$victimPuuid|${timeMs ?? ''}';
+      final weaponId = (ke['damage_weapon_id'] ?? '').toString();
+      final baseKey = '$roundNumber|$killerPuuid|$victimPuuid|$weaponId';
+      final dedupKey = '$baseKey|${timeMs ?? ''}';
       if (!seenKills.add(dedupKey)) continue;
-      final weaponAssets =
-          _asMap(ke['damage_weapon_assets']);
+      final existingIdx = killIndexByBase[baseKey];
+      if (existingIdx != null &&
+          timeMs != null &&
+          allKills[existingIdx].timeInRoundMs == null) {
+        // 补时间: rounds 里的同条击杀缺时间, 顶层这条有 — 原地补上.
+        final old = allKills[existingIdx];
+        allKills[existingIdx] = KillEvent(
+          roundNumber: old.roundNumber,
+          killerName: old.killerName,
+          killerTag: old.killerTag,
+          killerPuuid: old.killerPuuid,
+          victimName: old.victimName,
+          victimTag: old.victimTag,
+          victimPuuid: old.victimPuuid,
+          weaponName: old.weaponName,
+          weaponId: old.weaponId,
+          weaponIconUrl: old.weaponIconUrl,
+          timeInRoundMs: timeMs,
+          timeInMatchMs: old.timeInMatchMs ?? timeInMatchMs,
+          assistants: old.assistants,
+        );
+        continue;
+      }
+      final weaponAssets = _asMap(ke['damage_weapon_assets']);
+      killIndexByBase.putIfAbsent(baseKey, () => allKills.length);
       allKills.add(KillEvent(
         roundNumber: roundNumber,
         killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
@@ -1327,13 +2047,11 @@ class HenrikApi {
         victimName: namesByPuuid[victimPuuid]?['name'],
         victimTag: namesByPuuid[victimPuuid]?['tag'],
         weaponName: _asString(ke['damage_weapon_name']),
-        weaponId: (ke['damage_weapon_id'] ?? '').toString().isEmpty
-            ? null
-            : (ke['damage_weapon_id'] ?? '').toString(),
+        weaponId: weaponId.isEmpty ? null : weaponId,
         weaponIconUrl: _asString(weaponAssets?['display_icon']) ??
             _asString(weaponAssets?['killfeed_icon']),
         timeInRoundMs: timeMs,
-        timeInMatchMs: _asNum(ke['kill_time_in_match'])?.toInt() ?? _asNum(ke['time_in_match'])?.toInt(),
+        timeInMatchMs: timeInMatchMs,
         assistants: _asList(ke['assistants'])
             .map((e) => e.toString())
             .toList(),
@@ -1345,10 +2063,14 @@ class HenrikApi {
       final p = _asMap(raw);
       if (p == null) continue;
       final stats = _asMap(p['stats']);
-      final shots = _asMap(stats?['shots']);
-      final headshots = _asNum(shots?['head'])?.toInt();
-      final body = _asNum(shots?['body'])?.toInt();
-      final leg = _asNum(shots?['leg'])?.toInt();
+      // Phase 5 (截图问题 2/3): 命中数用 _readShots 统一读 — 平铺
+      // headshots/bodyshots/legshots 优先, 旧 shots.head 形态兜底.
+      // 之前只读嵌套 shots, 平铺形态的比赛里每人爆头率全是 "—",
+      // 命中分布整张卡都是「尚无资料」.
+      final shots = _readShots(stats);
+      final headshots = shots.head;
+      final body = shots.body;
+      final leg = shots.leg;
       double? hsPct;
       final totalShots = (headshots ?? 0) + (body ?? 0) + (leg ?? 0);
       if (headshots != null && totalShots > 0) {
@@ -1466,9 +2188,9 @@ class HenrikApi {
       matchId: matchId,
       mapName: _asString(meta['map']),
       mode: _asString(meta['mode']),
-      durationMs: (meta['game_length'] is num)
-          ? (meta['game_length'] as num).toInt()
-          : null,
+      // Phase 5 (截图问题 5): game_length 以秒为单位, 统一换算成毫秒
+      // (之前直接当毫秒用, 对局详情页顶的时长同样显示成 0:02).
+      durationMs: _gameLengthToMs(meta['game_length']),
       roundsAttackWon: redRounds?.toInt(),
       roundsDefenseWon: blueRounds?.toInt(),
       roundsPlayed: roundsPlayed,
