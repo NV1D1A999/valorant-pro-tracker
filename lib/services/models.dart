@@ -296,6 +296,28 @@ class PlayerProfile {
   }
 }
 
+/// 段位 id -> 名称 (Henrik v3/v2 currenttier; 名称以
+/// valorant-api.com / content 为准). 与 PlayerProfile._tierName
+/// 同表, 供对局详情 (MatchPlayer) 共用; 有 currenttier_patched
+/// 时优先用接口给的名字, 这里只作回退.
+String tierNameFromId(int? id) {
+  const tiers = [
+    'Unranked', 'Unranked', 'Unranked', // 0-2
+    'Iron 1', 'Iron 2', 'Iron 3',
+    'Bronze 1', 'Bronze 2', 'Bronze 3',
+    'Silver 1', 'Silver 2', 'Silver 3',
+    'Gold 1', 'Gold 2', 'Gold 3',
+    'Platinum 1', 'Platinum 2', 'Platinum 3',
+    'Diamond 1', 'Diamond 2', 'Diamond 3',
+    'Ascendant 1', 'Ascendant 2', 'Ascendant 3',
+    'Immortal 1', 'Immortal 2', 'Immortal 3',
+    'Radiant',
+  ];
+  if (id == null) return 'Unranked';
+  if (id >= 0 && id < tiers.length) return tiers[id];
+  return 'Unranked';
+}
+
 /// 单场对局摘要 (matches v3/v4).
 class MatchSummary {
   final String matchId;
@@ -320,7 +342,8 @@ class MatchSummary {
   final int? legShots; // shots.leg
   final int? combatScore; // stats.score 原始总战斗分 (ACS = 它 / 回合数)
   final int? roundsPlayed; // 双方 rounds_won 之和
-  final int? damageMade; // v3 stats.damage_made (若返回)
+  final int? damageMade; // 玩家对象顶层 damage_made (真实 v3 位置;
+  // v4 为 stats.damage.dealt; 旧代码只读 stats.damage_made 是错的)
   /// 队伍模式 (v1.4.8): 死斗 / 升级模式等自由混战没有队伍胜负,
   /// won 为 null 时不计入平局 (见 _aggregate); 未知模式默认按队伍模式.
   final bool isTeamMode;
@@ -392,9 +415,13 @@ class MatchPlayer {
   final int? loadoutValue; // economy.loadout_value.overall (若返回)
   final String? primaryWeapon; // 待字段验证
   final String? cardSmallImage; // assets.card.small (玩家卡面, 作头像)
-  final int? damageMade; // stats.damage_made (若返回)
+  final int? damageMade; // 玩家对象顶层 damage_made (真实 v2 位置)
   final int? damageReceived; // stats.damage_received (若返回)
   final int? combatScore; // stats.score 原始总战斗分 (ACS = 它 / 回合数)
+  /// 该局段位 (v1.4.9): Henrik 对局响应的 currenttier /
+  /// currenttier_patched; 缺失时为 null (界面不显示段位, 不猜).
+  final int? currentTier;
+  final String? currentTierName;
   final int? roundsDamage; // rounds[] damage_events 求和 (更准, 见 match_stats)
   final bool damageFromRounds; // damageMade 是否来自 rounds 求和
   final bool isMvp;
@@ -424,6 +451,8 @@ class MatchPlayer {
     this.damageMade,
     this.damageReceived,
     this.combatScore,
+    this.currentTier,
+    this.currentTierName,
     this.roundsDamage,
     this.damageFromRounds = false,
     this.isMvp = false,
@@ -439,6 +468,9 @@ class MatchDetail {
   final String? mapName;
   final String? mapImage;
   final String? mode;
+  /// 对局开始时间 (v1.4.9, 记分板头「游戏时间」): metadata.game_start
+  /// (秒级时间戳); 缺失时为 null (界面不显示, 不编造).
+  final DateTime? startedAt;
   final int? durationMs;
   final int? roundsAttackWon;
   final int? roundsDefenseWon;
@@ -462,6 +494,7 @@ class MatchDetail {
     this.mapName,
     this.mapImage,
     this.mode,
+    this.startedAt,
     this.durationMs,
     this.roundsAttackWon,
     this.roundsDefenseWon,
