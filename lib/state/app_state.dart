@@ -175,6 +175,9 @@ class AppState extends ChangeNotifier {
   PlayerProfile? profile;
   List<MatchSummary> matches = [];
   PlayerStats stats = const PlayerStats();
+  /// 当前档案数据的更新时间 (v1.4.6): 后端 completed_lookups.updated_at
+  /// (数据实际拉取时间); 档案页与对局页显示, null 时不显示该行.
+  DateTime? dataUpdatedAt;
   bool isLoading = false;
   HenrikException? lastError;
   String? lastQueryRiotId;
@@ -889,6 +892,7 @@ class AppState extends ChangeNotifier {
       profile: r.profile,
       matches: r.matches,
       stats: _aggregate(r.matches),
+      dataUpdatedAt: r.updatedAt,
     );
   }
 
@@ -935,6 +939,7 @@ class AppState extends ChangeNotifier {
           profile: result.profile,
           matches: result.matches,
           stats: _aggregate(result.matches),
+          dataUpdatedAt: result.updatedAt,
         );
       }
     } finally {
@@ -965,6 +970,7 @@ class AppState extends ChangeNotifier {
         profile: result.profile,
         matches: result.matches,
         stats: _aggregate(result.matches),
+        dataUpdatedAt: result.updatedAt,
       );
     } on HenrikException catch (e) {
       // 404 (后端无已完成结果) 时回退为一次新查询; 其余错误直接抛出.
@@ -1022,6 +1028,7 @@ class AppState extends ChangeNotifier {
       profile = result.profile;
       matches = result.matches;
       stats = _aggregate(result.matches);
+      dataUpdatedAt = result.updatedAt;
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1068,6 +1075,7 @@ class AppState extends ChangeNotifier {
       profile = result.profile;
       matches = result.matches;
       stats = _aggregate(result.matches);
+      dataUpdatedAt = result.updatedAt;
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1096,6 +1104,7 @@ class AppState extends ChangeNotifier {
   PlayerStats _aggregate(List<MatchSummary> list) {
     if (list.isEmpty) return const PlayerStats();
     var wins = 0;
+    var draws = 0;
     var kills = 0;
     var deaths = 0;
     var acsSum = 0;
@@ -1107,10 +1116,17 @@ class AppState extends ChangeNotifier {
     final mapTotal = <String, int>{};
     final agentCount = <String, int>{};
     final agentWins = <String, int>{};
-    double? hsSum;
-    var hsCount = 0;
+    // v1.4.6: 总爆头率按真实命中数加权 (Σhead / Σ(head+body+leg)),
+    // 不再对每场百分比取算术平均; 没有完整命中数据的场次不计入,
+    // 全部缺失时为 null (暂无数据).
+    var headTotal = 0;
+    var bodyTotal = 0;
+    var legTotal = 0;
+    var hsMatchCount = 0;
     for (final m in list) {
       if (m.won == true) wins++;
+      // v1.4.6: 平局 (won == null) 既不算胜也不算负, 单独记 draws.
+      if (m.won == null) draws++;
       if (m.won != null) form.add(m.won!);
       kills += m.kills ?? 0;
       deaths += m.deaths ?? 0;
@@ -1132,9 +1148,13 @@ class AppState extends ChangeNotifier {
           agentWins[m.agentName!] = (agentWins[m.agentName!] ?? 0) + 1;
         }
       }
-      if (m.headshotPct != null) {
-        hsSum = (hsSum ?? 0) + m.headshotPct!;
-        hsCount++;
+      if (m.headShots != null &&
+          m.bodyShots != null &&
+          m.legShots != null) {
+        headTotal += m.headShots!;
+        bodyTotal += m.bodyShots!;
+        legTotal += m.legShots!;
+        hsMatchCount++;
       }
     }
     final mapWinRate = <String, double>{};
@@ -1145,6 +1165,9 @@ class AppState extends ChangeNotifier {
     agentCount.forEach((agent, count) {
       agentUsage[agent] = count / list.length;
     });
+    // 胜率 = 胜 / 有胜负的场次 (平局不计入分母); 无胜负场次时为 null.
+    final decided = list.length - draws;
+    final totalHits = headTotal + bodyTotal + legTotal;
     return PlayerStats(
       kdTrend: kdTrend.reversed.toList(),
       acsTrend: acsTrend.reversed.toList(),
@@ -1154,13 +1177,16 @@ class AppState extends ChangeNotifier {
       agentUsage: agentUsage,
       agentMatches: agentCount,
       agentWins: agentWins,
-      winRate: list.isEmpty ? null : wins / list.length,
+      winRate: decided > 0 ? wins / decided : null,
       totalMatches: list.length,
       wins: wins,
-      losses: list.length - wins,
+      losses: list.length - wins - draws,
+      draws: draws,
       avgKd: deaths > 0 ? kills / deaths : null,
       avgAcs: acsCount > 0 ? acsSum / acsCount : null,
-      headshotPct: hsCount > 0 ? hsSum! / hsCount : null,
+      headshotPct: hsMatchCount > 0 && totalHits > 0
+          ? headTotal / totalHits * 100
+          : null,
       avgKills: list.isEmpty ? null : kills / list.length,
     );
   }
