@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,7 @@ import '../services/device_info.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
 import '../services/proxy_client.dart';
+import '../services/system_proxy.dart';
 import '../services/update_checker.dart';
 
 /// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
@@ -247,6 +249,15 @@ class AppState extends ChangeNotifier {
     // 本機代理設定 (v1.4.2): 讀入共用實例 (原地更新, 引用不變),
     // 之後每次請求都即時讀它, 改完立即生效, 不用重啟 App.
     ProxyConfig.shared.loadFrom(ProxyConfig.fromPrefs(prefs));
+    // 系統代理偵測 (v1.4.3): best-effort, 不 await、不阻塞載入、
+    // 不拋錯 (refreshInto 內部已處理全部異常, 含 2 秒超時);
+    // 讀到後後續請求即時生效.
+    unawaited(
+      SystemProxy.refreshInto(ProxyConfig.shared).then(
+        (_) {},
+        onError: (_) {},
+      ),
+    );
     notifyListeners();
   }
 
@@ -298,6 +309,13 @@ class AppState extends ChangeNotifier {
 
   Future<void> setProxyEnabled(bool value, SharedPreferences prefs) async {
     ProxyConfig.shared.enabled = value;
+    await ProxyConfig.shared.save(prefs);
+    notifyListeners();
+  }
+
+  /// 代理模式切換 (v1.4.3): auto 跟隨系統代理 / manual 手動主機端口.
+  Future<void> setProxyMode(ProxyMode mode, SharedPreferences prefs) async {
+    ProxyConfig.shared.mode = mode;
     await ProxyConfig.shared.save(prefs);
     notifyListeners();
   }
