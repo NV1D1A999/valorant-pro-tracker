@@ -149,10 +149,41 @@ void main() {
       expect(result.yearlySavingsText, '¥88.90');
     });
 
-    test('30/365 天计算: 月卡 30 天, 年卡 365 天', () {
-      final result = MembershipPlansResult.fromJson(_plansJson);
-      expect(result.monthly!.daysText, '30 天');
-      expect(result.yearly!.daysText, '365 天');
+    test('30/365 天按语言渲染: 简中 30 天/365 天, 英文 30 days/365 days', () {
+      String render(String locale, int days) =>
+          kStrings[locale]!['vipPerDays']!.replaceAll('{days}', '$days');
+      expect(render('zh-Hans', 30), '30 天');
+      expect(render('zh-Hans', 365), '365 天');
+      expect(render('en', 30), '30 days');
+      expect(render('en', 365), '365 days');
+    });
+
+    test('统一价格格式: 所有金额一律 ¥ 在前, 两位小数, 不含 元/CNY/尾随 ¥', () {
+      final prices = <String>[
+        formatCents(2990),
+        formatCents(26990),
+        MembershipPlansResult.fromJson(_plansJson).yearlyMonthlyAverageText!,
+        MembershipPlansResult.fromJson(_plansJson).yearlySavingsText!,
+        MembershipPlansResult.fromJson(_plansJson).monthly!.priceText,
+        MembershipPlansResult.fromJson(_plansJson).yearly!.priceText,
+        VipOrder.fromJson({
+          'order': {
+            'id': '1',
+            'applicationNo': 'VIP-20261203-ABCDEF',
+            'planCode': 'yearly',
+            'amountCents': 26990,
+            'status': 'pending_review',
+            'createdAt': '2026-12-03T12:00:00Z',
+          }
+        }).amountText,
+      ];
+      for (final p in prices) {
+        expect(p, matches(RegExp(r'^¥\d+\.\d{2}$')), reason: p);
+        expect(p.contains('元'), false, reason: p);
+        expect(p.contains('CNY'), false, reason: p);
+      }
+      expect(formatCents(2990), '¥29.90');
+      expect(formatCents(26990), '¥269.90');
     });
   });
 
