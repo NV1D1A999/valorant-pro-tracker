@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/localization.dart';
+import 'pages/friends_page.dart';
 import 'pages/history_page.dart';
 import 'pages/search_page.dart';
 import 'pages/settings_page.dart';
@@ -89,7 +90,7 @@ class ValorantProTrackerApp extends StatelessWidget {
   }
 }
 
-/// 底部导航: 查询 / 历史 / 数据 / 设置.
+/// 底部导航: 查询 / 历史 / 数据 / 好友 / 设置.
 /// 手机竖屏单列; 平板/桌面内容区居中 (各页内部按断点调整).
 class HomeShell extends StatefulWidget {
   final AppState state;
@@ -166,6 +167,7 @@ class _HomeShellState extends State<HomeShell> {
       SearchPage(state: st, prefs: widget.prefs),
       HistoryPage(state: st, prefs: widget.prefs),
       StatsPage(state: st),
+      FriendsPage(state: st, prefs: widget.prefs),
       SettingsPage(state: st, prefs: widget.prefs),
     ];
     return AnimatedBuilder(
@@ -186,6 +188,7 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           bottomNavigationBar: BottomNavigationBar(
+            type: BottomNavigationBarType.fixed,
             currentIndex: _index,
             onTap: (i) => setState(() => _index = i),
             items: [
@@ -200,6 +203,10 @@ class _HomeShellState extends State<HomeShell> {
               BottomNavigationBarItem(
                 icon: const Icon(Icons.bar_chart),
                 label: st.t('stats'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.group),
+                label: st.t('friends'),
               ),
               BottomNavigationBarItem(
                 icon: const Icon(Icons.settings),
