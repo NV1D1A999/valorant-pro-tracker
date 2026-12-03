@@ -37,6 +37,12 @@ GitHub Pages 部署: 私有仓库的 Pages 需要 GitHub Pro; 若要公开访问
 将仓库转为公开后启用 Pages (Settings → Pages → Deploy from branch `gh-pages`),
 或直接下载网页构建产物自行托管.
 
+## v1.1 网络修复版 (2026-12-03)
+只改网络层, 其他功能、UI、红攻绿守、11 种语言、Key 存储均未动:
+- 超时 20 秒 → 60 秒, 网络/5xx 失败自动重试一次 (401/403/404/429 不重试).
+- 报错按原因区分: 超时、DNS 解析失败、连接被拒/TLS 失败、401、403、429 (含 Retry-After)、404、其他 HTTP 错误; 不再只有一句“网络连接失败”.
+- 设置页新增“网络诊断”: 显示最后一次请求的错误类型、耗时和尝试次数, 报错页下方也附同一行小字, 方便截图排查.
+
 ## 申请 Henrik API Key (免费)
 
 1. 加入 HenrikDev Discord, 申请免费 Standard Key.
