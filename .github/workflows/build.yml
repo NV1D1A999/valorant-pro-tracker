@@ -60,7 +60,7 @@ jobs:
           echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
           echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=BACKEND_URL=${{ vars.BACKEND_URL }}
       - name: Verify release signature
         # 强制校验: APK 必须由固定正式证书签名 (SHA-256 指纹见下).
         # 换证书会导致用户无法覆盖安装, 此步骤失败即阻断发布.
@@ -74,7 +74,7 @@ jobs:
           # (2026-12-03 Run #44 第 3 次尝试即因此误报, 实际证书无误).
           "$SIGNER" verify --print-certs "$APK" | grep -q "9373f8122a70b084c4a317cd3b3f7aa744e9274daf306a91a0d0fd25985996f4" || (echo "SIGNATURE MISMATCH: APK 不是正式证书签名" && exit 1)
       - name: Build web
-        run: flutter build web --release --base-href /valorant-pro-tracker/
+        run: flutter build web --release --base-href /valorant-pro-tracker/ --dart-define=BACKEND_URL=${{ vars.BACKEND_URL }}
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -103,7 +103,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Build web for Pages
-        run: flutter build web --release --base-href /valorant-pro-tracker/
+        run: flutter build web --release --base-href /valorant-pro-tracker/ --dart-define=BACKEND_URL=${{ vars.BACKEND_URL }}
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
