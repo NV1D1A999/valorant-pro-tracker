@@ -266,9 +266,19 @@ class AppState extends ChangeNotifier {
     // 本機代理設定 (v1.4.2): 讀入共用實例 (原地更新, 引用不變),
     // 之後每次請求都即時讀它, 改完立即生效, 不用重啟 App.
     ProxyConfig.shared.loadFrom(ProxyConfig.fromPrefs(prefs));
-    // 代理偵測 (v1.4.4): 啟動時建立一次共用 Future, fire-and-forget,
-    // 不阻塞載入、不阻塞啟動 (系統代理讀取 2 秒超時, 無系統代理時
-    // 再探測本機端口, 見 _detectProxy). 登錄/查詢入口與
+    // 按需探測 (v1.4.5): 啟動時背景探測尚未完成 (或當時無後端地址),
+    // 備援鏈又需要已探測端口時現跑一次. 用當前的後端地址算 health
+    // URL; 偏好設定未就緒時回 null, 不阻塞請求.
+    ProxyConfig.shared.onDemandProbe = () async {
+      final base = effectiveBackendBaseUrl;
+      final saved = _prefs;
+      if (base == null || base.isEmpty || saved == null) return null;
+      final health = Uri.parse(base).replace(path: '/health');
+      return ProxyProbe.detectAndApply(ProxyConfig.shared, health, saved);
+    };
+    // 代理偵測 (v1.4.4, v1.4.5 並行探測): 啟動時建立一次共用 Future,
+    // fire-and-forget, 不阻塞載入、不阻塞啟動 (系統代理讀取 2 秒超時,
+    // 本機端口探測與它並行跑, 見 _detectProxy). 登錄/查詢入口與
     // ProxyHttpClient.send 會 await 它 (見 ensureProxyDetected),
     // 保證第一個請求發出前偵測已完成, 殺死登錄頁競態.
     _startProxyDetection(prefs);
@@ -338,20 +348,32 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 代理偵測流程 (v1.4.4, 啟動與設定頁重探測共用):
-  /// 先讀系統代理 (ProxySelector, 2 秒超時); 有系統代理就用它,
-  /// 不探測; 無系統代理且為 auto 模式時, 探測本機常用代理端口
-  /// (已存端口先重驗, 失敗再全量探測, 見 ProxyProbe).
+  /// 代理偵測流程 (v1.4.4, v1.4.5 啟動並行探測):
+  /// 先啟動本機端口背景探測 (與系統代理讀取並行跑, 見
+  /// probeEvenWithSystemProxy), 再讀系統代理 (ProxySelector, 2 秒
+  /// 超時). _detectProxy 本身只等系統代理讀取 (~2 秒) 就完成,
+  /// 不等探測: 探測 Future 掛在 ProxyConfig.probeFuture 上,
+  /// send() 只在無系統代理、或系統代理失敗需要備援時才等它
+  /// (見 _awaitProbeIfNeeded / _ensureProbedPort).
+  /// 系統代理可能讀得到、連不上 (如 127.84.9.12:41825 EPERM),
+  /// 備援鏈需要已探測端口先快取好, 所以有系統代理也照常探測.
   /// 全程 best-effort, 絕不拋錯; 完成後 notifyListeners,
   /// 讓登錄頁/設定頁的診斷行更新.
   Future<void> _detectProxy(SharedPreferences prefs) async {
     try {
-      await SystemProxy.refreshInto(ProxyConfig.shared);
-      if (ProxyConfig.shared.systemHost != null) return;
       final base = effectiveBackendBaseUrl;
-      if (base == null || base.isEmpty) return;
-      final health = Uri.parse(base).replace(path: '/health');
-      await ProxyProbe.detectAndApply(ProxyConfig.shared, health, prefs);
+      if (base != null && base.isNotEmpty) {
+        final health = Uri.parse(base).replace(path: '/health');
+        ProxyConfig.shared.probeFuture = ProxyProbe.detectAndApply(
+          ProxyConfig.shared,
+          health,
+          prefs,
+          probeEvenWithSystemProxy: true,
+        );
+        unawaited(ProxyConfig.shared.probeFuture!
+            .then((_) {}, onError: (_) {}));
+      }
+      await SystemProxy.refreshInto(ProxyConfig.shared);
     } catch (_) {
       // best-effort: 偵測失敗就用目前已知的設定繼續.
     } finally {
@@ -374,9 +396,11 @@ class AppState extends ChangeNotifier {
     await ensureProxyDetected();
   }
 
-  /// 代理診斷行 (v1.4.4): 登錄頁頁尾與設定頁代理區共用,
-  /// 顯示偵測到的代理 (來源: 系統 / 已探測 / 無)、模式與啟用狀態,
-  /// 下次出問題一張截圖就能診斷. 偵測完成後經 notifyListeners 更新.
+  /// 代理診斷行 (v1.4.4, v1.4.5 備援端口一併顯示): 登錄頁頁尾與設定頁
+  /// 代理區共用, 顯示偵測到的代理 (來源: 系統 / 已探測 / 無)、模式
+  /// 與啟用狀態, 下次出問題一張截圖就能診斷. 偵測完成後經
+  /// notifyListeners 更新. 系統代理之外還探測到本機端口時一併顯示
+  /// (備援已就緒), 下次代理失敗的截圖能看到整條備援鏈.
   String proxyStatusText() {
     final c = ProxyConfig.shared;
     if (!c.enabled) return t('proxyDiagOff');
@@ -385,6 +409,14 @@ class AppState extends ChangeNotifier {
           params: {'host': c.host, 'port': '${c.port}'});
     }
     if (c.systemHost != null && c.systemPort != null) {
+      if (c.probedPort != null) {
+        return t('proxyDiagAutoSystemProbed', params: {
+          'host': c.systemHost!,
+          'port': '${c.systemPort!}',
+          'probedHost': '127.0.0.1',
+          'probedPort': '${c.probedPort!}',
+        });
+      }
       return t('proxyDiagAutoSystem',
           params: {'host': c.systemHost!, 'port': '${c.systemPort!}'});
     }
@@ -397,13 +429,19 @@ class AppState extends ChangeNotifier {
     return t('proxyDiagAutoNone');
   }
 
-  /// 最近一次請求實際走的路徑 (v1.4.4, 診斷用):
-  /// 未發過請求時回 ''; 直連 / 經代理 / 代理失敗後直連重試三種.
+  /// 最近一次請求實際走的路徑 (v1.4.4, v1.4.5 備援鏈全列出, 診斷用):
+  /// 未發過請求時回 ''; 單一路徑時: 直連 / 經代理 / 代理失敗後直連
+  /// 重試三種; 備援鏈走過多跳時列出整條鏈 (如 經代理 127.84.9.12:41825
+  /// → 經代理 127.0.0.1:41825 → 直連), 不再只顯示最後一跳.
   /// 代理失敗時回傳的文案會附在登錄錯誤與網路診斷後面,
   /// 不讓直連的 DNS 錯誤掩蓋真正的代理失敗.
   String proxyRouteText() {
     final c = ProxyConfig.shared;
     if (!c.lastRouteKnown) return '';
+    final chain = c.lastAttemptChain;
+    if (chain.length > 1) {
+      return chain.map(_routeHopText).join(' → ');
+    }
     final host = c.lastRouteHost;
     final port = c.lastRoutePort;
     if (host == null || port == null) return t('proxyRouteDirect');
@@ -412,6 +450,23 @@ class AppState extends ChangeNotifier {
           params: {'host': host, 'port': '$port'});
     }
     return t('proxyRouteProxy', params: {'host': host, 'port': '$port'});
+  }
+
+  /// 嘗試鏈中的一跳轉診斷文字 (v1.4.5): 'PROXY host:port' ->
+  /// 經代理 host:port; 'DIRECT' -> 直連; 未知格式原樣顯示.
+  String _routeHopText(String entry) {
+    if (entry == 'DIRECT') return t('proxyRouteDirect');
+    if (entry.startsWith('PROXY ')) {
+      final target = entry.substring('PROXY '.length);
+      final colon = target.lastIndexOf(':');
+      if (colon > 0) {
+        return t('proxyRouteProxy', params: {
+          'host': target.substring(0, colon),
+          'port': target.substring(colon + 1),
+        });
+      }
+    }
+    return entry;
   }
 
   /// 最近一次請求是否代理失敗後直連重試過 (v1.4.4, 登錄頁錯誤提示用).
