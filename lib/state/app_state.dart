@@ -9,6 +9,7 @@ import '../services/auth_models.dart';
 import '../services/device_info.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
+import '../services/proxy_client.dart';
 import '../services/update_checker.dart';
 
 /// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
@@ -243,6 +244,9 @@ class AppState extends ChangeNotifier {
     saveRecent = prefs.getBool(_kSaveRecent) ?? true;
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
+    // 本機代理設定 (v1.4.2): 讀入共用實例 (原地更新, 引用不變),
+    // 之後每次請求都即時讀它, 改完立即生效, 不用重啟 App.
+    ProxyConfig.shared.loadFrom(ProxyConfig.fromPrefs(prefs));
     notifyListeners();
   }
 
@@ -285,6 +289,30 @@ class AppState extends ChangeNotifier {
         (url == null || url.trim().isEmpty) ? null : url.trim();
     await _save(prefs);
     notifyListeners();
+  }
+
+  /// 本機代理設定 (v1.4.2): 共用實例, 讀寫都走這裡.
+  /// 原地更新 + 持久化, ProxyHttpClient 每次請求即時讀共用實例,
+  /// 改完後續請求立即生效, 不用重啟 App.
+  ProxyConfig get proxyConfig => ProxyConfig.shared;
+
+  Future<void> setProxyEnabled(bool value, SharedPreferences prefs) async {
+    ProxyConfig.shared.enabled = value;
+    await ProxyConfig.shared.save(prefs);
+    notifyListeners();
+  }
+
+  Future<void> setProxyHost(String host, SharedPreferences prefs) async {
+    final h = host.trim();
+    ProxyConfig.shared.host =
+        h.isEmpty ? ProxyConfig.defaultHost : h;
+    await ProxyConfig.shared.save(prefs);
+  }
+
+  Future<void> setProxyPort(int port, SharedPreferences prefs) async {
+    if (port < 1 || port > 65535) return;
+    ProxyConfig.shared.port = port;
+    await ProxyConfig.shared.save(prefs);
   }
 
   /// 后端用户注册: POST /api/v1/auth/register (带设备头).
