@@ -1,10 +1,12 @@
-// 本機代理 HTTP 客戶端 (v1.4.2).
+// 本機代理 HTTP 客戶端 (v1.4.2, v1.4.3 改為自動跟隨系統代理).
 //
 // 背景: 國內直連境外域名常解析失敗 (Failed host lookup), 而瀏覽器走
-// Clash 等本機代理可以連通. 本客戶端讓 App 的全部 HTTP 請求預設走
-// 手機上的本機代理 (127.0.0.1:7890); 代理連不上時重試一次直連,
-// 僅一次, 不循環. Web 平台沒有 dart:io, 由瀏覽器自己處理代理,
-// 直接用 http.Client(), 見 proxy_client_stub.dart.
+// Clash 等本機代理可以連通. v1.4.2 寫死 127.0.0.1:7890, 在系統代理
+// 不在該端口的手機上失效; v1.4.3 預設 auto, 經 MethodChannel 讀
+// Android 系統代理 (見 system_proxy.dart), 跟瀏覽器行為一致,
+// VPN 開著就能查; 手動模式仍可用自填主機/端口. 代理連不上時重試
+// 一次直連, 僅一次, 不循環. Web 平台沒有 dart:io, 由瀏覽器自己
+// 處理代理, 直接用 http.Client(), 見 proxy_client_stub.dart.
 // 設定存在 SharedPreferences, AppState 在 load() 時讀入共用實例
 // (ProxyConfig.shared); 每次請求都即時讀設定, 改完立即生效,
 // 不用重啟 App. 單元測試傳入自己的 ProxyConfig, 不碰共用實例.
@@ -15,11 +17,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'proxy_client_platform.dart' as platform;
 
+/// 代理模式 (v1.4.3): auto 跟隨 Android 系統代理 (VPN 開著就能查,
+/// 跟瀏覽器行為一致, 預設); manual 用使用者手動填的主機/端口.
+enum ProxyMode { auto, manual }
+
 /// 本機代理設定 (存在 SharedPreferences).
 class ProxyConfig {
   static const String keyEnabled = 'proxy_enabled';
   static const String keyHost = 'proxy_host';
   static const String keyPort = 'proxy_port';
+  static const String keyMode = 'proxy_mode';
 
   static const String defaultHost = '127.0.0.1';
   static const int defaultPort = 7890;
@@ -29,41 +36,67 @@ class ProxyConfig {
   static final ProxyConfig shared = ProxyConfig();
 
   bool enabled;
+  ProxyMode mode;
   String host;
   int port;
 
+  /// 偵測到的系統代理 (v1.4.3): 只放記憶體, 不持久化, 由
+  /// SystemProxy.refreshInto() 寫入; 無代理時為 null.
+  String? systemHost;
+  int? systemPort;
+
   ProxyConfig({
     this.enabled = true,
+    this.mode = ProxyMode.auto,
     this.host = defaultHost,
     this.port = defaultPort,
+    this.systemHost,
+    this.systemPort,
   });
 
   factory ProxyConfig.fromPrefs(SharedPreferences prefs) => ProxyConfig(
         enabled: prefs.getBool(keyEnabled) ?? true,
+        mode: prefs.getString(keyMode) == 'manual'
+            ? ProxyMode.manual
+            : ProxyMode.auto,
         host: prefs.getString(keyHost) ?? defaultHost,
         port: prefs.getInt(keyPort) ?? defaultPort,
       );
 
   /// 把另一實例的值寫入本實例 (AppState.load 用, 保持引用不變,
   /// 已建立的 ProxyHttpClient 不用重建).
+  /// systemHost/systemPort 不從 prefs 讀, 保持現值 (由 refreshInto 寫入).
   void loadFrom(ProxyConfig other) {
     enabled = other.enabled;
+    mode = other.mode;
     host = other.host;
     port = other.port;
   }
 
   Future<void> save(SharedPreferences prefs) async {
     await prefs.setBool(keyEnabled, enabled);
+    await prefs.setString(
+      keyMode,
+      mode == ProxyMode.manual ? 'manual' : 'auto',
+    );
     await prefs.setString(keyHost, host);
     await prefs.setInt(keyPort, port);
   }
 }
 
 /// dart:io HttpClient 的 findProxy 回傳值 (純函數, 可單測):
-/// 啟用時走本機代理, 關閉時直連.
+/// - 關閉 -> DIRECT.
+/// - manual -> PROXY 手動主機:端口 (預設 127.0.0.1:7890).
+/// - auto -> 有系統代理就 PROXY 系統主機:端口, 沒有就 DIRECT.
 String proxyForUri(ProxyConfig config, Uri uri) {
   if (!config.enabled) return 'DIRECT';
-  return 'PROXY ${config.host}:${config.port}';
+  if (config.mode == ProxyMode.manual) {
+    return 'PROXY ${config.host}:${config.port}';
+  }
+  final host = config.systemHost;
+  final port = config.systemPort;
+  if (host == null || host.isEmpty || port == null) return 'DIRECT';
+  return 'PROXY $host:$port';
 }
 
 /// 預設走本機代理的 HTTP 客戶端 (http.BaseClient).

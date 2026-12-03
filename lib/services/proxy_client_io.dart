@@ -44,7 +44,13 @@ class _ProxiedIoClient extends http.BaseClient {
     return http.StreamedResponse(
       ioRes,
       ioRes.statusCode,
-      contentLength: ioRes.contentLength,
+      // 後端 (Render 經 Cloudflare) 回覆是 chunked、無 Content-Length,
+      // 此時 ioRes.contentLength 為 -1; http 包遇到 -1 會拋
+      // ArgumentError, 所以負值改傳 null (未知長度).
+      // 後端 (Render 經 Cloudflare) 回覆是 chunked、無 Content-Length,
+      // 此時 ioRes.contentLength 為 -1; http 包遇到 -1 會拋
+      // ArgumentError, 所以負值改傳 null (未知長度).
+      contentLength: ioRes.contentLength < 0 ? null : ioRes.contentLength,
       request: request,
       headers: headers,
       isRedirect: ioRes.isRedirect,
