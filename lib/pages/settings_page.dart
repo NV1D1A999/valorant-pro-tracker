@@ -24,16 +24,22 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _backendUrlController = TextEditingController();
+  final _proxyHostController = TextEditingController();
+  final _proxyPortController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _backendUrlController.text = widget.state.backendBaseUrl ?? '';
+    _proxyHostController.text = widget.state.proxyConfig.host;
+    _proxyPortController.text = '${widget.state.proxyConfig.port}';
   }
 
   @override
   void dispose() {
     _backendUrlController.dispose();
+    _proxyHostController.dispose();
+    _proxyPortController.dispose();
     super.dispose();
   }
 
@@ -338,6 +344,71 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // 本機代理 (v1.4.2): 全部 HTTP 請求預設走手機上的 Clash 等
+                // 本機代理, 解決國內無法解析伺服器地址的問題; 關閉則
+                // 直接連線. 變更即時儲存並生效, 不用重啟 App.
+                VCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _sectionTitle(Icons.vpn_lock, st.t('proxyTitle')),
+                      const SizedBox(height: 8),
+                      Text(
+                        st.t('proxyDesc'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.6,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      SwitchListTile(
+                        value: st.proxyConfig.enabled,
+                        onChanged: (v) async {
+                          await st.setProxyEnabled(v, widget.prefs);
+                        },
+                        title: Text(st.t('proxyEnabled')),
+                        activeColor: AppTheme.valorantRed,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      if (st.proxyConfig.enabled) ...[
+                        TextField(
+                          controller: _proxyHostController,
+                          autocorrect: false,
+                          decoration: InputDecoration(
+                            hintText: st.t('proxyHost'),
+                          ),
+                          onChanged: (v) async {
+                            await st.setProxyHost(v, widget.prefs);
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _proxyPortController,
+                          autocorrect: false,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            hintText: st.t('proxyPort'),
+                          ),
+                          onChanged: (v) async {
+                            final port = int.tryParse(v.trim());
+                            if (port != null) {
+                              await st.setProxyPort(port, widget.prefs);
+                            }
+                          },
+                          onSubmitted: (v) {
+                            // 無效輸入時恢復成已儲存的值.
+                            final port = int.tryParse(v.trim());
+                            if (port == null || port < 1 || port > 65535) {
+                              _proxyPortController.text =
+                                  '${st.proxyConfig.port}';
+                            }
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 // 网络诊断 (v1.1): 最后一次请求的错误类型 + 耗时 + 尝试次数,
                 // 仅存本机, 方便用户截图排查; 无请求记录时显示“暂无请求记录”.
                 VCard(
@@ -425,7 +496,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.1',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.2',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
