@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
+import '../services/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -55,9 +56,27 @@ class _SearchPageState extends State<SearchPage> {
         .searchPlayer(input, widget.state.region, widget.prefs);
     if (!mounted) return;
     if (ok) {
+      // v1.4.5: 玩家页按身份 + 数据快照打开, 自持本页数据;
+      // 搜索刚查到的档案 (含 puuid) 直接作快照, 不重复查询.
+      final prof = widget.state.profile;
+      final identity = PlayerIdentity.fromRiotId(
+        input,
+        puuid: (prof != null && prof.puuid.isNotEmpty) ? prof.puuid : null,
+      );
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => PlayerPage(state: widget.state, prefs: widget.prefs),
+          builder: (_) => PlayerPage(
+            state: widget.state,
+            prefs: widget.prefs,
+            identity: identity,
+            initialData: prof == null
+                ? null
+                : PlayerPageData(
+                    profile: prof,
+                    matches: widget.state.matches,
+                    stats: widget.state.stats,
+                  ),
+          ),
         ),
       );
     }
