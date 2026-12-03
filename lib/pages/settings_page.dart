@@ -4,10 +4,15 @@ import '../l10n/localization.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'account_page.dart';
+import 'auth_page.dart';
+import 'forgot_password_page.dart';
+import 'vip_page.dart';
 
-/// 设置页 (v1.2): 11 种语言独立选择 (三种中文分开)、默认地区、
-/// 后端地址与后端账号登录 (查询统一走云端后端, 不再提供本机 Key 入口)、
-/// 网络诊断、缓存清理、关于/隐私 (无 IP、无实时状态).
+/// 设置页 (v1.4): 11 种语言独立选择 (三种中文分开)、默认地区、
+/// 后端地址与后端账号登录 (邮箱+密码+验证码, 查询统一走云端后端,
+/// 不再提供本机 Key 入口)、网络诊断、缓存清理、关于/隐私
+/// (无 IP、无实时状态).
 class SettingsPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -19,9 +24,6 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _backendUrlController = TextEditingController();
-  final _backendEmailController = TextEditingController();
-  final _backendPasswordController = TextEditingController();
-  bool _backendObscure = true;
 
   @override
   void initState() {
@@ -32,9 +34,19 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     _backendUrlController.dispose();
-    _backendEmailController.dispose();
-    _backendPasswordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openAuth({required bool startRegister}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AuthPage(
+          state: widget.state,
+          prefs: widget.prefs,
+          startRegister: startRegister,
+        ),
+      ),
+    );
   }
 
   @override
@@ -84,6 +96,59 @@ class _SettingsPageState extends State<SettingsPage> {
                           dense: true,
                         );
                       }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // VIP 会员 (v1.3): 套餐/权益/开通均走后端, 销售关闭时页内提示.
+                VCard(
+                  accentTop: true,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => VipPage(
+                            state: widget.state, prefs: widget.prefs),
+                      ),
+                    );
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color:
+                              AppTheme.valorantRed.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: AppTheme.valorantRed.withOpacity(0.5)),
+                        ),
+                        child: const Icon(Icons.diamond_outlined,
+                            color: AppTheme.valorantRed),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(st.t('vipTitle'),
+                                style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 4),
+                            Text(
+                              st.quotaPlan == 'pro'
+                                  ? st.t('vipProPlan')
+                                  : st.t('vipFreePlan'),
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right,
+                          color: AppTheme.textSecondary),
                     ],
                   ),
                 ),
@@ -188,7 +253,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       if (st.useBackend) ...[
                         const SizedBox(height: 12),
-                        if (st.backendLoggedIn)
+                        if (st.backendLoggedIn) ...[
                           Row(
                             children: [
                               const Icon(Icons.check_circle,
@@ -196,11 +261,33 @@ class _SettingsPageState extends State<SettingsPage> {
                                   color: AppTheme.defenseGreen),
                               const SizedBox(width: 6),
                               Expanded(
-                                child: Text(st.t('backendLoggedIn'),
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary)),
+                                child: Text(
+                                  st.currentEmail ?? st.t('backendLoggedIn'),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textSecondary),
+                                ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => AccountPage(
+                                            state: widget.state,
+                                            prefs: widget.prefs),
+                                      ),
+                                    );
+                                  },
+                                  child: Text(st.t('accountTitle')),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               OutlinedButton(
                                 onPressed: () async {
                                   await st.backendLogout(widget.prefs);
@@ -208,55 +295,41 @@ class _SettingsPageState extends State<SettingsPage> {
                                 child: Text(st.t('backendLogout')),
                               ),
                             ],
-                          )
-                        else ...[
-                          TextField(
-                            controller: _backendEmailController,
-                            autocorrect: false,
-                            keyboardType: TextInputType.emailAddress,
-                            decoration: InputDecoration(
-                              hintText: st.t('backendEmailHint'),
-                            ),
+                          ),
+                        ] else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  onPressed: () =>
+                                      _openAuth(startRegister: false),
+                                  child: Text(st.t('authLogin')),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () =>
+                                      _openAuth(startRegister: true),
+                                  child: Text(st.t('authRegister')),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 8),
-                          TextField(
-                            controller: _backendPasswordController,
-                            obscureText: _backendObscure,
-                            autocorrect: false,
-                            decoration: InputDecoration(
-                              hintText: st.t('backendPasswordHint'),
-                              suffixIcon: IconButton(
-                                icon: Icon(
-                                  _backendObscure
-                                      ? Icons.visibility
-                                      : Icons.visibility_off,
-                                  color: AppTheme.textSecondary,
-                                ),
-                                onPressed: () => setState(
-                                    () => _backendObscure = !_backendObscure),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: () async {
-                                final err = await st.backendLogin(
-                                  _backendEmailController.text,
-                                  _backendPasswordController.text,
-                                  widget.prefs,
-                                );
-                                _backendPasswordController.clear();
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(err ??
-                                        st.t('backendLoggedIn')),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ForgotPasswordPage(
+                                        state: widget.state,
+                                        prefs: widget.prefs),
                                   ),
                                 );
                               },
-                              child: Text(st.t('backendLogin')),
+                              child: Text(st.t('authForgot')),
                             ),
                           ),
                         ],
@@ -352,7 +425,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.2.0',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.0',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),

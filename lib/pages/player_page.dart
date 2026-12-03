@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/acs_chart.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import 'history_page.dart';
@@ -73,6 +74,10 @@ class PlayerPage extends StatelessWidget {
                 );
               }
               final stats = st.stats;
+              // 近 10 场 ACS (时间顺序旧 -> 新, 只取最近 10 场).
+              final acsRecent = stats.acsTrend.length > 10
+                  ? stats.acsTrend.sublist(stats.acsTrend.length - 10)
+                  : stats.acsTrend;
               final width = MediaQuery.of(context).size.width;
               final isDesktop = width > 1024;
               return SingleChildScrollView(
@@ -359,6 +364,17 @@ class PlayerPage extends StatelessWidget {
                             values: stats.kdTrend,
                             title: st.t('kdTrend'),
                             unit: st.t('kd'),
+                            noDataLabel: st.t('noChartData'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // 近 10 场 ACS 趋势 (v1.4, fl_chart): 只用已有比赛的
+                        // 真实 ACS 数据, 无数据时显示「暂无数据」, 不编造曲线.
+                        VCard(
+                          child: AcsChart(
+                            acsValues:
+                                acsRecent.map((v) => v.round()).toList(),
+                            title: st.t('acsTrendTitle'),
                             noDataLabel: st.t('noChartData'),
                           ),
                         ),
