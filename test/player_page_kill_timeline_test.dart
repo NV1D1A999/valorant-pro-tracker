@@ -249,8 +249,15 @@ void main() {
   });
 
   group('PlayerPage per-page state', () {
-    PlayerProfile profile(String name, String tag, String puuid) =>
-        PlayerProfile(name: name, tag: tag, puuid: puuid, accountLevel: 100);
+    PlayerProfile profile(String name, String tag, String puuid,
+            {SeasonStats? season}) =>
+        PlayerProfile(
+            name: name,
+            tag: tag,
+            puuid: puuid,
+            accountLevel: 100,
+            currentSeasonId: season?.seasonId,
+            currentSeason: season);
 
     MatchSummary match(String map, String agent) => MatchSummary(
           matchId: 'match-$map',
@@ -270,7 +277,11 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final state = AppState();
       final aliceData = PlayerPageData(
-        profile: profile('Alice', '1111', 'puuid-a'),
+        // v1.4.6 (Bug #2): Alice 的当前赛季胜率是 60.0% (6/10),
+        // 与总胜率 80.0% 不同 — 赛季胜率卡必须显示 60.0%,
+        // 不再重复总胜率.
+        profile: profile('Alice', '1111', 'puuid-a',
+            season: const SeasonStats(seasonId: 's1', wins: 6, games: 10)),
         matches: [match('Ascent', 'Jett')],
         stats: const PlayerStats(
             winRate: 0.8, totalMatches: 5, wins: 4, losses: 1, avgKd: 1.5),
@@ -296,7 +307,10 @@ void main() {
       await tester.pumpAndSettle();
       // A 页: Alice 的数据.
       expect(find.text('Alice'), findsOneWidget);
-      expect(find.text('80.0%'), findsNWidgets(2)); // 胜率卡 + 赛季胜率卡
+      // v1.4.6: 总胜率 80.0% 只出现一次 (胜率卡); 赛季胜率卡显示
+      // 当前赛季的 60.0%, 不再重复总胜率.
+      expect(find.text('80.0%'), findsOneWidget);
+      expect(find.text('60.0%'), findsOneWidget);
       expect(find.text('Ascent'), findsOneWidget);
       expect(find.text('Bob'), findsNothing);
 
@@ -315,8 +329,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       // B 页: Bob 的数据, 看不到 Alice.
+      // Bob 无当前赛季数据: 总胜率 20.0% 只出现一次, 赛季胜率卡为暂无数据.
       expect(find.text('Bob'), findsOneWidget);
-      expect(find.text('20.0%'), findsNWidgets(2));
+      expect(find.text('20.0%'), findsOneWidget);
       expect(find.text('Bind'), findsOneWidget);
       expect(find.text('Alice'), findsNothing);
       expect(find.text('Ascent'), findsNothing);
@@ -325,7 +340,8 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('Alice'), findsOneWidget);
-      expect(find.text('80.0%'), findsNWidgets(2));
+      expect(find.text('80.0%'), findsOneWidget);
+      expect(find.text('60.0%'), findsOneWidget);
       expect(find.text('Ascent'), findsOneWidget);
       expect(find.text('Bob'), findsNothing);
 
