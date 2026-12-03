@@ -1,10 +1,15 @@
-// 系統代理讀取 (v1.4.3).
+// 系統代理讀取 (v1.4.3, v1.4.4 修正說明).
 //
-// 背景: 1.4.2 把代理寫死成 127.0.0.1:7890, 但使用者手機上的 Clash
-// 系統代理在別的端口, 該端口沒人聽, 代理失敗後直連又因本地 DNS
-// 污染失敗; 而瀏覽器 (Chrome) 走 Clash 設定的系統代理就能通.
-// 本檔案經 Android MethodChannel 讀 ProxySelector 選出的系統代理,
-// 讓 App 行為跟瀏覽器一樣: VPN 開著就能查, 不用手動設端口.
+// 背景: 1.4.2 把代理寫死成 127.0.0.1:7890, 但使用者手機上的代理
+// 在別的端口, 該端口沒人聽, 代理失敗後直連又因本地 DNS 污染失敗.
+// 本檔案經 Android MethodChannel 讀 ProxySelector 選出的系統代理.
+//
+// 重要澄清 (v1.4.4, 已驗證): 系統代理是 OS / Wi-Fi 設定提供的代理,
+// Clash VPN (TUN) 模式並不會設定系統代理 —— 它在 IP 層攔截流量,
+// ProxySelector 會回 DIRECT. 但實測本機上 ProxySelector 確實回了
+// 可用的代理 (TRACKER 1.4.3 在該手機上能查), 所以系統代理仍是
+// auto 模式的首選; 只有它回空時, 才由 proxy_probe.dart 探測本機
+// 常用端口作備援, 探測絕不在已有系統代理時執行.
 //
 // 安全: Web 平台直接回 null; 任何異常 (含 MissingPluginException、
 // 超時 2 秒) 一律回 null, 絕不拋錯. 讀到的值只放 ProxyConfig 的
