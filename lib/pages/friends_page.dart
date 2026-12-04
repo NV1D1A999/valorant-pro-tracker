@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/models.dart';
+import '../services/time_format.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
@@ -53,6 +54,8 @@ class _FriendsPageState extends State<FriendsPage> {
 
   String _fmtDate(DateTime? d) {
     if (d == null) return '—';
+    // v1.4.10: 后端 ISO 时间是 UTC, 转北京时间再显示; 本地时间原样.
+    d = toShanghai(d);
     return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
