@@ -900,10 +900,29 @@ class AppState extends ChangeNotifier {
     matchesLoadingMore = false;
   }
 
-  void _addRecent(String riotId, SharedPreferences prefs) {
+  /// 最近查询条目格式 (v1.4.12): "RiotID#tag" 或 "RiotID#tag|cardUuid".
+  /// 旧版只存 Riot ID, 无 '|' 的条目解析后 cardId 为 null, 照常显示占位图,
+  /// 不编造卡面.
+  static String recentRiotId(String entry) {
+    final i = entry.indexOf('|');
+    return i < 0 ? entry : entry.substring(0, i);
+  }
+
+  static String? recentCardId(String entry) {
+    final i = entry.indexOf('|');
+    if (i < 0) return null;
+    final id = entry.substring(i + 1).trim();
+    return id.isEmpty ? null : id;
+  }
+
+  void _addRecent(String riotId, SharedPreferences prefs, {String? cardId}) {
     if (!saveRecent) return;
-    recentSearches.remove(riotId);
-    recentSearches.insert(0, riotId);
+    // 同一 Riot ID 只留一条 (新卡面覆盖旧条目, 旧无卡面条目也被替换).
+    recentSearches.removeWhere((e) => recentRiotId(e) == riotId);
+    final entry = (cardId == null || cardId.trim().isEmpty)
+        ? riotId
+        : '$riotId|${cardId.trim()}';
+    recentSearches.insert(0, entry);
     if (recentSearches.length > 10) {
       recentSearches = recentSearches.sublist(0, 10);
     }
@@ -1147,7 +1166,7 @@ class AppState extends ChangeNotifier {
 
   PlayerPageData _toPageData(LightProfileResult r, String riotId,
       SharedPreferences prefs) {
-    _addRecent(riotId, prefs);
+    _addRecent(riotId, prefs, cardId: r.profile.cardId);
     // Phase 3: 轻量档案同样含当前 RR, 成功取到即记一条 RR 快照.
     unawaited(_recordRrSnapshot(r.profile, prefs));
     return PlayerPageData(
@@ -1336,7 +1355,7 @@ class AppState extends ChangeNotifier {
         quotaTotal = result.quota!.total;
         quotaPlan = result.quota!.plan;
       }
-      _addRecent(riotId, prefs);
+      _addRecent(riotId, prefs, cardId: result.profile.cardId);
       return true;
     } on HenrikException catch (e) {
       lastError = e;
