@@ -160,9 +160,7 @@ class _TacticsPageState extends State<TacticsPage> {
                       Expanded(
                         child: ClipRRect(
                           borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-                          child: m.splashUrl.isEmpty
-                              ? Image.network(m.minimapUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())
-                              : Image.network(m.splashUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink()),
+                          child: _MapThumb(map: m),
                         ),
                       ),
                       Padding(
@@ -535,6 +533,68 @@ class _TacticsPageState extends State<TacticsPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 战术地图选择缩略图 (v2.0.1): 主图用小地图 (displayIcon, 约 27KB,
+//  打开快; 之前主图是 2.3MB 的 splash 大图, 8 张同时加载卡死,
+//  失败时直接空白). 失败时回退 splash 大图, 再失败显示地图图标,
+//  绝不留空白/破图. 加载中有转圈占位. 图片走 Image.network 内存缓存.
+class _MapThumb extends StatefulWidget {
+  const _MapThumb({required this.map});
+  final TacticsMapInfo map;
+
+  @override
+  State<_MapThumb> createState() => _MapThumbState();
+}
+
+class _MapThumbState extends State<_MapThumb> {
+  // 0: 小地图, 1: splash 大图, 2: 图标回退.
+  var _stage = 0;
+
+  void _nextStage() {
+    if (mounted) setState(() => _stage++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.map.thumbUrlForAttempt(_stage);
+    if (url == null) {
+      return Container(
+        color: AppTheme.bgSecondary,
+        child: const Center(
+          child: Icon(Icons.map, size: 28, color: AppTheme.textMuted),
+        ),
+      );
+    }
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      loadingBuilder: (context, child, progress) =>
+          progress == null ? child : const _ThumbLoading(),
+      errorBuilder: (context, _, __) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _nextStage());
+        return const _ThumbLoading();
+      },
+    );
+  }
+}
+
+class _ThumbLoading extends StatelessWidget {
+  const _ThumbLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppTheme.bgSecondary,
+      child: const Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
         ),
       ),
     );
