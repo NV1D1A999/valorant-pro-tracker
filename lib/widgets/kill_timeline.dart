@@ -64,7 +64,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
                 child: Text(
                   '${t('killTimeline')} (${widget.kills.length})',
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800),
+                      fontSize: 14, fontWeight: FontWeight.w400),
                 ),
               ),
               if (_hasFilter)
@@ -134,7 +134,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
                       filtered, _playerFilter!);
                   return Row(
                     children: [
-                      _badge(t('timelineKill'), AppTheme.valorantRed),
+                      _badge(t('timelineKill'), AppTheme.primaryYellow),
                       const SizedBox(width: 4),
                       Text('${counts.kills}',
                           style: AppTheme.num(13)),
@@ -288,7 +288,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
       KillTimelineTranslator t, ({bool isKill, bool isDeath}) rel) {
     final chips = <Widget>[];
     if (rel.isKill) {
-      chips.add(_badge(t('timelineKill'), AppTheme.valorantRed));
+      chips.add(_badge(t('timelineKill'), AppTheme.primaryYellow));
     }
     if (rel.isDeath) {
       chips.add(_badge(t('timelineDeath'), AppTheme.textSecondary));
@@ -316,8 +316,8 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
         ),
         child: Text(label,
             style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
                 color: color)),
       ),
     );
@@ -340,8 +340,8 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
         label,
         style: const TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: AppTheme.valorantRed,
+          fontWeight: FontWeight.w400,
+          color: AppTheme.primaryYellow,
         ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
