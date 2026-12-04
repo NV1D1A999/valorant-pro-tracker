@@ -26,17 +26,24 @@ int? roundsPlayedFromTeams(int? redWon, int? blueWon) {
 }
 
 /// 单个特工的出场 + 胜率聚合.
+/// v2.0.2: 胜率 = 胜场 / 有胜负场次 (decided), 与总胜率同一口径;
+/// 无有胜负场次时 winRate 为 null (界面显示暂无数据), 绝不把未知
+/// 结果当成败场读成 0%. matches 仍为总出场数 (含胜负未知的场次).
 class AgentWinRate {
   final String agent;
   final int matches;
   final int wins;
+  final int losses;
+  final int decided;
   const AgentWinRate({
     required this.agent,
     required this.matches,
     required this.wins,
+    this.losses = 0,
+    this.decided = 0,
   });
 
-  double? get winRate => matches > 0 ? wins / matches : null;
+  double? get winRate => decided > 0 ? wins / decided : null;
 }
 
 /// 按对局列表聚合每名特工的场次与胜场 (只计 won != null 的胜负).
@@ -44,15 +51,29 @@ class AgentWinRate {
 List<AgentWinRate> agentWinRates(List<MatchSummary> matches) {
   final played = <String, int>{};
   final won = <String, int>{};
+  final lost = <String, int>{};
+  final decided = <String, int>{};
   for (final m in matches) {
     final agent = m.agentName;
     if (agent == null || agent.isEmpty) continue;
     played[agent] = (played[agent] ?? 0) + 1;
-    if (m.won == true) won[agent] = (won[agent] ?? 0) + 1;
+    if (m.won != null) {
+      decided[agent] = (decided[agent] ?? 0) + 1;
+      if (m.won == true) {
+        won[agent] = (won[agent] ?? 0) + 1;
+      } else {
+        lost[agent] = (lost[agent] ?? 0) + 1;
+      }
+    }
   }
   final out = played.entries
-      .map((e) =>
-          AgentWinRate(agent: e.key, matches: e.value, wins: won[e.key] ?? 0))
+      .map((e) => AgentWinRate(
+            agent: e.key,
+            matches: e.value,
+            wins: won[e.key] ?? 0,
+            losses: lost[e.key] ?? 0,
+            decided: decided[e.key] ?? 0,
+          ))
       .toList();
   out.sort((a, b) {
     final byMatches = b.matches.compareTo(a.matches);
