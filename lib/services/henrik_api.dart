@@ -588,12 +588,12 @@ class HenrikApi {
 
   /// 经后端代理查询: POST {baseUrl}/api/v1/query.
   /// 后端返回 {data: <Henrik 完整响应体>}; 这里返回 Henrik 响应体本身,
-  /// 与直连 _get 的返回约定一致. 后端错误码映射:
-  /// 401 -> unauthorized (未登录/Token 失效), 403 免费次数用完 ->
-  /// rateLimited, 404 -> notFound, 503 未配 Key -> server.
-  /// 注意: 403 的 kind 统一为 rateLimited, 但 statusCode 保留真实值,
-  /// 守卫拒绝 (COMPLETED_LOOKUP_REQUIRED, 403) 的调用方一律按
-  /// statusCode == 403 判断回退, 不按 kind 判断.
+  /// 与直连 _get 的返回约定一致. 后端错误码映射 (v1.4.10):
+  /// 401 -> unauthorized (未登录/Token 失效), 403 免费次数用完
+  /// (FREE_DAILY_*) -> rateLimited, 403 守卫拒绝
+  /// (COMPLETED_LOOKUP_REQUIRED) -> forbidden, 404 -> notFound,
+  /// 429 -> rateLimited (带 Retry-After), 503 未配 Key -> server.
+  /// 调用方判断回退一律按 statusCode == 403, 不按 kind 判断.
   Future<Map<String, dynamic>> _getViaBackend(String path,
       {Map<String, String>? query}) async {
     final body = _backendBodyFor(path, query);
@@ -704,8 +704,13 @@ class HenrikApi {
           kind = HenrikErrorKind.unauthorized;
           retryAfter = null;
         case 403:
-          // 后端 403 主要为免费每日次数用完 (FREE_DAILY_QUOTA_EXCEEDED).
-          kind = HenrikErrorKind.rateLimited;
+          // v1.4.10: 403 不再一律冒充限流 — 免费次数用完
+          // (FREE_DAILY_*) 仍算限流 (UI 按 FREE_DAILY 显示配额文案);
+          // 守卫拒绝 (COMPLETED_LOOKUP_REQUIRED 等) 是权限问题,
+          // 归 forbidden, 界面显示「需要先完整查询一次」.
+          kind = (code != null && code.contains('FREE_DAILY'))
+              ? HenrikErrorKind.rateLimited
+              : HenrikErrorKind.forbidden;
           retryAfter = null;
         case 404:
           kind = HenrikErrorKind.notFound;
@@ -1237,9 +1242,11 @@ class HenrikApi {
           kind = HenrikErrorKind.unauthorized;
           retryAfter = null;
         case 403:
-          // 403 主要为免费每日 5 次完整查询用完 (FREE_DAILY_LIMIT_REACHED)
-          // 或附属调用缺已完成查询 (COMPLETED_LOOKUP_REQUIRED).
-          kind = HenrikErrorKind.rateLimited;
+          // v1.4.10: 同 _postQueryBody — 免费次数用完 (FREE_DAILY_*)
+          // 仍算限流; 守卫拒绝 (COMPLETED_LOOKUP_REQUIRED) 归 forbidden.
+          kind = (code != null && code.contains('FREE_DAILY'))
+              ? HenrikErrorKind.rateLimited
+              : HenrikErrorKind.forbidden;
           retryAfter = null;
         case 404:
           kind = HenrikErrorKind.notFound;
@@ -1578,6 +1585,57 @@ class HenrikApi {
     return null;
   }
 
+  /// 击杀位置 (v1.4.10, 回合事件击杀距离): 击杀者坐标取
+  /// player_locations_on_kill[] 里 killer_puuid 的那条 (location {x,y}
+  /// 或平铺 x/y, 键名 player_puuid / puuid 两种都认); 受害者死亡坐标取
+  /// victim_death_location / death_location {x,y}, 再兜底
+  /// victim 对象内的 death_location, 最后兜底 player_locations_on_kill[]
+  /// 里 victim_puuid 的那条. 任一坐标缺失时对应项为 null, 不编造.
+  /// 返回 (killerX, killerY, victimX, victimY).
+  static ({int? kx, int? ky, int? vx, int? vy}) _readKillLocations(
+      Map<String, dynamic> ke, String killerPuuid, String victimPuuid) {
+    int? kx;
+    int? ky;
+    int? vx;
+    int? vy;
+    // 位置点可能是 {x, y} 或 {location: {x, y}}.
+    (int?, int?) readPoint(dynamic raw) {
+      final m = _asMap(raw);
+      if (m == null) return (null, null);
+      final inner = _asMap(m['location']) ?? m;
+      return (_asNum(inner['x'])?.toInt(), _asNum(inner['y'])?.toInt());
+    }
+
+    for (final raw in _asList(ke['player_locations_on_kill'])) {
+      final m = _asMap(raw);
+      if (m == null) continue;
+      final puuid =
+          (m['player_puuid'] ?? m['puuid'] ?? '').toString();
+      final (x, y) = readPoint(m);
+      if (x == null || y == null) continue;
+      if (puuid.isNotEmpty && puuid == killerPuuid && kx == null) {
+        kx = x;
+        ky = y;
+      }
+      if (puuid.isNotEmpty && puuid == victimPuuid && vx == null) {
+        vx = x;
+        vy = y;
+      }
+    }
+    // 受害者死亡坐标优先用专用的 death_location (更准: 死亡瞬间位置).
+    if (vx == null || vy == null) {
+      final deathLoc = _asMap(ke['victim_death_location']) ??
+          _asMap(ke['death_location']) ??
+          _asMap(_asMap(ke['victim'])?['death_location']);
+      if (deathLoc != null) {
+        final (x, y) = readPoint(deathLoc);
+        vx ??= x;
+        vy ??= y;
+      }
+    }
+    return (kx: kx, ky: ky, vx: vx, vy: vy);
+  }
+
   /// 解析 matches 响应体 (Henrik v3/v4) 为对局列表.
   /// getMatches 与完整查询 lookupComplete 共用, 保证两路口径一致.
   /// v1.4.6: 畸形 JSON 不抛错 — 结构不对的条目直接跳过 (而非 `as`
@@ -1893,11 +1951,35 @@ class HenrikApi {
     final roundsRaw = _asList(data['rounds']);
     final rounds = <MatchRound>[];
     final allKills = <KillEvent>[];
-    final seenKills = <String>{};
-    // 回合+杀者+受害者+武器 -> allKills 下标 (v1.4.8): rounds 里
-    // 的击杀若无时间, 用顶层 kills[] 的同条击杀把时间补上去,
-    // 而不是多加一条重复记录.
+    // v1.4.10 (武器击杀翻倍): 击杀去重只认 baseKey
+    // (回合|杀者|受害者|武器), 不含时间 — 同一击杀在杀者侧与受害者侧
+    // player_stats 里各出现一次时时间可能不同, 含时间的键会漏去重;
+    // 顶层 kills[] 与 rounds 的时间/回合号也可能不一致. 同一回合内
+    // 同一杀者不可能用同一武器杀同一受害者两次, baseKey 本身就是
+    // 安全身份. 顶层 kills[] 只给已有条目补缺失的时间/位置, 绝不
+    // 多加一条 (见下面顶层循环).
     final killIndexByBase = <String, int>{};
+    // 用新条目补旧条目的缺失字段 (时间/位置/武器图标), 只补不加.
+    KillEvent fillMissing(KillEvent old, KillEvent fresh) => KillEvent(
+          roundNumber: old.roundNumber,
+          killerName: old.killerName,
+          killerTag: old.killerTag,
+          killerPuuid: old.killerPuuid,
+          victimName: old.victimName,
+          victimTag: old.victimTag,
+          victimPuuid: old.victimPuuid,
+          weaponName: old.weaponName ?? fresh.weaponName,
+          weaponId: old.weaponId ?? fresh.weaponId,
+          weaponIconUrl: old.weaponIconUrl ?? fresh.weaponIconUrl,
+          timeInRoundMs: old.timeInRoundMs ?? fresh.timeInRoundMs,
+          timeInMatchMs: old.timeInMatchMs ?? fresh.timeInMatchMs,
+          assistants:
+              old.assistants.isEmpty ? fresh.assistants : old.assistants,
+          killerX: old.killerX ?? fresh.killerX,
+          killerY: old.killerY ?? fresh.killerY,
+          victimX: old.victimX ?? fresh.victimX,
+          victimY: old.victimY ?? fresh.victimY,
+        );
     // 每名玩家的 rounds damage_events 求和 (key: puuid).
     final roundsDamageByPuuid = <String, int>{};
     final hasDamageEvents = <String>{};
@@ -1961,16 +2043,14 @@ class HenrikApi {
           // 真实键名是 kill_time_in_round (Phase 1 报告 §四).
           final timeMs = _readKillTimeInRound(ke);
           final weaponId = (ke['damage_weapon_id'] ?? '').toString();
-          // 同一击杀可能在击杀者与受害者两侧各出现一次: 去重;
-          // 去重键含武器 (同回合同对杀手用不同武器杀两次不能合并).
+          // 同一击杀可能在击杀者与受害者两侧各出现一次: 只认 baseKey
+          // 去重 (同回合同对杀手用不同武器杀两次不能合并, baseKey 含武器).
           final baseKey =
               '$roundNumber|$killerPuuid|$victimPuuid|$weaponId';
-          final dedupKey = '$baseKey|${timeMs ?? ''}';
-          if (!seenKills.add(dedupKey)) continue;
           final weaponAssets =
               _asMap(ke['damage_weapon_assets']);
-          killIndexByBase.putIfAbsent(baseKey, () => allKills.length);
-          allKills.add(KillEvent(
+          final loc = _readKillLocations(ke, killerPuuid, victimPuuid);
+          final fresh = KillEvent(
             roundNumber: roundNumber,
             killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
             killerName: namesByPuuid[killerPuuid]?['name'],
@@ -1987,7 +2067,20 @@ class HenrikApi {
             assistants: _asList(ke['assistants'])
                 .map((e) => e.toString())
                 .toList(),
-          ));
+            killerX: loc.kx,
+            killerY: loc.ky,
+            victimX: loc.vx,
+            victimY: loc.vy,
+          );
+          final existingIdx = killIndexByBase[baseKey];
+          if (existingIdx != null) {
+            // 两侧重复出现: 只补缺失字段, 不多加一条.
+            allKills[existingIdx] =
+                fillMissing(allKills[existingIdx], fresh);
+            continue;
+          }
+          killIndexByBase[baseKey] = allKills.length;
+          allKills.add(fresh);
         }
       }
       rounds.add(MatchRound(
@@ -2003,9 +2096,12 @@ class HenrikApi {
             _asList(r['defuse_events']), false, namesByPuuid),
       ));
     }
-    // 顶层 kills[] (若 rounds 里没有 kill_events, 用它补; 同样去重).
-    // v1.4.8 (截图问题 1): rounds 里的击杀若无时间, 用顶层同条击杀
-    // (同回合+同杀者+同受害者+同武器) 的时间补上去, 而不是多加一条.
+    // 顶层 kills[] (v1.4.10): 只补 rounds 里没有的击杀, 或给已有条目
+    // 补缺失的时间/位置 — 绝不因时间/回合号不一致而多加一条 (之前
+    // dedup 键含时间, 且已有时间时仍会 add, 导致每杀记两次).
+    // 顶层 'round' 若与 rounds 的 i+1 差 1 (0 起编号), 用 ±1 兜底
+    // 匹配: 只用于补字段, 不新增, 不会吃掉真实击杀 (rounds 里的
+    // 条目全部保留).
     final topKills = _asList(data['kills']);
     for (final rawKe in topKills) {
       final ke = _asMap(rawKe);
@@ -2017,34 +2113,9 @@ class HenrikApi {
       final roundNumber = _asNum(ke['round'])?.toInt() ?? 0;
       final weaponId = (ke['damage_weapon_id'] ?? '').toString();
       final baseKey = '$roundNumber|$killerPuuid|$victimPuuid|$weaponId';
-      final dedupKey = '$baseKey|${timeMs ?? ''}';
-      if (!seenKills.add(dedupKey)) continue;
-      final existingIdx = killIndexByBase[baseKey];
-      if (existingIdx != null &&
-          timeMs != null &&
-          allKills[existingIdx].timeInRoundMs == null) {
-        // 补时间: rounds 里的同条击杀缺时间, 顶层这条有 — 原地补上.
-        final old = allKills[existingIdx];
-        allKills[existingIdx] = KillEvent(
-          roundNumber: old.roundNumber,
-          killerName: old.killerName,
-          killerTag: old.killerTag,
-          killerPuuid: old.killerPuuid,
-          victimName: old.victimName,
-          victimTag: old.victimTag,
-          victimPuuid: old.victimPuuid,
-          weaponName: old.weaponName,
-          weaponId: old.weaponId,
-          weaponIconUrl: old.weaponIconUrl,
-          timeInRoundMs: timeMs,
-          timeInMatchMs: old.timeInMatchMs ?? timeInMatchMs,
-          assistants: old.assistants,
-        );
-        continue;
-      }
       final weaponAssets = _asMap(ke['damage_weapon_assets']);
-      killIndexByBase.putIfAbsent(baseKey, () => allKills.length);
-      allKills.add(KillEvent(
+      final loc = _readKillLocations(ke, killerPuuid, victimPuuid);
+      final fresh = KillEvent(
         roundNumber: roundNumber,
         killerPuuid: killerPuuid.isEmpty ? null : killerPuuid,
         killerName: namesByPuuid[killerPuuid]?['name'],
@@ -2061,7 +2132,24 @@ class HenrikApi {
         assistants: _asList(ke['assistants'])
             .map((e) => e.toString())
             .toList(),
-      ));
+        killerX: loc.kx,
+        killerY: loc.ky,
+        victimX: loc.vx,
+        victimY: loc.vy,
+      );
+      // 已有同条击杀: 只补缺失字段, 不新增. 回合号先精确匹配,
+      // 再用 ±1 兜底 (顶层 round 可能是 0 起编号).
+      var existingIdx = killIndexByBase[baseKey];
+      existingIdx ??= killIndexByBase[
+          '${roundNumber + 1}|$killerPuuid|$victimPuuid|$weaponId'];
+      existingIdx ??= killIndexByBase[
+          '${roundNumber - 1}|$killerPuuid|$victimPuuid|$weaponId'];
+      if (existingIdx != null) {
+        allKills[existingIdx] = fillMissing(allKills[existingIdx], fresh);
+        continue;
+      }
+      killIndexByBase[baseKey] = allKills.length;
+      allKills.add(fresh);
     }
 
     final parsed = <MatchPlayer>[];
