@@ -340,7 +340,7 @@ class UpdateBanner extends StatelessWidget {
     const isWeb = kIsWeb;
     return Container(
       width: double.infinity,
-      color: AppTheme.primaryYellow,
+      color: AppTheme.ctaRed,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
