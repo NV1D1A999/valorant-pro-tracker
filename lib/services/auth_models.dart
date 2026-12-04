@@ -136,3 +136,57 @@ class SystemNotice {
   bool get isWarning => level == 'warning';
   bool get isMaintenance => level == 'maintenance';
 }
+
+/// 查询记录 (GET /api/v1/me/query-history, H1 2.0.0).
+/// 一行 = 一次成功的完整查询 (后端 query_usage, kind=complete,
+/// status=succeeded). cached 恒为 false: 缓存命中的刷新不扣费、也不留
+/// usage 行, 所以列表里的每一行都是一次实时、已扣费的完整查询.
+class QueryHistoryItem {
+  final String id;
+  final String riotName;
+  final String riotTag;
+  final String affinity;
+  final DateTime? createdAt;
+  final bool cached;
+  final bool charged;
+  const QueryHistoryItem({
+    required this.id,
+    required this.riotName,
+    required this.riotTag,
+    required this.affinity,
+    this.createdAt,
+    this.cached = false,
+    this.charged = true,
+  });
+
+  String get riotId => '$riotName#$riotTag';
+
+  factory QueryHistoryItem.fromJson(Map<String, dynamic> j) =>
+      QueryHistoryItem(
+        id: (j['id'] ?? '').toString(),
+        riotName: (j['riotName'] as String?) ?? '',
+        riotTag: (j['riotTag'] as String?) ?? '',
+        affinity: (j['affinity'] as String?) ?? 'ap',
+        createdAt: j['createdAt'] == null
+            ? null
+            : DateTime.tryParse(j['createdAt'].toString()),
+        cached: j['cached'] == true,
+        charged: j['charged'] != false,
+      );
+}
+
+/// 查询记录分页结果.
+class QueryHistoryResult {
+  final List<QueryHistoryItem> items;
+  final int total;
+  final int limit;
+  final int offset;
+  const QueryHistoryResult({
+    required this.items,
+    required this.total,
+    required this.limit,
+    required this.offset,
+  });
+
+  bool get hasMore => offset + items.length < total;
+}
