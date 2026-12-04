@@ -23,7 +23,7 @@ import 'settings_page.dart';
 /// - 初始载入前 100 名, 点"加载更多"每次 +100, 直至 500; 搜寻框只在
 ///   已载入的 500 名内做本地过滤, 不发请求.
 /// - 商用许可未确认 (Henrik ticket-01342, 用户尚未确认发出): 本页只
-///   展示公开榜单快照, 不做批量玩家分析, 不拉取 500 名玩家的战绩.
+///   展示公开榜单快照, 不做批量玩家分析, 不拉取 500 名玩家的对局数据.
 /// - 榜单是当前赛季快照, 不是生涯终身数据; 页脚标明数据来源与更新时间.
 class LeaderboardPage extends StatefulWidget {
   final AppState state;
@@ -65,8 +65,22 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   bool _needsLogin = false;
   String _query = '';
   int _visibleCount = 100;
-  DateTime? _lastRefreshAt;
   final _searchController = TextEditingController();
+  // 2.0.0 G (任务书 §三): 按地区缓存 + 缓存优先 + 有限次自动重试.
+  // _cache: 每赛区最新一次成功快照, 切换赛区先显示缓存、后台再更新.
+  final _cache = <String, LeaderboardSnapshot>{};
+  // 后台刷新进行中 (已显示缓存时): 状态行转小圈, 不整页转圈.
+  bool _backgroundLoading = false;
+  // 并发守卫: 每次 _load / 切区 _loadSeq +1, 旧的在途结果直接丢弃,
+  // 绝不出现两个同步同时跑、旧区数据盖住新区的情况.
+  int _loadSeq = 0;
+  // 自动重试上限 (首次无缓存时): 最多 4 次, 延迟 3s / 6s / 10s.
+  static const _maxAttempts = 4;
+  static const _retryDelays = [
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 10),
+  ];
 
   @override
   void initState() {
@@ -81,6 +95,14 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     super.dispose();
   }
 
+  /// 排行榜读取 (2.0.0 G, 任务书 §三):
+  /// - 有缓存: 先显示缓存 (不转整页圈), 后台读一次更新;
+  ///   后台读失败只记日志, 继续显示缓存, 不弹失败.
+  /// - 无缓存: 首次进入自动触发后端懒同步, 同步成功自动刷新页面;
+  ///   读失败或后端仍在同步 (status syncing) 时自动重试, 最多
+  ///   _maxAttempts 次, 每次间隔拉长; 耗尽后才显示失败态.
+  /// - 切区 / 重复进入时 _loadSeq +1, 旧的在途结果直接丢弃,
+  ///   不做重复 / 并发同步; 全程没有手动刷新按钮.
   Future<void> _load() async {
     // v1.4.10: 未登录时不发请求, 直接显示登录提示 (之前显示
     // 「排行榜同步中/载入失败」, 误导用户以为是同步问题; 查人页
@@ -93,20 +115,73 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       });
       return;
     }
+    final region = _region;
+    final seq = ++_loadSeq;
+    final cached = _cache[region];
+    if (cached != null) {
+      setState(() {
+        _snapshot = cached;
+        _loading = false;
+        _loadFailed = false;
+        _needsLogin = false;
+        _backgroundLoading = true;
+      });
+      final snap = await widget.state.api.fetchLeaderboard(region);
+      if (!mounted || seq != _loadSeq || _region != region) return;
+      setState(() {
+        _backgroundLoading = false;
+        // 同步中快照 (无榜) 绝不盖掉已显示的缓存榜.
+        if (snap != null && snap.status != 'syncing') {
+          _cache[region] = snap;
+          _snapshot = snap;
+          _loadFailed = false;
+        }
+      });
+      if (snap == null) {
+        debugPrint(
+            '[leaderboard] background refresh failed region=$region (kept cache)');
+      }
+      return;
+    }
     setState(() {
       _loading = true;
       _loadFailed = false;
       _needsLogin = false;
     });
-    final snap = await widget.state.api.fetchLeaderboard(_region);
-    if (!mounted) return;
+    var attempt = 0;
+    LeaderboardSnapshot? snap;
+    while (attempt < _maxAttempts) {
+      attempt++;
+      snap = await widget.state.api.fetchLeaderboard(region);
+      if (!mounted || seq != _loadSeq || _region != region) return;
+      // 有榜且不在同步中: 成功, 直接出结果.
+      if (snap != null && snap.status != 'syncing') break;
+      if (attempt < _maxAttempts) {
+        final delay = _retryDelays[attempt - 1];
+        debugPrint(
+            '[leaderboard] region=$region attempt=$attempt status=${snap?.status ?? 'read-failed'} retry in ${delay.inSeconds}s');
+        await Future.delayed(delay);
+        if (!mounted || seq != _loadSeq || _region != region) return;
+      }
+    }
+    if (!mounted || seq != _loadSeq || _region != region) return;
     setState(() {
-      _snapshot = snap;
       _loading = false;
-      _loadFailed = snap == null;
+      // 同步中快照不进缓存: 下次进入重新走自动重试循环, 不会卡在
+      // 一张空榜上.
+      if (snap != null && snap.status != 'syncing') {
+        _cache[region] = snap;
+      }
+      if (snap != null) {
+        _snapshot = snap;
+      }
+      _loadFailed = snap == null || snap.status == 'syncing';
       _visibleCount = 100;
-      _lastRefreshAt = DateTime.now();
     });
+    if (_loadFailed) {
+      debugPrint(
+          '[leaderboard] region=$region load failed after $attempt attempts');
+    }
   }
 
   /// 去设置页登录, 返回后重载榜单 (登录状态可能已变).
@@ -127,19 +202,9 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       _region = region;
       _query = '';
       _searchController.clear();
+      _visibleCount = 100;
     });
     widget.state.setRegion(region, widget.prefs);
-    _load();
-  }
-
-  /// 手动刷新节流: 10 秒内只能按一次 (后端读接口本身只读快照,
-  /// 过期才由后端在后台触发同步, 频繁按也不会多打 Henrik).
-  void _refresh() {
-    final last = _lastRefreshAt;
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 10)) {
-      return;
-    }
     _load();
   }
 
@@ -220,15 +285,15 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: AppTheme.valorantRed.withOpacity(0.2),
+          color: AppTheme.primaryYellow.withOpacity(0.2),
           borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           st.t('leaderboardNew'),
           style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.valorantRed),
+              fontWeight: FontWeight.w400,
+              color: AppTheme.primaryYellow),
         ),
       );
     }
@@ -240,7 +305,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       up ? '▲ $c' : '▼ ${-c}',
       style: TextStyle(
         fontSize: 12,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w400,
         color: up ? Colors.green : Colors.red,
       ),
     );
@@ -283,7 +348,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                 '#${e.rank}',
                 style: TextStyle(
                   fontSize: isTop3 ? 17 : 15,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w400,
                   color: rankColor,
                 ),
               ),
@@ -302,7 +367,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                     name,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w400,
                       color: e.isAnonymous
                           ? AppTheme.textMuted
                           : AppTheme.textPrimary,
@@ -327,7 +392,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                   '${e.rr} RR',
                   style: const TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w400,
                       color: AppTheme.textPrimary),
                 ),
                 _rankChangeChip(e),
@@ -360,14 +425,9 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
             !searching && filtered.length > _visibleCount;
         return Scaffold(
           appBar: AppBar(
+            // 2.0.0 G: 没有手动刷新按钮 — 首次同步、过期更新、失败重试
+            // 全部自动做, 不要求用户手动刷新.
             title: Text(st.t('leaderboard')),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                tooltip: st.t('refresh'),
-                onPressed: _loading ? null : _refresh,
-              ),
-            ],
           ),
           body: Column(
             children: [
@@ -437,6 +497,22 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                             fontSize: 12, color: AppTheme.textSecondary),
                       ),
                     ),
+                    if (_backgroundLoading)
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            st.t('leaderboardUpdating'),
+                            style: const TextStyle(
+                                fontSize: 11, color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
                     if (snap != null && snap.stale)
                       Text(
                         st.t('leaderboardStaleNote'),
