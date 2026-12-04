@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/history_filters.dart';
 import '../services/models.dart';
 import '../services/season_table.dart';
+import '../services/time_format.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
@@ -78,12 +79,16 @@ class _HistoryPageState extends State<HistoryPage> {
 
   String _fmtDate(DateTime? d) {
     if (d == null) return '';
+    // v1.4.10: 后端 ISO 时间是 UTC, 转北京时间再显示; 本地时间原样.
+    d = toShanghai(d);
     return '${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
   /// 数据更新时间 (年月日 时:分, 供页顶「数据更新于」行).
   String _fmtDateTime(DateTime? d) {
     if (d == null) return '';
+    // v1.4.10: 同上, UTC 转北京时间.
+    d = toShanghai(d);
     return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
