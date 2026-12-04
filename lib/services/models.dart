@@ -80,6 +80,10 @@ class PlayerPageData {
   final DateTime? dataUpdatedAt;
   final bool cacheStale;
   final LifetimeSummary? lifetime;
+
+  /// 数据是否来自完整查询 (v2.0.1): true = 已存/刚做的完整查询,
+  /// false = 轻量路径 (ACS / 胜负 / ADR 可能缺失, 需要补全).
+  final bool fromComplete;
   const PlayerPageData({
     required this.profile,
     required this.matches,
@@ -87,7 +91,16 @@ class PlayerPageData {
     this.dataUpdatedAt,
     this.cacheStale = false,
     this.lifetime,
+    this.fromComplete = false,
   });
+
+  /// 是否需要补全 (v2.0.1): 轻量路径来的数据, 且 ACS / 胜率 / 场均
+  /// ADR 任一缺失时需要一次完整查询补全; 完整查询来的数据永不补全.
+  bool get needsCompletion =>
+      !fromComplete &&
+      (stats.winRate == null ||
+          stats.avgAcs == null ||
+          stats.avgAdr == null);
 }
 
 /// MMR v2 by_season 里单个赛季的统计 (wins / number_of_games / final_rank).
@@ -420,6 +433,10 @@ class MatchSummary {
   /// won 为 null 时不计入平局 (见 _aggregate); 未知模式默认按队伍模式.
   final bool isTeamMode;
 
+  /// 真平局 (2.0.1): 只有队伍模式且双方回合数已知且相等时才为 true.
+  /// 回合数未知时 won 为 null 但 isDraw 为 false — 绝不能算平局.
+  final bool isDraw;
+
   const MatchSummary({
     required this.matchId,
     this.mapName,
@@ -445,6 +462,7 @@ class MatchSummary {
     this.roundsPlayed,
     this.damageMade,
     this.isTeamMode = true,
+    this.isDraw = false,
   });
 
   double? get kdRatio {
@@ -782,7 +800,7 @@ class PlayerStats {
   final int totalMatches;
   final int wins;
   final int losses;
-  final int draws; // 平局/无结果 (won == null), 不计入败场 (v1.4.6)
+  final int draws; // 真平局场数 (isDraw 才算), 未知结果不计入 (v2.0.1)
   final double? avgKd;
   final double? avgAcs;
   final double? headshotPct; // 待字段验证
