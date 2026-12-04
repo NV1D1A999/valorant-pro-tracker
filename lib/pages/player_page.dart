@@ -194,8 +194,9 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// 本页历史「加载更多」 (Phase 5, 截图问题 6): size 20 -> 50 重取
-  /// 并去重合并, 统计随之重算; 取回数未增长或已到 50 即视为到顶.
+  /// 本页历史「加载更多」 (v1.4.11, v4 分页): 从已载入场次数起取
+  /// 下一页 (每页 10 场) 并去重合并, 统计随之重算; 本页不足 10 场、
+  /// 无新增、或已到累计上限 100 场即视为到顶.
   /// v1.4.10: 失败时不再静默 — 显示失败原因 (限流带倒计时,
   /// 守卫 403 提示先完整查询一次), 且不关闭「加载更多」
   /// (用户可再试).
@@ -203,7 +204,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (_matchesLoadingMore || !_matchesHasMore || _profile == null) return;
     setState(() => _matchesLoadingMore = true);
     try {
-      final merged = await widget.state.loadMoreMatchesForPlayer(
+      final result = await widget.state.loadMoreMatchesForPlayer(
         name: widget.identity.name,
         tag: widget.identity.tag,
         regionCode: _region,
@@ -213,12 +214,15 @@ class _PlayerPageState extends State<PlayerPage> {
       if (!mounted) return;
       setState(() {
         _matchesLoadingMore = false;
+        final merged = result.merged;
         final grew = merged.length > _matches.length;
         if (grew) {
           _matches = merged;
           _stats = widget.state.aggregateMatches(_matches);
         }
-        if (!grew || merged.length >= AppState.matchesMaxSize) {
+        if (!grew ||
+            result.fetched < AppState.matchesPageSize ||
+            merged.length >= AppState.matchesMaxSize) {
           _matchesHasMore = false;
         }
       });
@@ -397,7 +401,8 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    // 段位 + RR 独立数据卡片
+                    // 段位卡片: 左当前段位, 右历史最高段位 (v1.4.11:
+                    // 右卡改成段位图标 + 段位名在上、分数在下).
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -463,28 +468,61 @@ class _PlayerPageState extends State<PlayerPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  st.t('rr'),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                  ),
+                                // 历史最高段位 (v1.4.11): 段位图标 + 段位名
+                                // 在上, 分数在下, 所属赛季在最下; 无最高
+                                // 段位数据时只显示「暂无数据」, 不编造段位.
+                                Row(
+                                  children: [
+                                    _rankIcon(profile.peakTier),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            st.t('peakRank'),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              profile.peakTierName ??
+                                                  st.t('noData'),
+                                              style: const TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppTheme.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 12),
                                 Text(
                                   profile.rankingInTier != null
                                       ? '${profile.rankingInTier} RR'
                                       : st.t('noData'),
                                   style: AppTheme.num(24),
                                 ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${st.t('peakRank')}: ${profile.peakTierName ?? st.t('noData')}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
+                                if (profile.peakSeasonId != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    seasonDisplayName(profile.peakSeasonId!,
+                                        widget.state.seasonTable.acts),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textSecondary,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
