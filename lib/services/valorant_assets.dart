@@ -116,6 +116,13 @@ class ValorantAssets {
     return 'https://media.valorant-api.com/playercards/${uuid.trim()}/displayicon.png';
   }
 
+  /// 玩家卡面小图 (v1.4.12): 与 playerCardIcon 同源, 小图版本;
+  /// Henrik v1 account 只给 UUID 字符串时用它拼出 small 图.
+  static String? playerCardSmallArt(String? uuid) {
+    if (uuid == null || uuid.trim().isEmpty) return null;
+    return 'https://media.valorant-api.com/playercards/${uuid.trim()}/smallart.png';
+  }
+
   /// 特工 displayIcon (按名字, 大小写不敏感). 未加载/未命中返回 null.
   String? agentIcon(String? agentName) {
     if (agentName == null || agentName.isEmpty) return null;
