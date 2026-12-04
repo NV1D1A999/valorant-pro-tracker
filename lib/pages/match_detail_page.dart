@@ -1438,8 +1438,10 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     return widgets;
   }
 
-  /// 本回合事件流 (v1.4.8): 击杀 + 安包/拆包按回合内时间排成一条.
-  /// 时间只用比赛相对时间 (timeInRoundMs -> m:ss), 缺失显示暂无数据;
+  /// 本回合事件流 (v1.4.8, v1.4.10 改版): 击杀 + 安包/拆包按回合内
+  /// 时间排成一条. 时间只用比赛相对时间 (timeInRoundMs -> 0m3s),
+  /// 缺失显示暂无数据; 击杀行显示杀者特工头像 + ID、死亡时间、
+  /// 武器图标、击杀距离、受害者特工头像 (距离缺失显示 —);
   /// 安包/拆包时间来自 rounds[].plant_events / defuse_events,
   /// 事件数组为空但布尔值为真时只显示事件本身.
   List<Widget> _roundEventsWidgets(
@@ -1449,6 +1451,10 @@ class _MatchDetailPageState extends State<MatchDetailPage>
         .cast<MatchPlayer?>()
         .firstWhere((p) => p != null, orElse: () => null);
     final events = buildRoundEvents(r, d.kills);
+    // v1.4.10: 击杀行按 puuid 查特工头像.
+    final playersByPuuid = <String, MatchPlayer>{
+      for (final p in d.allPlayers) p.puuid: p,
+    };
     if (events.isEmpty) {
       if (r.bombPlanted) {
         return [
@@ -1482,77 +1488,104 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     }
     return events
         .map((e) => e.kill != null
-            ? _roundKillRow(st, e.kill!, me)
+            ? _roundKillRow(st, e.kill!, me, playersByPuuid)
             : _roundSpikeRow(st, e.spike!))
         .toList();
   }
 
-  /// 回合事件流里的一条击杀 (v1.4.8): m:ss (回合内相对时间) +
-  /// 杀者#标签 → 受害者#标签 + 武器图标/名; 时间缺失显示暂无数据.
-  Widget _roundKillRow(AppState st, KillEvent k, MatchPlayer? me) {
-    final killerIsMe =
-        me != null && k.killerName == me.name && k.killerTag == me.tag;
-    final victimIsMe =
-        me != null && k.victimName == me.name && k.victimTag == me.tag;
-    final timeText = formatTimeInRound(k.timeInRoundMs) ?? st.t('noData');
-    TextStyle lineStyle(bool isMe) => TextStyle(
+  /// 回合事件流里的一条击杀 (v1.4.10 改版, 对照国服参考 App):
+  /// 杀者特工头像 + ID | 死亡时间 0m3s | 武器图标 | 击杀距离 |
+  /// 受害者特工头像 + ID. 距离缺失显示 —, 时间缺失显示暂无数据;
+  /// 本人名字仍加粗标红. 特工头像按 puuid 从对局玩家列表取,
+  /// 找不到则按 name#tag 匹配, 再找不到显示首字母占位.
+  Widget _roundKillRow(AppState st, KillEvent k, MatchPlayer? me,
+      Map<String, MatchPlayer> playersByPuuid) {
+    MatchPlayer? byPuuid(String? puuid) =>
+        puuid == null ? null : playersByPuuid[puuid];
+    MatchPlayer? byNameTag(String? name, String? tag) {
+      if (name == null || tag == null) return null;
+      for (final p in playersByPuuid.values) {
+        if (p.name == name && p.tag == tag) return p;
+      }
+      return null;
+    }
+
+    final killer =
+        byPuuid(k.killerPuuid) ?? byNameTag(k.killerName, k.killerTag);
+    final victim =
+        byPuuid(k.victimPuuid) ?? byNameTag(k.victimName, k.victimTag);
+    final killerIsMe = me != null &&
+        ((k.killerPuuid != null && k.killerPuuid == me.puuid) ||
+            (k.killerName == me.name && k.killerTag == me.tag));
+    final victimIsMe = me != null &&
+        ((k.victimPuuid != null && k.victimPuuid == me.puuid) ||
+            (k.victimName == me.name && k.victimTag == me.tag));
+    final timeText =
+        formatTimeInRoundShort(k.timeInRoundMs) ?? st.t('noData');
+    final distance = k.killDistanceM;
+    final distanceText =
+        distance == null ? '—' : '${distance.toStringAsFixed(0)}m';
+    TextStyle nameStyle(bool isMe) => TextStyle(
           fontSize: 12,
           fontWeight: isMe ? FontWeight.w700 : FontWeight.w400,
           color: isMe ? AppTheme.valorantRed : AppTheme.textPrimary,
+        );
+    Widget agentAvatar(MatchPlayer? p) => AgentAvatar(
+          agentName: p?.agentName,
+          imageUrl: p?.agentImage,
+          assets: st.valorantAssets,
+          size: 28,
         );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
+          agentAvatar(killer),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 2,
+            child: Text(
+              '${k.killerName ?? st.t('noData')}#${k.killerTag ?? ''}',
+              style: nameStyle(killerIsMe),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           SizedBox(
             width: 44,
             child: Text(timeText, style: AppTheme.num(11)),
           ),
-          // Phase 5 (截图问题 7): 杀者/受害者上下两行排, 各占整行宽度,
-          // 全名看得清 (之前单行并排, 长名字全被截断); 本人那行仍加粗标红.
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${k.killerName ?? st.t('noData')}#${k.killerTag ?? ''}',
-                  style: lineStyle(killerIsMe),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '→ ${k.victimName ?? st.t('noData')}#${k.victimTag ?? ''}',
-                  style: lineStyle(victimIsMe),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
           if (k.weaponIconUrl != null)
             Image.network(
               k.weaponIconUrl!,
-              width: 40,
-              height: 15,
+              width: 36,
+              height: 14,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) =>
-                  const SizedBox(width: 40, height: 15),
+                  const SizedBox(width: 36, height: 14),
             )
           else
-            const SizedBox(width: 40, height: 15),
-          const SizedBox(width: 4),
+            const SizedBox(width: 36, height: 14),
           SizedBox(
-            width: 64,
+            width: 32,
             child: Text(
-              k.weaponName ?? st.t('noData'),
-              style: const TextStyle(
-                  fontSize: 11, color: AppTheme.textSecondary),
+              distanceText,
+              style: AppTheme.num(11),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              '${k.victimName ?? st.t('noData')}#${k.victimTag ?? ''}',
+              style: nameStyle(victimIsMe),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,
             ),
           ),
+          const SizedBox(width: 6),
+          agentAvatar(victim),
         ],
       ),
     );
