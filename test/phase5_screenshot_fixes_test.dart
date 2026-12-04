@@ -628,10 +628,15 @@ void main() {
     test('死斗 (won null, 非队伍模式) 不计入胜/负/平, 胜率分母不含它', () {
       const won = MatchSummary(matchId: 'm1', won: true);
       const lost = MatchSummary(matchId: 'm2', won: false);
-      const drawn = MatchSummary(matchId: 'm3', won: null);
+      // v2.0.1: 真平局必须 isDraw=true (回合数已知且相等);
+      // won 为 null 但 isDraw 为 false 的是未知结果, 不是平局.
+      const drawn = MatchSummary(matchId: 'm3', won: null, isDraw: true);
       const dm = MatchSummary(matchId: 'm4', won: null, isTeamMode: false);
-      final stats = AppState().aggregateMatches([won, lost, drawn, dm]);
-      expect(stats.totalMatches, 4);
+      const unknown =
+          MatchSummary(matchId: 'm5', won: null, isTeamMode: true);
+      final stats =
+          AppState().aggregateMatches([won, lost, drawn, dm, unknown]);
+      expect(stats.totalMatches, 5);
       expect(stats.wins, 1);
       expect(stats.losses, 1);
       expect(stats.draws, 1);
