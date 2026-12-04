@@ -146,7 +146,7 @@ class _QueryHistoryPageState extends State<QueryHistoryPage> {
                               children: [
                                 const Icon(Icons.history,
                                     size: 20,
-                                    color: AppTheme.primaryYellow),
+                                    color: AppTheme.ctaRed),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
