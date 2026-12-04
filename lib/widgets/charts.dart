@@ -365,23 +365,38 @@ class HorizontalBars extends StatelessWidget {
   final Map<String, int> counts;
   final String noDataLabel;
   final bool showPercent;
+  /// v2.0.2: values 里缺失 (胜率未知) 的条目显示的文案; 不传时用 noDataLabel.
+  final String? unknownLabel;
   const HorizontalBars({
     super.key,
     required this.values,
     required this.counts,
     required this.noDataLabel,
     this.showPercent = true,
+    this.unknownLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (values.isEmpty) {
+    // v2.0.2: 按 counts 与 values 的并集画条 — 胜率未知的条目
+    // (如全是暂无数据的地图) 也要出现, 显示暂无数据而不是直接消失;
+    // 只有 counts 与 values 都为空时才显示空状态.
+    final keys = {...counts.keys, ...values.keys}.toList();
+    if (keys.isEmpty) {
       return _ChartEmpty(title: '', label: noDataLabel);
     }
-    final entries = values.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final entries = keys.map((k) => (key: k, value: values[k])).toList()
+      ..sort((a, b) {
+        final av = a.value;
+        final bv = b.value;
+        if (av != null && bv != null) return bv.compareTo(av);
+        if (av != null) return -1;
+        if (bv != null) return 1;
+        return (counts[b.key] ?? 0).compareTo(counts[a.key] ?? 0);
+      });
     return Column(
       children: entries.take(6).map((e) {
+        final unknown = e.value == null;
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
           child: Row(
@@ -397,28 +412,39 @@ class HorizontalBars extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: e.value),
-                  duration: AppTheme.animChart,
-                  builder: (context, v, _) => ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: v.clamp(0.0, 1.0),
-                      minHeight: 10,
-                      backgroundColor: AppTheme.border,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppTheme.primaryYellow),
-                    ),
-                  ),
-                ),
+                child: unknown
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: const LinearProgressIndicator(
+                          value: 0,
+                          minHeight: 10,
+                          backgroundColor: AppTheme.border,
+                        ),
+                      )
+                    : TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: e.value!),
+                        duration: AppTheme.animChart,
+                        builder: (context, v, _) => ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: v.clamp(0.0, 1.0),
+                            minHeight: 10,
+                            backgroundColor: AppTheme.border,
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                                AppTheme.primaryYellow),
+                          ),
+                        ),
+                      ),
               ),
               const SizedBox(width: 8),
               SizedBox(
                 width: 64,
                 child: Text(
-                  showPercent
-                      ? '${(e.value * 100).toStringAsFixed(0)}% · ${counts[e.key] ?? 0}'
-                      : '${counts[e.key] ?? 0}',
+                  unknown
+                      ? (unknownLabel ?? noDataLabel)
+                      : showPercent
+                          ? '${(e.value! * 100).toStringAsFixed(0)}% · ${counts[e.key] ?? 0}'
+                          : '${counts[e.key] ?? 0}',
                   textAlign: TextAlign.right,
                   style: AppTheme.num(12),
                 ),
