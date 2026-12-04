@@ -7,7 +7,7 @@ import 'valorant_assets.dart';
 
 /// 玩家身份 (v1.4.5): PlayerPage 的路由参数, 与共享 AppState 解耦.
 /// puuid 是身份稳定键 (对局详情自带, 不受改名影响); 无 puuid 时
-/// 用 name+tag 回退 (如好友列表、v3 对局列表只有 name+tag).
+/// 用 name+tag 回退 (如关注列表、v3 对局列表只有 name+tag).
 class PlayerIdentity {
   final String? puuid;
   final String name;
@@ -28,21 +28,65 @@ class PlayerIdentity {
   bool get hasPuuid => puuid != null && puuid!.isNotEmpty;
 }
 
+/// 生涯累积口径 (H2, 2.0.0): 后端自首次查询起累积的对局, 不是
+/// Henrik 一次能取回的全部历史, 更不是"完整生涯". firstMatchAt 为
+/// 空表示该玩家尚未累积任何对局.
+class LifetimeSummary {
+  final String puuid;
+  final DateTime? firstMatchAt;
+  final DateTime? lastMatchAt;
+  final int matchCount;
+  final int wins;
+  final int losses;
+  final DateTime? lastSyncedAt;
+  const LifetimeSummary({
+    required this.puuid,
+    required this.firstMatchAt,
+    required this.lastMatchAt,
+    required this.matchCount,
+    required this.wins,
+    required this.losses,
+    required this.lastSyncedAt,
+  });
+
+  factory LifetimeSummary.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDate(dynamic v) => v is String ? DateTime.tryParse(v) : null;
+    int parseInt(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
+    return LifetimeSummary(
+      puuid: json['puuid']?.toString() ?? '',
+      firstMatchAt: parseDate(json['firstMatchAt']),
+      lastMatchAt: parseDate(json['lastMatchAt']),
+      matchCount: parseInt(json['matchCount']),
+      wins: parseInt(json['wins']),
+      losses: parseInt(json['losses']),
+      lastSyncedAt: parseDate(json['lastSyncedAt']),
+    );
+  }
+}
+
 /// 一页玩家档案的数据快照 (v1.4.5): PlayerPage 每页自持,
 /// 不写共享 AppState, 返回时上层页面数据不受影响.
 /// dataUpdatedAt: 这份数据最后一次从服务器取回的时间 (v1.4.6, 用于
 /// 「数据更新于」显示; 后端返回 completed_lookups.updated_at, 轻量
 /// 档案取本次拉取完成时间).
+/// cacheStale (H2, 2.0.0): 后端缓存已超过 6 小时 TTL, 数据仍可看,
+/// 但要标"数据可能过期"; 轻量档案 (本次刚拉取) 恒为 false.
+/// lifetime (H2): 后端自首次查询起累积的生涯摘要; 失败或未查询时
+/// 为 null, 页面显示"暂无数据", 绝不把最近 50 场说成生涯.
 class PlayerPageData {
   final PlayerProfile profile;
   final List<MatchSummary> matches;
   final PlayerStats stats;
   final DateTime? dataUpdatedAt;
+  final bool cacheStale;
+  final LifetimeSummary? lifetime;
   const PlayerPageData({
     required this.profile,
     required this.matches,
     required this.stats,
     this.dataUpdatedAt,
+    this.cacheStale = false,
+    this.lifetime,
   });
 }
 
@@ -723,12 +767,17 @@ class SpikeEvent {
 class PlayerStats {
   final List<double> kdTrend; // 每场 K/D
   final List<double> acsTrend; // 每场 ACS
+  final List<double> adrTrend; // 每场 ADR (2.0.0 G, 时间顺序旧 -> 新)
   final List<bool> recentForm; // 近 10 场胜负
   final Map<String, double> mapWinRate; // 地图 -> 胜率 0..1
   final Map<String, int> mapMatches; // 地图 -> 场次
+  final Map<String, double> mapKd; // 地图 -> K/D (2.0.0 G)
+  final Map<String, int> mapWins; // 地图 -> 胜场 (2.0.0 G)
   final Map<String, double> agentUsage; // 特工 -> 使用占比 0..1
   final Map<String, int> agentMatches;
   final Map<String, int> agentWins; // 特工 -> 胜场 (v1.4.4, 用于特工胜率)
+  final Map<String, double> agentWinRate; // 特工 -> 胜率 0..1 (2.0.0 G)
+  final Map<String, double> agentKd; // 特工 -> K/D (2.0.0 G)
   final double? winRate; // 0..1
   final int totalMatches;
   final int wins;
@@ -747,12 +796,17 @@ class PlayerStats {
   const PlayerStats({
     this.kdTrend = const [],
     this.acsTrend = const [],
+    this.adrTrend = const [],
     this.recentForm = const [],
     this.mapWinRate = const {},
     this.mapMatches = const {},
+    this.mapKd = const {},
+    this.mapWins = const {},
     this.agentUsage = const {},
     this.agentMatches = const {},
     this.agentWins = const {},
+    this.agentWinRate = const {},
+    this.agentKd = const {},
     this.winRate,
     this.totalMatches = 0,
     this.wins = 0,
