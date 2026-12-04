@@ -26,6 +26,21 @@ class TacticsMapInfo {
     required this.splashUrl,
     this.callouts = const [],
   });
+
+  /// 选择器缩略图取图顺序 (v2.0.1): 第 0 次取小地图 (displayIcon,
+  /// 约 27KB, 打开快), 第 1 次取 splash 大图, 第 2 次起返回 null
+  /// (界面显示地图图标, 绝不留空白/破图). 空 URL 直接跳到下一级.
+  String? thumbUrlForAttempt(int attempt) {
+    if (attempt <= 0) {
+      if (minimapUrl.isNotEmpty) return minimapUrl;
+      if (splashUrl.isNotEmpty) return splashUrl;
+      return null;
+    }
+    if (attempt == 1) {
+      return splashUrl.isNotEmpty ? splashUrl : null;
+    }
+    return null;
+  }
 }
 
 class TacticsCallout {
