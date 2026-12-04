@@ -56,11 +56,17 @@ class LoginResult {
   final String? refreshToken;
   final String? userId;
   final String? email;
+
+  /// 云端头像 data URL (v2.0.1 / 后端 1.3.1): 登录响应 user.avatarDataUrl,
+  /// 无头像时为 null. 登录后 AppState 据此更新头像 (见 AppState.fetchMyAvatar).
+  final String? avatarDataUrl;
+
   const LoginResult({
     required this.accessToken,
     this.refreshToken,
     this.userId,
     this.email,
+    this.avatarDataUrl,
   });
 
   factory LoginResult.fromJson(Map<String, dynamic> j) {
@@ -70,6 +76,7 @@ class LoginResult {
       refreshToken: (j['refreshToken'] as String?)?.toString(),
       userId: (user?['id'] ?? j['userId'])?.toString(),
       email: (user?['email'] as String?) ?? (j['email'] as String?),
+      avatarDataUrl: user?['avatarDataUrl'] as String?,
     );
   }
 }
