@@ -21,7 +21,7 @@ import 'match_detail_page.dart';
 /// 路由参数 PlayerIdentity (puuid + name/tag) 传入, 不再读共享
 /// AppState 的 profile/matches. A→B→C 再返回时, 各页仍显示自己的
 /// 玩家, 不会被后打开的页面覆盖. 搜索页传入 initialData 快照免重复
-/// 查询; 对局详情/好友页不传快照, 本页按 puuid (优先) 或 name+tag
+/// 查询; 对局详情/关注页不传快照, 本页按 puuid (优先) 或 name+tag
 /// 自行加载 (AppState.fetchPlayerPage, 轻量优先、守卫 403 回退完整查询).
 /// Henrik 短赛季 id -> 人话赛季名 (D9, 2026-12-04 真机截图: 个人页直接
 /// 显示 "e11a6" 这种原始 id, 用户看不懂).
@@ -99,6 +99,9 @@ class _PlayerPageState extends State<PlayerPage> {
   // v1.4.6: 本页数据的更新时间 (后端 completed_lookups.updated_at),
   // 档案页与对局页显示.
   DateTime? _dataUpdatedAt;
+  // H2 (2.0.0): 后端缓存是否超过 6 小时 TTL + 生涯累积摘要.
+  bool _cacheStale = false;
+  LifetimeSummary? _lifetime;
   bool _loading = true;
   HenrikException? _error;
   // Phase 5 (截图问题 6): 本页历史「加载更多」状态 (size 20 -> 50).
@@ -116,6 +119,8 @@ class _PlayerPageState extends State<PlayerPage> {
       _matches = snapshot.matches;
       _stats = snapshot.stats;
       _dataUpdatedAt = snapshot.dataUpdatedAt;
+      _cacheStale = snapshot.cacheStale;
+      _lifetime = snapshot.lifetime;
       _loading = false;
     } else {
       _load();
@@ -137,6 +142,8 @@ class _PlayerPageState extends State<PlayerPage> {
         _matches = data.matches;
         _stats = data.stats;
         _dataUpdatedAt = data.dataUpdatedAt;
+        _cacheStale = data.cacheStale;
+        _lifetime = data.lifetime;
         _loading = false;
         // 新一批数据进来, 加载更多重新开放 (到顶后由 _loadMoreMatches 关).
         _matchesHasMore = true;
@@ -175,6 +182,8 @@ class _PlayerPageState extends State<PlayerPage> {
         _matches = data.matches;
         _stats = data.stats;
         _dataUpdatedAt = data.dataUpdatedAt;
+        _cacheStale = data.cacheStale;
+        _lifetime = data.lifetime;
         _loading = false;
       });
     } on HenrikException catch (e) {
@@ -364,8 +373,8 @@ class _PlayerPageState extends State<PlayerPage> {
                                 Text(
                                   profile.name,
                                   style: const TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w900,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w400,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
@@ -438,7 +447,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                               _rankDisplayName(profile, st),
                                               style: const TextStyle(
                                                 fontSize: 20,
-                                                fontWeight: FontWeight.w900,
+                                                fontWeight: FontWeight.w400,
                                                 color: AppTheme.textPrimary,
                                               ),
                                             ),
@@ -495,7 +504,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                                   st.t('noData'),
                                               style: const TextStyle(
                                                 fontSize: 20,
-                                                fontWeight: FontWeight.w900,
+                                                fontWeight: FontWeight.w400,
                                                 color: AppTheme.textPrimary,
                                               ),
                                             ),
@@ -510,7 +519,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   profile.rankingInTier != null
                                       ? '${profile.rankingInTier} RR'
                                       : st.t('noData'),
-                                  style: AppTheme.num(24),
+                                  style: AppTheme.num(18),
                                 ),
                                 if (profile.peakSeasonId != null) ...[
                                   const SizedBox(height: 8),
@@ -581,7 +590,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               st.t('seasonHistory'),
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -606,7 +615,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                       s.finalRankName ?? st.t('noData'),
                                       style: const TextStyle(
                                           fontSize: 13,
-                                          fontWeight: FontWeight.w700),
+                                          fontWeight: FontWeight.w400),
                                     ),
                                     const SizedBox(width: 12),
                                     Text(
@@ -641,7 +650,7 @@ class _PlayerPageState extends State<PlayerPage> {
                             st.t('rrHistory'),
                             style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -697,7 +706,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                         changeText,
                                         style: TextStyle(
                                           fontSize: 13,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w400,
                                           color: change == null
                                               ? AppTheme.textMuted
                                               : change > 0
@@ -728,6 +737,8 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                           // v1.4.6: 数据更新时间 (后端拉取时间, 非本地
                           // 打开时间); 未知时显示暂无数据, 不编造.
+                          // H2 (2.0.0): 后端缓存超过 6 小时 TTL 时在旁边
+                          // 标"数据可能过期", 旧数据不当 live 数据.
                           const Divider(height: 20),
                           _statusRow(
                             Icons.update,
@@ -735,6 +746,25 @@ class _PlayerPageState extends State<PlayerPage> {
                             _dataUpdatedAt != null
                                 ? _fmtDate(_dataUpdatedAt, st.locale)
                                 : st.t('noData'),
+                            trailing: _cacheStale
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryYellow
+                                          .withOpacity(0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      st.t('dataMayBeStale'),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w400,
+                                        color: AppTheme.primaryYellow,
+                                      ),
+                                    ),
+                                  )
+                                : null,
                           ),
                           const Divider(height: 20),
                           _statusRow(
@@ -752,7 +782,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                 st.t('liveUnknown'),
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w400,
                                   color: AppTheme.textSecondary,
                                 ),
                               ),
@@ -768,6 +798,76 @@ class _PlayerPageState extends State<PlayerPage> {
                                   color: AppTheme.textMuted),
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // H2 (2.0.0): 生涯累积卡片 — 后端自首次查询起累积的
+                    // 对局, 绝不把最近 50 场说成生涯; 尚未累积时显示
+                    // "暂无数据", 不编造场次.
+                    VCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            st.t('lifetimeTitle'),
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w400),
+                          ),
+                          const SizedBox(height: 8),
+                          if (_lifetime == null)
+                            Text(
+                              st.t('lifetimeEmpty'),
+                              style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppTheme.textSecondary),
+                            )
+                          else if (_lifetime!.firstMatchAt == null)
+                            Text(
+                              st.t('lifetimeEmpty'),
+                              style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppTheme.textSecondary),
+                            )
+                          else
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  st.t('lifetimeSince').replaceAll(
+                                      '{date}',
+                                      _fmtDate(_lifetime!.firstMatchAt,
+                                          st.locale)),
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w400),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  st.t('lifetimeMatches').replaceAll(
+                                      '{count}',
+                                      '${_lifetime!.matchCount}'),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w400),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  st.t('lifetimeLastSync').replaceAll(
+                                      '{time}',
+                                      _lifetime!.lastSyncedAt != null
+                                          ? _fmtDate(_lifetime!.lastSyncedAt,
+                                              st.locale)
+                                          : st.t('noData')),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w400,
+                                      color: AppTheme.textSecondary),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -862,7 +962,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   st.t('recentForm'),
                                   style: const TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -908,7 +1008,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               st.t('mostPlayedAgents'),
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -929,7 +1029,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                         a.agent,
                                         style: const TextStyle(
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w600),
+                                            fontWeight: FontWeight.w400),
                                       ),
                                     ),
                                     Text(
@@ -947,7 +1047,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                             : st.t('noData'),
                                         textAlign: TextAlign.right,
                                         style: AppTheme.num(13,
-                                            w: FontWeight.w700),
+                                            w: FontWeight.w400),
                                       ),
                                     ),
                                   ],
@@ -967,7 +1067,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           st.t('history'),
                           style: const TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                         TextButton(
@@ -1122,14 +1222,14 @@ class _PlayerPageState extends State<PlayerPage> {
       width: 72,
       height: 72,
       decoration: BoxDecoration(
-        color: AppTheme.valorantRed,
+        color: AppTheme.primaryYellow,
         borderRadius: BorderRadius.circular(12),
       ),
       alignment: Alignment.center,
       child: Text(
         profile.name.isNotEmpty ? profile.name[0].toUpperCase() : '?',
         style: const TextStyle(
-            fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white),
+            fontSize: 20, fontWeight: FontWeight.w400, color: Colors.white),
       ),
     );
   }
@@ -1165,7 +1265,7 @@ class _PlayerPageState extends State<PlayerPage> {
             style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
         const Spacer(),
         trailing ??
-            Text(value, style: AppTheme.num(13, w: FontWeight.w600)),
+            Text(value, style: AppTheme.num(13, w: FontWeight.w400)),
       ],
     );
   }
@@ -1183,7 +1283,7 @@ class _PlayerPageState extends State<PlayerPage> {
         Expanded(
           child: Text(
             rankName,
-            style: AppTheme.num(13, w: FontWeight.w600),
+            style: AppTheme.num(13, w: FontWeight.w400),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1232,7 +1332,7 @@ class _PlayerPageState extends State<PlayerPage> {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: AppTheme.border),
         ),
-        child: const Icon(Icons.shield, size: 28, color: AppTheme.valorantRed),
+        child: const Icon(Icons.shield, size: 28, color: AppTheme.primaryYellow),
       ),
     );
   }
@@ -1288,7 +1388,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     const SizedBox(width: 8),
                     Text(
                       m.mapName ?? st.t('noData'),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontWeight: FontWeight.w400),
                     ),
                     const SizedBox(width: 8),
                     Text(
