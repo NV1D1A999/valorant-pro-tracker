@@ -1981,6 +1981,8 @@ class AppState extends ChangeNotifier {
     final form = <bool>[];
     final mapWins = <String, int>{};
     final mapTotal = <String, int>{};
+    // v2.0.2: 每地图有胜负场次 (与总胜率同一口径: 胜恒计, 负只计队伍模式).
+    final mapDecided = <String, int>{};
     final mapKills = <String, int>{};
     final mapDeaths = <String, int>{};
     final agentCount = <String, int>{};
@@ -2028,6 +2030,9 @@ class AppState extends ChangeNotifier {
         if (m.won == true) {
           mapWins[m.mapName!] = (mapWins[m.mapName!] ?? 0) + 1;
         }
+        if (m.won != null && (m.won! || m.isTeamMode)) {
+          mapDecided[m.mapName!] = (mapDecided[m.mapName!] ?? 0) + 1;
+        }
       }
       if (m.agentName != null) {
         agentCount[m.agentName!] = (agentCount[m.agentName!] ?? 0) + 1;
@@ -2052,9 +2057,13 @@ class AppState extends ChangeNotifier {
         hsMatchCount++;
       }
     }
+    // v2.0.2: 地图胜率 = 胜场 / 该地图有胜负场次; 无胜负场次时该地图
+    // 不写入 mapWinRate (界面按缺失显示暂无数据). 旧口径除以总场次
+    // 会把未知结果读成 0% (如全是暂无数据的地图显示 0% · 2 场).
     final mapWinRate = <String, double>{};
-    mapTotal.forEach((map, total) {
-      mapWinRate[map] = (mapWins[map] ?? 0) / total;
+    mapTotal.forEach((map, _) {
+      final decided = mapDecided[map] ?? 0;
+      if (decided > 0) mapWinRate[map] = (mapWins[map] ?? 0) / decided;
     });
     // 每地图 K/D: 死亡为 0 时不编数字 (无 K/D, 界面显示暂无数据).
     final mapKd = <String, double>{};
