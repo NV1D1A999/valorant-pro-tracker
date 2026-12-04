@@ -217,6 +217,22 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   String _playerKey(MatchPlayer p) =>
       p.puuid.isNotEmpty ? p.puuid : p.riotId;
 
+  /// v2.0.2: 守卫 403 (缺已完成查询) 不给用户看原始 "HTTP 403
+  /// (COMPLETED_LOOKUP_REQUIRED)", 显示人话提示; 其余错误保持原样.
+  String _errorDesc(AppState st) {
+    final e = _error!;
+    if (e.kind == HenrikErrorKind.rateLimited &&
+        e.retryAfterSeconds != null) {
+      return st.t('retryAfterSeconds',
+          params: {'s': '${e.retryAfterSeconds}'});
+    }
+    if (e.kind == HenrikErrorKind.forbidden &&
+        e.message.contains('COMPLETED_LOOKUP_REQUIRED')) {
+      return st.t('needCompleteLookup');
+    }
+    return e.message;
+  }
+
   String _fmtDuration(int? ms) {
     if (ms == null) return '—';
     final totalSeconds = ms ~/ 1000;
@@ -274,11 +290,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               title: _error!.kind == HenrikErrorKind.rateLimited
                   ? st.t('rateLimited')
                   : st.t('errorTitle'),
-              desc: _error!.kind == HenrikErrorKind.rateLimited &&
-                      _error!.retryAfterSeconds != null
-                  ? st.t('retryAfterSeconds',
-                      params: {'s': '${_error!.retryAfterSeconds}'})
-                  : _error!.message,
+              desc: _errorDesc(st),
               actionLabel: st.t('retry'),
               onAction: _load,
             );
