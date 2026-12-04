@@ -163,9 +163,9 @@ class _FriendsPageState extends State<FriendsPage> {
                 ),
               ],
               bottom: TabBar(
-                labelColor: AppTheme.primaryYellow,
+                labelColor: AppTheme.ctaRed,
                 unselectedLabelColor: AppTheme.textSecondary,
-                indicatorColor: AppTheme.primaryYellow,
+                indicatorColor: AppTheme.ctaRed,
                 labelStyle: const TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w400),
                 unselectedLabelStyle: const TextStyle(
@@ -278,6 +278,8 @@ class _FriendsPageState extends State<FriendsPage> {
         : result.matches.first.startedAt;
     final loading = result == null &&
         (st.friendsRefreshing || st.isLightProfileLoading(riotId));
+    // v2.0.1: 拉取失败的行不再永远载入中 — 显示失败文案 + 重试点按.
+    final loadError = st.lightProfileError(riotId);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: VCard(
@@ -309,6 +311,31 @@ class _FriendsPageState extends State<FriendsPage> {
                           style: const TextStyle(
                               fontSize: 12,
                               color: AppTheme.textSecondary))
+                    else if (profile == null && loadError != null)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              st.t(loadError),
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppTheme.lossRed),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: () => st.retryLightProfile(riotId,
+                                affinity:
+                                    st.followRowFor(riotId)?.affinity),
+                            child: Text(
+                              st.t('retry'),
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppTheme.ctaRed),
+                            ),
+                          ),
+                        ],
+                      )
                     else
                       Text(
                         profile == null
@@ -366,7 +393,7 @@ class _FriendsPageState extends State<FriendsPage> {
                           : Icons.star_border,
                       size: 20,
                       color: st.favoriteRiotIds.contains(riotId.toLowerCase())
-                          ? AppTheme.primaryYellow
+                          ? AppTheme.ctaRed
                           : AppTheme.textMuted,
                     ),
                     tooltip: st.t('favorites'),
@@ -397,7 +424,7 @@ class _FriendsPageState extends State<FriendsPage> {
                     child: Text(
                       st.t('removeFriend'),
                       style: const TextStyle(
-                          fontSize: 11, color: AppTheme.primaryYellow),
+                          fontSize: 11, color: AppTheme.ctaRed),
                     ),
                   ),
                 ],
