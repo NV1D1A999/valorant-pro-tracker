@@ -78,7 +78,7 @@ class _VipPageState extends State<VipPage> {
                     const SizedBox(height: 12),
                   if (_error != null) ...[
                     Text(_error!,
-                        style: const TextStyle(color: AppTheme.valorantRed)),
+                        style: const TextStyle(color: AppTheme.primaryYellow)),
                     const SizedBox(height: 12),
                   ],
                   if (_plans != null) ...[
@@ -104,14 +104,14 @@ class _VipPageState extends State<VipPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTheme.valorantRed.withOpacity(0.12),
+        color: AppTheme.primaryYellow.withOpacity(0.12),
         borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-        border: Border.all(color: AppTheme.valorantRed.withOpacity(0.5)),
+        border: Border.all(color: AppTheme.primaryYellow.withOpacity(0.5)),
       ),
       child: Row(
         children: [
           const Icon(Icons.pause_circle_outline,
-              color: AppTheme.valorantRed, size: 20),
+              color: AppTheme.primaryYellow, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -119,7 +119,7 @@ class _VipPageState extends State<VipPage> {
               style: const TextStyle(
                   fontSize: 13,
                   height: 1.5,
-                  fontWeight: FontWeight.w700),
+                  fontWeight: FontWeight.w400),
             ),
           ),
         ],
@@ -143,11 +143,11 @@ class _VipPageState extends State<VipPage> {
           Row(
             children: [
               const Icon(Icons.diamond_outlined,
-                  color: AppTheme.valorantRed, size: 20),
+                  color: AppTheme.primaryYellow, size: 20),
               const SizedBox(width: 8),
               Text(st.t('vipCurrentPlan'),
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w800)),
+                      fontSize: 15, fontWeight: FontWeight.w400)),
               const Spacer(),
               Container(
                 padding:
@@ -167,7 +167,7 @@ class _VipPageState extends State<VipPage> {
                   planLabel,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w400,
                     color: isPro
                         ? AppTheme.defenseGreen
                         : AppTheme.textSecondary,
@@ -190,7 +190,7 @@ class _VipPageState extends State<VipPage> {
             const SizedBox(height: 8),
             Text(st.t('vipSuspended'),
                 style: const TextStyle(
-                    fontSize: 12, color: AppTheme.valorantRed)),
+                    fontSize: 12, color: AppTheme.primaryYellow)),
           ],
           if (m?.remind1Day == true) ...[
             const SizedBox(height: 8),
@@ -213,14 +213,14 @@ class _VipPageState extends State<VipPage> {
   Widget _remindLine(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: AppTheme.valorantRed),
+        Icon(icon, size: 16, color: AppTheme.primaryYellow),
         const SizedBox(width: 6),
         Expanded(
           child: Text(text,
               style: const TextStyle(
                   fontSize: 12,
-                  color: AppTheme.valorantRed,
-                  fontWeight: FontWeight.w700)),
+                  color: AppTheme.primaryYellow,
+                  fontWeight: FontWeight.w400)),
         ),
       ],
     );
@@ -240,7 +240,7 @@ class _VipPageState extends State<VipPage> {
           Expanded(
             child: Text(value,
                 style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -275,7 +275,7 @@ class _VipPageState extends State<VipPage> {
                 child: Text(
                   plan.name.isEmpty ? plan.code : plan.name,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w800),
+                      fontSize: 16, fontWeight: FontWeight.w400),
                 ),
               ),
               if (plan.recommended)
@@ -283,7 +283,7 @@ class _VipPageState extends State<VipPage> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: AppTheme.valorantRed,
+                    color: AppTheme.primaryYellow,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -291,7 +291,7 @@ class _VipPageState extends State<VipPage> {
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
-                        fontWeight: FontWeight.w800),
+                        fontWeight: FontWeight.w400),
                   ),
                 ),
             ],
@@ -300,7 +300,7 @@ class _VipPageState extends State<VipPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(plan.priceText, style: AppTheme.num(26)),
+              Text(plan.priceText, style: AppTheme.num(18)),
               const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
@@ -327,7 +327,7 @@ class _VipPageState extends State<VipPage> {
               style: const TextStyle(
                   fontSize: 13,
                   color: AppTheme.defenseGreen,
-                  fontWeight: FontWeight.w700),
+                  fontWeight: FontWeight.w400),
             ),
           ],
           const SizedBox(height: 10),
@@ -358,7 +358,7 @@ class _VipPageState extends State<VipPage> {
         children: [
           Text(st.t('vipBenefits'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
           const SizedBox(height: 10),
           ...benefitKeys.asMap().entries.map((e) {
             final needsDataNote = e.key >= 4; // 权益 5、6
