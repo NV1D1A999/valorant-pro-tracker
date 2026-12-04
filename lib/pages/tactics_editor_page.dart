@@ -504,7 +504,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 onPressed: _editor.saving ? null : _save,
                 child: Text(
                   _editor.saving ? '保存中' : '保存',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.ctaRed),
                 ),
               ),
             ],
@@ -690,7 +690,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                                     height: 44,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: pending ? AppTheme.primaryYellow : Colors.transparent, width: 2),
+                                      border: Border.all(color: pending ? AppTheme.ctaRed : Colors.transparent, width: 2),
                                     ),
                                     child: ClipOval(child: Image.network(agent.iconUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())),
                                   ),
