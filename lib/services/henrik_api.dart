@@ -563,12 +563,17 @@ class HenrikApi {
       };
     }
     if (seg.length >= 5 && seg[1] == 'matches') {
+      // v4: [v4, matches, affinity, platform, name, tag];
+      // v3 (旧路径兜底): [v3, matches, affinity, name, tag].
+      // start 透传给后端 (v4 分页偏移); size 默认 10 (v4 上限).
+      final isV4 = seg.length >= 6;
       return {
         'endpoint': 'matches',
         'affinity': seg[2],
-        'riotName': Uri.decodeComponent(seg[3]),
-        'riotTag': Uri.decodeComponent(seg[4]),
-        'size': int.tryParse(query?['size'] ?? '20') ?? 20,
+        'riotName': Uri.decodeComponent(seg[isV4 ? 4 : 3]),
+        'riotTag': Uri.decodeComponent(seg[isV4 ? 5 : 4]),
+        'size': int.tryParse(query?['size'] ?? '10') ?? 10,
+        'start': int.tryParse(query?['start'] ?? '0') ?? 0,
       };
     }
     if (seg.length >= 3 && seg[1] == 'match') {
@@ -1104,7 +1109,7 @@ class HenrikApi {
       // MMR 失败不阻塞主流程: 段位记为暂无数据, 其余继续.
     }
     final list = await getMatches(affinity, name, tag,
-        size: 20, puuid: prof.puuid.isEmpty ? null : prof.puuid);
+        size: 10, puuid: prof.puuid.isEmpty ? null : prof.puuid);
     return CompleteLookupResult(
         profile: prof,
         matches: list,
@@ -1314,7 +1319,7 @@ class HenrikApi {
       // MMR 失败不阻塞: 段位记为暂无数据, 其余继续.
     }
     final list = await getMatches(affinity, name, tag,
-        size: 20, puuid: prof.puuid.isEmpty ? null : prof.puuid);
+        size: 10, puuid: prof.puuid.isEmpty ? null : prof.puuid);
     return LightProfileResult(
         profile: prof, matches: list, updatedAt: DateTime.now());
   }
@@ -1360,7 +1365,7 @@ class HenrikApi {
           'puuid': puuid,
           'affinity': affinity,
           'platform': platform,
-          'size': 20,
+          'size': 10,
         },
         'POST /api/v1/query (by-puuid-matches)',
       );
@@ -1389,7 +1394,7 @@ class HenrikApi {
     }
     final matchesJson = await _get(
       '/v4/by-puuid/matches/$affinity/${Uri.encodeComponent(platform)}/${Uri.encodeComponent(puuid)}',
-      query: {'size': '20'},
+      query: {'size': '10'},
     );
     final list =
         parseMatches(matchesJson, prof.name, prof.tag, puuid: puuid);
@@ -1397,14 +1402,17 @@ class HenrikApi {
         profile: prof, matches: list, updatedAt: DateTime.now());
   }
 
-  /// GET /v3/matches/{affinity}/{name}/{tag} — 历史对局 (分页 size, 默认 20).
-  /// puuid 已知时传进 parseMatches, 按 puuid 认本人 (改名也不怕);
-  /// 不传时按 name/tag 认.
+  /// GET /v4/matches/{affinity}/pc/{name}/{tag} — 历史对局 (v1.4.11:
+  /// v3 无分页且单次最多 10 场, 之前 size 50 也只回 10 场;
+  /// v4 size 上限 10 + start 零基偏移分页, 每次取 10 场).
+  /// 直连走 Henrik v4; 后端模式经 _backendBodyFor 转 /api/v1/query
+  /// (endpoint matches, size + start). puuid 已知时传进
+  /// parseMatches, 按 puuid 认本人 (改名也不怕); 不传时按 name/tag 认.
   Future<List<MatchSummary>> getMatches(String affinity, String name,
-      String tag, {int size = 20, String? puuid}) async {
+      String tag, {int size = 10, int start = 0, String? puuid}) async {
     final j = await _get(
-      '/v3/matches/$affinity/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}',
-      query: {'size': '$size'},
+      '/v4/matches/$affinity/pc/${Uri.encodeComponent(name)}/${Uri.encodeComponent(tag)}',
+      query: {'size': '$size', 'start': '$start'},
     );
     return parseMatches(j, name, tag, puuid: puuid);
   }
