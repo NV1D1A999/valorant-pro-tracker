@@ -105,7 +105,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     title: Text(st.t('visibilityPublic'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w400)),
-                    activeColor: AppTheme.primaryYellow,
+                    activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     onChanged: (v) async {
@@ -120,7 +120,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     title: Text(st.t('visibilityPrivate'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w400)),
-                    activeColor: AppTheme.primaryYellow,
+                    activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     onChanged: (v) async {
@@ -134,7 +134,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     title: Text(st.t('hideRiotId'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w400)),
-                    activeColor: AppTheme.primaryYellow,
+                    activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     onChanged: (v) async {
@@ -147,7 +147,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     title: Text(st.t('hideStats'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w400)),
-                    activeColor: AppTheme.primaryYellow,
+                    activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     onChanged: (v) async {
