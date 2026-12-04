@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
@@ -253,7 +255,7 @@ class _SearchPageState extends State<SearchPage> {
                             borderRadius: BorderRadius.circular(12),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.primaryYellow.withOpacity(
+                                color: AppTheme.ctaRed.withOpacity(
                                     _focus.hasFocus ? 0.45 : 0.22),
                                 blurRadius: _focus.hasFocus ? 28 : 18,
                                 spreadRadius: 1,
@@ -275,7 +277,7 @@ class _SearchPageState extends State<SearchPage> {
                             decoration: InputDecoration(
                               hintText: st.t('searchHint'),
                               prefixIcon: const Icon(Icons.search,
-                                  color: AppTheme.primaryYellow),
+                                  color: AppTheme.ctaRed),
                               suffixIcon: _controller.text.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(Icons.clear,
@@ -398,7 +400,7 @@ class _SearchPageState extends State<SearchPage> {
                             child: Row(
                               children: [
                                 const Icon(Icons.leaderboard,
-                                    color: AppTheme.primaryYellow),
+                                    color: AppTheme.ctaRed),
                                 const SizedBox(width: 12),
                                 Text(
                                   st.t('leaderboard'),
@@ -468,43 +470,17 @@ class _SearchPageState extends State<SearchPage> {
                               desc: st.t('noRecent'),
                             )
                           else
-                            ...st.recentSearches.map((entry) {
-                                  // v1.4.12: 最近查询头像显示玩家卡面
-                                  // (排行榜同款: card UUID -> valorant-api.com
-                                  // displayicon); 无卡面时 CardAvatar 回落占位图.
+...st.recentSearches.map((entry) {
                                   final riotId =
                                       AppState.recentRiotId(entry);
-                                  final cardId =
-                                      AppState.recentCardId(entry);
-                                  return Padding(
-                                    padding:
-                                        const EdgeInsets.only(bottom: 8),
-                                    child: VCard(
-                                      onTap: () {
-                                        _controller.text = riotId;
-                                        _search(riotId);
-                                      },
-                                      child: Row(
-                                        children: [
-                                          CardAvatar(
-                                            cardSmallImage:
-                                                ValorantAssets.playerCardIcon(
-                                                    cardId),
-                                            name: riotId.split('#').first,
-                                            size: 36,
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Text(
-                                              riotId,
-                                              style: AppTheme.num(15),
-                                            ),
-                                          ),
-                                          const Icon(Icons.chevron_right,
-                                              color: AppTheme.textMuted),
-                                        ],
-                                      ),
-                                    ),
+                                  return _RecentPlayerRow(
+                                    state: st,
+                                    prefs: widget.prefs,
+                                    entry: entry,
+                                    onTap: () {
+                                      _controller.text = riotId;
+                                      _search(riotId);
+                                    },
                                   );
                                 }),
                         ],
@@ -600,13 +576,75 @@ class _SearchPageState extends State<SearchPage> {
       onSelected: (_) async {
         await st.setRegion(value, widget.prefs);
       },
-      selectedColor: AppTheme.primaryYellow,
+      selectedColor: AppTheme.ctaRed,
       backgroundColor: AppTheme.card,
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : AppTheme.textSecondary,
         fontWeight: FontWeight.w400,
       ),
       side: const BorderSide(color: AppTheme.border),
+    );
+  }
+}
+
+/// 最近查询行 (v2.0.1): 无卡面的旧条目在 initState 里后台补卡面
+/// (AppState.fetchRecentCard, 附属调用不扣次), 补到后 AppState 通知
+/// 界面刷新, 原位换上卡面头像; 补不到就继续显示字母 tile.
+class _RecentPlayerRow extends StatefulWidget {
+  const _RecentPlayerRow({
+    required this.state,
+    required this.prefs,
+    required this.entry,
+    required this.onTap,
+  });
+
+  final AppState state;
+  final SharedPreferences prefs;
+  final String entry;
+  final VoidCallback onTap;
+
+  @override
+  State<_RecentPlayerRow> createState() => _RecentPlayerRowState();
+}
+
+class _RecentPlayerRowState extends State<_RecentPlayerRow> {
+  @override
+  void initState() {
+    super.initState();
+    if (AppState.recentCardId(widget.entry) == null) {
+      unawaited(widget.state.fetchRecentCard(
+          AppState.recentRiotId(widget.entry), widget.prefs));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // v1.4.12: 最近查询头像显示玩家卡面 (排行榜同款: card UUID ->
+    // valorant-api.com displayicon); 无卡面时 CardAvatar 回落占位图.
+    final riotId = AppState.recentRiotId(widget.entry);
+    final cardId = AppState.recentCardId(widget.entry);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: VCard(
+        onTap: widget.onTap,
+        child: Row(
+          children: [
+            CardAvatar(
+              cardSmallImage: ValorantAssets.playerCardIcon(cardId),
+              name: riotId.split('#').first,
+              size: 36,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                riotId,
+                style: AppTheme.num(15),
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+          ],
+        ),
+      ),
     );
   }
 }
