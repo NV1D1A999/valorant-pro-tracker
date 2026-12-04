@@ -219,6 +219,13 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _refresh() async {
     if (_loading || _refreshing) return;
     final hasData = _profile != null;
+    // v2.0.3: 刷新必须重置补全尝试标记 — 之前它只在 _load 和
+    // _retryComplete 里重置, 一次失败的自动补全后, 同页实例里点右上角
+    // 刷新永远无法再触发补全 (04:43 用户实测: 横幅出现过, 补完仍是
+    // 暂无数据, 刷新也救不回来). 重置后 _maybeComplete 会在数据仍需
+    // 补全时再跑一次. 只在没有补全在跑时重置 — 补全在跑时刷新不应再
+    // 起一个并发补全 (免费账号会多扣 1 次).
+    if (!_completing) _completeAttempted = false;
     setState(() {
       if (hasData) {
         _refreshing = true;
