@@ -260,7 +260,7 @@ class _AuthPageState extends State<AuthPage> {
                     const SizedBox(height: 12),
                     Text(_error!,
                         style: const TextStyle(
-                            fontSize: 13, color: AppTheme.valorantRed)),
+                            fontSize: 13, color: AppTheme.primaryYellow)),
                   ],
                   if (_pendingVerifyEmail != null) ...[
                     const SizedBox(height: 12),
