@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// 原创品牌 Logo: 红色斜切方块 + 白色 V 字 (原创设计, 不复制 Riot/VALORANT
-/// 或任何现有产品的 Logo、专属素材).
+/// V-TACTICS 品牌 Logo: 亮黄扁平 tile + 黑色 V 字.
+/// (原创设计, 不复制 Riot/VALORANT 或任何现有产品的 Logo、专属素材).
 class BrandLogo extends StatelessWidget {
   final double size;
   const BrandLogo({super.key, this.size = 36});
@@ -16,48 +16,21 @@ class BrandLogo extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppTheme.valorantRed, AppTheme.valorantRedDark],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            color: AppTheme.primaryYellow,
             borderRadius: BorderRadius.circular(8),
-            boxShadow: [
-              BoxShadow(
-                color: AppTheme.valorantRed.withOpacity(0.45),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           child: CustomPaint(painter: _VMarkPainter()),
         ),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'VALORANT',
-              style: TextStyle(
-                color: AppTheme.textPrimary,
-                fontSize: size * 0.42,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.5,
-                height: 1.0,
-              ),
-            ),
-            Text(
-              'PRO TRACKER',
-              style: TextStyle(
-                color: AppTheme.valorantRed,
-                fontSize: size * 0.34,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 2.2,
-                height: 1.1,
-              ),
-            ),
-          ],
+        Text(
+          'V-TACTICS',
+          style: TextStyle(
+            color: AppTheme.textPrimary,
+            fontSize: size * 0.42,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 1.5,
+            height: 1.0,
+          ),
         ),
       ],
     );
@@ -68,7 +41,7 @@ class _VMarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white
+      ..color = const Color(0xFF0A0A0A)
       ..style = PaintingStyle.fill
       ..strokeWidth = size.width * 0.14
       ..strokeCap = StrokeCap.round
@@ -120,7 +93,7 @@ class VCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (accentTop)
-              Container(height: 2, color: AppTheme.valorantRed),
+              Container(height: 2, color: AppTheme.primaryYellow),
             Padding(padding: padding, child: child),
           ],
         ),
@@ -188,7 +161,7 @@ class _Badge extends StatelessWidget {
             style: TextStyle(
               color: color,
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -215,14 +188,14 @@ class MvpBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.star, size: 12, color: Color(0xFF1A2733)),
+          const Icon(Icons.star, size: 12, color: Color(0xFF0A0A0A)),
           const SizedBox(width: 3),
           Text(
             label,
             style: const TextStyle(
-              color: Color(0xFF1A2733),
+              color: Color(0xFF0A0A0A),
               fontSize: 12,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -273,8 +246,8 @@ class _SkeletonBoxState extends State<SkeletonBox>
         height: widget.height,
         decoration: BoxDecoration(
           color: Color.lerp(
-            const Color(0xFF22303D),
-            const Color(0xFF2E4152),
+            const Color(0xFF2B2C2D),
+            const Color(0xFF303032),
             _c.value,
           ),
           borderRadius: BorderRadius.circular(widget.radius),
@@ -357,7 +330,7 @@ class StateScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppTheme.border),
               ),
-              child: Icon(icon, size: 34, color: AppTheme.valorantRed),
+              child: Icon(icon, size: 34, color: AppTheme.primaryYellow),
             ),
             const SizedBox(height: 20),
             Text(
@@ -365,7 +338,7 @@ class StateScreen extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w400,
                 color: AppTheme.textPrimary,
               ),
             ),
@@ -444,7 +417,7 @@ class StatCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             value,
-            style: AppTheme.num(22),
+            style: AppTheme.num(18),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -493,7 +466,7 @@ class RankProgressBar extends StatelessWidget {
             minHeight: 6,
             backgroundColor: AppTheme.border,
             valueColor: const AlwaysStoppedAnimation<Color>(
-                AppTheme.valorantRed),
+                AppTheme.primaryYellow),
           ),
         ),
       ],
