@@ -136,7 +136,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       backgroundColor: AppTheme.card,
       title: Row(
         children: [
-          const Icon(Icons.system_update, color: AppTheme.valorantRed),
+          const Icon(Icons.system_update, color: AppTheme.primaryYellow),
           const SizedBox(width: 8),
           const Expanded(
             child: Text('发现新版本', style: TextStyle(fontSize: 17)),
@@ -146,16 +146,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppTheme.valorantRed.withOpacity(0.15),
+                color: AppTheme.primaryYellow.withOpacity(0.15),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: AppTheme.valorantRed),
+                border: Border.all(color: AppTheme.primaryYellow),
               ),
               child: const Text(
                 '必须更新',
                 style: TextStyle(
-                  color: AppTheme.valorantRed,
+                  color: AppTheme.primaryYellow,
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),
@@ -174,7 +174,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 info.updateNotes!.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
               const Text('更新内容',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
+                  style: TextStyle(fontWeight: FontWeight.w400)),
               const SizedBox(height: 4),
               Text(
                 info.updateNotes!,
@@ -191,7 +191,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 value: _progress >= 0 ? _progress : null,
                 backgroundColor: AppTheme.border,
                 valueColor: const AlwaysStoppedAnimation<Color>(
-                    AppTheme.valorantRed),
+                    AppTheme.primaryYellow),
               ),
               const SizedBox(height: 8),
               Text(
@@ -219,7 +219,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               Text(
                 _error!,
                 style: const TextStyle(
-                    fontSize: 13, color: AppTheme.valorantRed, height: 1.5),
+                    fontSize: 13, color: AppTheme.primaryYellow, height: 1.5),
               ),
             ],
           ],
@@ -243,7 +243,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: Text(value,
                 style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -340,7 +340,7 @@ class UpdateBanner extends StatelessWidget {
     const isWeb = kIsWeb;
     return Container(
       width: double.infinity,
-      color: AppTheme.valorantRed,
+      color: AppTheme.primaryYellow,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
@@ -354,7 +354,7 @@ class UpdateBanner extends StatelessWidget {
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
