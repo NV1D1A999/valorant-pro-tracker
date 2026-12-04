@@ -167,16 +167,16 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipSelectedPlan'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: Text(widget.plan.name,
                     style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w700)),
+                        fontSize: 15, fontWeight: FontWeight.w400)),
               ),
-              Text(widget.plan.priceText, style: AppTheme.num(20)),
+              Text(widget.plan.priceText, style: AppTheme.num(18)),
               const SizedBox(width: 4),
               Text('/ ${st.t('vipPerDays', params: {'days': '${widget.plan.days}'})}',
                   style: const TextStyle(
@@ -189,7 +189,7 @@ class _VipContactPageState extends State<VipContactPage> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppTheme.valorantRed,
+                color: AppTheme.primaryYellow,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
@@ -197,7 +197,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
-                    fontWeight: FontWeight.w800),
+                    fontWeight: FontWeight.w400),
               ),
             ),
           ],
@@ -210,14 +210,14 @@ class _VipContactPageState extends State<VipContactPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTheme.valorantRed.withOpacity(0.12),
+        color: AppTheme.primaryYellow.withOpacity(0.12),
         borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-        border: Border.all(color: AppTheme.valorantRed.withOpacity(0.5)),
+        border: Border.all(color: AppTheme.primaryYellow.withOpacity(0.5)),
       ),
       child: Text(
         st.t('vipSalesClosed'),
         style: const TextStyle(
-            fontSize: 13, height: 1.5, fontWeight: FontWeight.w700),
+            fontSize: 13, height: 1.5, fontWeight: FontWeight.w400),
       ),
     );
   }
@@ -229,7 +229,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipContactTitle'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
           const SizedBox(height: 6),
           Text(
             st.t('vipContactHint'),
@@ -239,7 +239,7 @@ class _VipContactPageState extends State<VipContactPage> {
           const SizedBox(height: 12),
           if (_error != null)
             Text(_error!,
-                style: const TextStyle(color: AppTheme.valorantRed)),
+                style: const TextStyle(color: AppTheme.primaryYellow)),
           if (_contacts != null)
             ..._contacts!.map((c) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
@@ -270,7 +270,7 @@ class _VipContactPageState extends State<VipContactPage> {
               const SizedBox(height: 2),
               Text(c.value,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700)),
+                      fontSize: 15, fontWeight: FontWeight.w400)),
             ],
           ),
         ),
@@ -292,7 +292,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipSubmitApplication'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
           const SizedBox(height: 12),
           Text(st.t('vipSelectPayment'),
               style: const TextStyle(
@@ -306,7 +306,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 selected: _paymentMethod == 'alipay',
                 onSelected: (_) =>
                     setState(() => _paymentMethod = 'alipay'),
-                selectedColor: AppTheme.valorantRed,
+                selectedColor: AppTheme.primaryYellow,
                 backgroundColor: AppTheme.bgSecondary,
                 labelStyle: TextStyle(
                     color: _paymentMethod == 'alipay'
@@ -319,7 +319,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 selected: _paymentMethod == 'wechat',
                 onSelected: (_) =>
                     setState(() => _paymentMethod = 'wechat'),
-                selectedColor: AppTheme.valorantRed,
+                selectedColor: AppTheme.primaryYellow,
                 backgroundColor: AppTheme.bgSecondary,
                 labelStyle: TextStyle(
                     color: _paymentMethod == 'wechat'
@@ -354,7 +354,7 @@ class _VipContactPageState extends State<VipContactPage> {
             const SizedBox(height: 8),
             Text(_submitError!,
                 style: const TextStyle(
-                    fontSize: 13, color: AppTheme.valorantRed)),
+                    fontSize: 13, color: AppTheme.primaryYellow)),
           ],
           if (_submittedOrder != null) ...[
             const SizedBox(height: 12),
@@ -380,14 +380,14 @@ class _VipContactPageState extends State<VipContactPage> {
                         Text(_submittedOrder!.applicationNo,
                             style: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w800)),
+                                fontWeight: FontWeight.w400)),
                         const SizedBox(height: 4),
                         Text(
                           st.t(_submittedOrder!.statusKey),
                           style: const TextStyle(
                               fontSize: 12,
                               color: AppTheme.defenseGreen,
-                              fontWeight: FontWeight.w700),
+                              fontWeight: FontWeight.w400),
                         ),
                       ],
                     ),
@@ -415,7 +415,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipMyOrders'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
           const SizedBox(height: 10),
           if (_orders.isEmpty)
             Text(st.t('vipNoOrders'),
@@ -439,7 +439,7 @@ class _VipContactPageState extends State<VipContactPage> {
                           Text(o.applicationNo,
                               style: const TextStyle(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w700)),
+                                  fontWeight: FontWeight.w400)),
                           const SizedBox(height: 2),
                           Text(
                             '${planName ?? o.planCode} · ${o.amountText}',
@@ -453,7 +453,7 @@ class _VipContactPageState extends State<VipContactPage> {
                     Text(
                       st.t(o.statusKey),
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w800),
+                          fontSize: 12, fontWeight: FontWeight.w400),
                     ),
                   ],
                 ),
