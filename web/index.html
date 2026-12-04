@@ -31,8 +31,55 @@
 
   <title>VALORANT PRO TRACKER</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* v1.4.10: 首屏加载指示 — 首次下载 main.dart.js 需数十秒,
+       之前是纯白屏, 看起来像打不开. Flutter 首帧渲染后由脚本隐藏. */
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      background: #0f1923;
+      color: #ece8e1;
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      z-index: 9999;
+    }
+    #loading .logo {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 2px;
+    }
+    #loading .logo span { color: #ff4655; }
+    #loading .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(236, 232, 225, 0.25);
+      border-top-color: #ff4655;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading .text { font-size: 14px; color: #a3a3a3; }
+  </style>
 </head>
 <body>
+  <div id="loading">
+    <div class="logo">VALORANT <span>PRO TRACKER</span></div>
+    <div class="spinner"></div>
+    <div class="text">正在加载…</div>
+  </div>
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // Flutter 首帧渲染后隐藏加载指示; 若 60 秒仍未渲染, 保留提示
+    // (用户可刷新重试, 不直接隐藏以免回到白屏).
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      if (el) el.remove();
+    });
+  </script>
 </body>
 </html>
