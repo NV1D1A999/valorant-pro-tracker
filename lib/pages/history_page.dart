@@ -528,7 +528,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                       m.mapName ?? st.t('noData'),
                                       style: const TextStyle(
                                         fontSize: 15,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w400,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -634,9 +634,9 @@ class _HistoryPageState extends State<HistoryPage> {
                                 icon: const Icon(Icons.scoreboard, size: 16),
                                 label: Text(st.t('matchDetail')),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppTheme.valorantRed,
+                                  foregroundColor: AppTheme.primaryYellow,
                                   side: const BorderSide(
-                                      color: AppTheme.valorantRed),
+                                      color: AppTheme.primaryYellow),
                                 ),
                               ),
                             ),
