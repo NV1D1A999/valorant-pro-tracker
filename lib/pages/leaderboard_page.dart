@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
+import '../services/time_format.dart';
 import '../services/valorant_assets.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'player_page.dart';
+import 'settings_page.dart';
 
 /// 排行榜页 (v1.4.8, 后端 1.2.8): 每赛区前 500 名 Radiant.
 ///
@@ -59,6 +61,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   LeaderboardSnapshot? _snapshot;
   bool _loading = true;
   bool _loadFailed = false;
+  // v1.4.10: 未登录时显示登录提示, 不显示「同步中/载入失败」.
+  bool _needsLogin = false;
   String _query = '';
   int _visibleCount = 100;
   DateTime? _lastRefreshAt;
@@ -78,9 +82,21 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   }
 
   Future<void> _load() async {
+    // v1.4.10: 未登录时不发请求, 直接显示登录提示 (之前显示
+    // 「排行榜同步中/载入失败」, 误导用户以为是同步问题; 查人页
+    // 未登录时就是锁头 + 前往设置, 这里保持一致).
+    if (!widget.state.backendLoggedIn) {
+      setState(() {
+        _loading = false;
+        _loadFailed = false;
+        _needsLogin = true;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _loadFailed = false;
+      _needsLogin = false;
     });
     final snap = await widget.state.api.fetchLeaderboard(_region);
     if (!mounted) return;
@@ -91,6 +107,18 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       _visibleCount = 100;
       _lastRefreshAt = DateTime.now();
     });
+  }
+
+  /// 去设置页登录, 返回后重载榜单 (登录状态可能已变).
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            SettingsPage(state: widget.state, prefs: widget.prefs),
+      ),
+    );
+    if (!mounted) return;
+    _load();
   }
 
   void _switchRegion(String region) {
@@ -123,6 +151,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
 
   String _fmtTime(DateTime? d) {
     if (d == null) return '—';
+    // v1.4.10: 后端快照时间是 UTC, 转北京时间再显示.
+    d = toShanghai(d);
     return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} '
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
@@ -231,9 +261,15 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
         : e.riotId;
     // 玩家卡面头像 (v1.4.9): Henrik v3 card UUID -> valorant-api.com
     // media; 匿名玩家无 card, 用占位图 (名字传空串 -> 显示 '?').
+    // v1.4.10: 匿名行点按不再是死点击, 弹提示说明原因.
     final avatarUrl = ValorantAssets.playerCardIcon(e.playerCardId);
     final tile = InkWell(
-      onTap: e.isAnonymous ? null : () => _openPlayer(e),
+      onTap: e.isAnonymous
+          ? () => ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                    content: Text(st.t('leaderboardAnonymousHint'))),
+              )
+          : () => _openPlayer(e),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: const BoxDecoration(
@@ -411,16 +447,24 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                 ),
               ),
               Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _loadFailed
-                        ? StateScreen(
-                            icon: Icons.leaderboard,
-                            title: st.t('leaderboardLoadError'),
-                            desc: st.t('leaderboardSyncing'),
-                            actionLabel: st.t('leaderboardRetry'),
-                            onAction: _load,
-                          )
+                child: _needsLogin
+                    ? StateScreen(
+                        icon: Icons.lock_outline,
+                        title: st.t('unauthorized'),
+                        desc: st.t('backendNotLoggedIn'),
+                        actionLabel: st.t('goToSettings'),
+                        onAction: _openSettings,
+                      )
+                    : _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : _loadFailed
+                            ? StateScreen(
+                                icon: Icons.leaderboard,
+                                title: st.t('leaderboardLoadError'),
+                                desc: st.t('leaderboardSyncing'),
+                                actionLabel: st.t('leaderboardRetry'),
+                                onAction: _load,
+                              )
                         : snap != null && snap.status == 'syncing'
                             ? StateScreen(
                                 icon: Icons.leaderboard,
@@ -458,7 +502,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                                         );
                                       }
                                       // 页脚: 数据来源 + 排名变化说明 (诚实标注,
-                                      // 不是生涯终身数据, 只是当前赛季快照).
+                                      // 不是生涯终身数据, 只是当前赛季快照) +
+                                      // 匿名行说明 (灰色行为匿名玩家, 点按有提示).
                                       return Padding(
                                         padding: const EdgeInsets.fromLTRB(
                                             AppTheme.pagePadding,
@@ -466,7 +511,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                                             AppTheme.pagePadding,
                                             24),
                                         child: Text(
-                                          '${st.t('leaderboardSourceNote')}\n${st.t('leaderboardRankChangeNote')}',
+                                          '${st.t('leaderboardSourceNote')}\n${st.t('leaderboardRankChangeNote')}\n${st.t('leaderboardAnonymousNote')}',
                                           textAlign: TextAlign.center,
                                           style: const TextStyle(
                                               fontSize: 11,
