@@ -4,6 +4,7 @@ import 'dart:math' show Random;
 import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'auth_api.dart';
+import 'auth_models.dart';
 import 'match_stats.dart';
 import 'membership.dart';
 import 'models.dart';
@@ -133,6 +134,8 @@ class Follow {
   final String riotTag;
   final String affinity;
   final String? puuid;
+  /// H1 (2.0.0): 收藏标记, 存在 follows 行上, 随 GET /me/follows 同步.
+  final bool isFavorite;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   const Follow({
@@ -141,6 +144,7 @@ class Follow {
     required this.riotTag,
     required this.affinity,
     this.puuid,
+    this.isFavorite = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -153,12 +157,60 @@ class Follow {
         riotTag: (j['riotTag'] as String?) ?? '',
         affinity: (j['affinity'] as String?) ?? 'ap',
         puuid: j['puuid'] as String?,
+        isFavorite: j['isFavorite'] == true,
         createdAt: j['createdAt'] == null
             ? null
             : DateTime.tryParse(j['createdAt'].toString()),
         updatedAt: j['updatedAt'] == null
             ? null
             : DateTime.tryParse(j['updatedAt'].toString()),
+      );
+}
+
+/// 游戏 ID 绑定异常: 携带后端返回的 error 码 (见 BINDING_API_CONTRACT.md),
+/// 界面按码显示明确原因 (如 PLAYER_NOT_FOUND / REGION_MISMATCH /
+/// PUUID_ALREADY_BOUND), 不只显示「失败」. statusCode 为 HTTP 状态码,
+/// 0 表示请求根本没发出去 (未登录 / 网络异常).
+class GameBindingException implements Exception {
+  final String code;
+  final int statusCode;
+  final int? retryAfterSeconds;
+  const GameBindingException(this.code, this.statusCode,
+      {this.retryAfterSeconds});
+}
+
+/// 当前用户的游戏 ID 绑定 (GET /api/v1/me/binding, 后端 1.3.0).
+/// 初期只支持一个主绑定, isPrimary 恒为 true.
+class GameBinding {
+  final String id;
+  final String riotName;
+  final String riotTag;
+  final String affinity;
+  final String? puuid;
+  final bool isPrimary;
+  final DateTime? verifiedAt;
+  const GameBinding({
+    required this.id,
+    required this.riotName,
+    required this.riotTag,
+    required this.affinity,
+    this.puuid,
+    this.isPrimary = true,
+    this.verifiedAt,
+  });
+
+  String get riotId => '$riotName#$riotTag';
+
+  factory GameBinding.fromJson(Map<String, dynamic> j) => GameBinding(
+        id: (j['id'] as String?) ?? '',
+        riotName: (j['riotName'] as String?) ?? '',
+        riotTag: (j['riotTag'] as String?) ?? '',
+        affinity: (j['affinity'] as String?) ?? 'ap',
+        puuid: j['puuid'] as String?,
+        isPrimary: j['isPrimary'] != false,
+        verifiedAt: j['verifiedAt'] == null
+            ? null
+            : DateTime.tryParse(j['verifiedAt'].toString()),
       );
 }
 
@@ -291,14 +343,22 @@ class CompleteLookupResult {
   /// 数据更新时间 (v1.4.6): 后端 completed_lookups.updated_at
   /// (数据实际拉取/入库时间); 直接模式为本次拉取时间. null = 未知.
   final DateTime? updatedAt;
+  /// H2 (2.0.0): 缓存是否过期 (后端 6 小时 TTL; 缓存数据仍可看,
+  /// 但 App 要在"数据更新于"旁边标"数据可能过期", 不当 live 数据).
+  final bool cacheStale;
+  /// H2: 缓存数据的年龄 (毫秒); 新鲜数据为 0.
+  final int cacheAgeMs;
   const CompleteLookupResult({
     required this.profile,
     required this.matches,
     required this.cached,
     this.quota,
     this.updatedAt,
+    this.cacheStale = false,
+    this.cacheAgeMs = 0,
   });
 }
+
 
 /// 轻量档案结果 (附属 /query 调用, 不扣次数): account + MMR v2 + matches.
 class LightProfileResult {
@@ -326,6 +386,77 @@ class NetworkDiag {
     this.statusCode,
     this.detail,
   });
+}
+
+/// 一条个人消息通知 (GET /api/v1/me/notifications, 后端 2.0.0 E).
+/// 只来自真实事件 (绑定成功/解绑、战术方案被分享给你); 没有事件时
+/// 列表为空, 绝不造假. 系统公告不在此模型里 — 它们是已有的
+/// system_notices 已发布行, 由同一接口的 announcements 数组返回
+/// (见 NotificationsResult), 没有个人已读状态.
+class AppNotification {
+final String id;
+final String type; // 'binding' | 'tactics_shared'
+final String title;
+final String body;
+final Map<String, dynamic> data;
+final bool isRead;
+final DateTime? createdAt;
+const AppNotification({
+  required this.id,
+  required this.type,
+  required this.title,
+  required this.body,
+  this.data = const {},
+  required this.isRead,
+  this.createdAt,
+});
+
+factory AppNotification.fromJson(Map<String, dynamic> j) {
+  final rawData = j['data'];
+  return AppNotification(
+    id: (j['id'] as String?) ?? '',
+    type: (j['type'] as String?) ?? '',
+    title: (j['title'] as String?) ?? '',
+    body: (j['body'] as String?) ?? '',
+    data: rawData is Map<String, dynamic>
+        ? rawData
+        : (rawData is Map ? Map<String, dynamic>.from(rawData) : const {}),
+    isRead: j['isRead'] == true,
+    createdAt: j['createdAt'] == null
+        ? null
+        : DateTime.tryParse(j['createdAt'].toString()),
+  );
+}
+}
+
+/// GET /api/v1/me/notifications 的一次返回: 个人通知 (分页) +
+/// 系统公告 (已发布 system_notices, 无已读状态) + 未读数 + 总数.
+class NotificationsResult {
+final List<AppNotification> notifications;
+final List<SystemNotice> announcements;
+final int unreadCount;
+final int total;
+const NotificationsResult({
+  required this.notifications,
+  required this.announcements,
+  required this.unreadCount,
+  required this.total,
+});
+
+factory NotificationsResult.fromJson(Map<String, dynamic> j) {
+  final rawN = j['notifications'] as List<dynamic>? ?? [];
+  final rawA = j['announcements'] as List<dynamic>? ?? [];
+  return NotificationsResult(
+    notifications: rawN
+        .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    announcements: rawA
+        .map((e) => SystemNotice.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    unreadCount: (j['unreadCount'] as num?)?.toInt() ?? 0,
+    total: (j['total'] as num?)?.toInt() ?? 0,
+  );
+}
 }
 
 class HenrikApi {
@@ -896,7 +1027,266 @@ class HenrikApi {
         statusCode: res.statusCode);
   }
 
-  // ---- 排行榜 v1.4.8 (V2.0 排行榜模块) ----
+  /// PATCH /api/v1/users/me/follows/{id}/favorite — 收藏 / 取消收藏
+  /// (H1 2.0.0): 标记存在 follows 行上, 换机登录后仍在.
+  /// 成功返回更新后的行; 404 (无此行或不是本人的) 返回 null, 不抛错.
+  /// 其余失败抛 HenrikException. 401 时自动刷新 Token 重试一次.
+  Future<Follow?> setFavorite(String id, bool isFavorite) async {
+    if (!_backendAuthed) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    final res = await _authedWithRefresh((token) => _client.patch(
+            Uri.parse(
+                '$_backendBase/api/v1/users/me/follows/${Uri.encodeComponent(id)}/favorite'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'isFavorite': isFavorite})).timeout(requestTimeout));
+    if (res.statusCode == 200) {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic> &&
+          decoded['follow'] is Map<String, dynamic>) {
+        return Follow.fromJson(decoded['follow'] as Map<String, dynamic>);
+      }
+      throw const HenrikException(
+          HenrikErrorKind.server, 'Bad favorite response');
+    }
+    if (res.statusCode == 404) return null;
+    throw HenrikException(_kindForStatus(res.statusCode),
+        'Set favorite failed (HTTP ${res.statusCode})',
+        statusCode: res.statusCode);
+  }
+
+  /// GET /api/v1/me/binding — 查我的绑定 (后端 1.3.0, 契约第 1 条).
+  /// 未绑定时返回 null (后端返回 { "binding": null }, 不是错误).
+  /// 未登录返回 null; 其它失败 (含 401) 抛 GameBindingException,
+  /// 调用方据此显示「拉取失败, 点刷新重试」, 不把失败当成未绑定.
+  Future<GameBinding?> fetchGameBinding() async {
+    if (!_backendAuthed) return null;
+    final res = await _authedWithRefresh((token) => _client
+        .get(Uri.parse('$_backendBase/api/v1/me/binding'), headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        })
+        .timeout(requestTimeout));
+    if (res.statusCode != 200) throw _bindingError(res);
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const GameBindingException('BAD_RESPONSE', 200);
+    }
+    final b = decoded['binding'];
+    if (b == null) return null;
+    if (b is! Map<String, dynamic>) {
+      throw const GameBindingException('BAD_RESPONSE', 200);
+    }
+    return GameBinding.fromJson(b);
+  }
+
+  /// POST /api/v1/me/binding — 绑定游戏账号 (后端 1.3.0, 契约第 2 条).
+  /// password 为软件账号密码 (重新认证用, 必填), 绝不是游戏密码;
+  /// 请求体里绝不出现 gamePassword / riotPassword 字段.
+  /// 首次绑定 201、重新绑定 200 (rebound=true, 旧绑定被替换).
+  /// 失败时按后端 error 码抛 GameBindingException (见契约错误码表).
+  /// 401 时自动刷新 Token 重试一次.
+  Future<({GameBinding binding, bool rebound})> bindGameAccount({
+    required String riotName,
+    required String riotTag,
+    String affinity = 'ap',
+    required String password,
+  }) async {
+    if (!_backendAuthed) {
+      throw const GameBindingException('UNAUTHORIZED', 401);
+    }
+    final res = await _authedWithRefresh((token) => _client
+        .post(Uri.parse('$_backendBase/api/v1/me/binding'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'riotName': riotName,
+              'riotTag': riotTag,
+              'affinity': affinity,
+              'password': password,
+            }))
+        .timeout(requestTimeout));
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      throw _bindingError(res);
+    }
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['binding'] is! Map<String, dynamic>) {
+      throw const GameBindingException(
+          'BAD_RESPONSE', 200);
+    }
+    return (
+      binding:
+          GameBinding.fromJson(decoded['binding'] as Map<String, dynamic>),
+      rebound: decoded['rebound'] == true,
+    );
+  }
+
+  /// DELETE /api/v1/me/binding — 解绑 (后端 1.3.0, 契约第 3 条).
+  /// 请求体 { password } 为软件账号密码 (重新认证用), 绝不是游戏密码.
+  /// 成功 200 不返回内容; 401 密码不正确 (绑定保留)、404 当前无绑定、
+  /// 400 缺 password, 均按后端 error 码抛 GameBindingException.
+  /// 401 时自动刷新 Token 重试一次.
+  Future<void> unbindGameAccount({required String password}) async {
+    if (!_backendAuthed) {
+      throw const GameBindingException('UNAUTHORIZED', 401);
+    }
+    final res = await _authedWithRefresh((token) => _client
+        .delete(
+          Uri.parse('$_backendBase/api/v1/me/binding'),
+          headers: {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'password': password}),
+        )
+        .timeout(requestTimeout));
+    if (res.statusCode == 200) return;
+    throw _bindingError(res);
+  }
+
+  /// 从绑定接口的失败响应里取出后端 error 码 (解析失败时按状态码兜底).
+  GameBindingException _bindingError(http.Response res) {
+    String? code;
+    int? retryAfter;
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        code = decoded['error']?.toString();
+        final ra = decoded['retryAfterSeconds'];
+        if (ra is num) retryAfter = ra.toInt();
+      }
+    } catch (_) {
+      // 体不是 JSON 时按状态码兜底, 不抛解析错误.
+    }
+    retryAfter ??= _parseRetryAfter(res.headers);
+    return GameBindingException(
+      code ?? _bindingCodeForStatus(res.statusCode),
+      res.statusCode,
+      retryAfterSeconds: retryAfter,
+    );
+  }
+
+  static String _bindingCodeForStatus(int status) {
+    switch (status) {
+      case 400:
+        return 'VALIDATION_ERROR';
+      case 401:
+        return 'UNAUTHORIZED';
+      case 403:
+        return 'FORBIDDEN';
+      case 404:
+        return 'NOT_FOUND';
+      case 409:
+        return 'PUUID_ALREADY_BOUND';
+      case 429:
+        return 'RATE_LIMITED';
+      case 502:
+        return 'UPSTREAM_ERROR';
+      default:
+        return 'UNKNOWN';
+    }
+  }
+
+// ---- 消息通知收件箱 (2.0.0 E) ----
+// GET /api/v1/me/notifications?limit=&offset= (个人通知 + 系统公告);
+// POST /api/v1/me/notifications/:id/read; DELETE 同上.
+// 未登录返回空结果 (不抛); 其它失败 (含 401) 抛 HenrikException,
+// 调用方据此显示加载失败, 不把失败当成空收件箱.
+Future<NotificationsResult> fetchNotifications(
+    {int limit = 20, int offset = 0}) async {
+  if (!_backendAuthed) {
+    return const NotificationsResult(
+        notifications: [], announcements: [], unreadCount: 0, total: 0);
+  }
+  final res = await _authedWithRefresh((token) => _client
+      .get(
+          Uri.parse('$_backendBase/api/v1/me/notifications')
+              .replace(queryParameters: {
+            'limit': '$limit',
+            'offset': '$offset',
+          }),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+      .timeout(requestTimeout));
+  if (res.statusCode != 200) {
+    throw HenrikException(_kindForStatus(res.statusCode),
+        'Fetch notifications failed (HTTP ${res.statusCode})',
+        statusCode: res.statusCode);
+  }
+  final decoded = jsonDecode(res.body);
+  if (decoded is! Map<String, dynamic>) {
+    throw const HenrikException(
+        HenrikErrorKind.server, 'Bad notifications response');
+  }
+  return NotificationsResult.fromJson(decoded);
+}
+
+/// POST /api/v1/me/notifications/:id/read — 标为已读 (幂等).
+/// 404 (不存在或不是我的) 抛 notFound; 未登录抛 unauthorized.
+Future<AppNotification> markNotificationRead(String id) async {
+  if (!_backendAuthed) {
+    throw const HenrikException(
+        HenrikErrorKind.unauthorized, 'Backend login required');
+  }
+  final res = await _authedWithRefresh((token) => _client
+      .post(
+          Uri.parse(
+              '$_backendBase/api/v1/me/notifications/${Uri.encodeComponent(id)}/read'),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+      .timeout(requestTimeout));
+  if (res.statusCode != 200) {
+    throw HenrikException(_kindForStatus(res.statusCode),
+        'Mark notification read failed (HTTP ${res.statusCode})',
+        statusCode: res.statusCode);
+  }
+  final decoded = jsonDecode(res.body);
+  final n = (decoded as Map<String, dynamic>)['notification'];
+  if (n is! Map<String, dynamic>) {
+    throw const HenrikException(
+        HenrikErrorKind.server, 'Bad notification response');
+  }
+  return AppNotification.fromJson(n);
+}
+
+/// DELETE /api/v1/me/notifications/:id — 删除一条我的通知.
+/// 成功返回 true; 404 返回 false (不存在或不是我的); 其它失败抛错.
+Future<bool> deleteNotification(String id) async {
+  if (!_backendAuthed) {
+    throw const HenrikException(
+        HenrikErrorKind.unauthorized, 'Backend login required');
+  }
+  final res = await _authedWithRefresh((token) => _client
+      .delete(
+          Uri.parse(
+              '$_backendBase/api/v1/me/notifications/${Uri.encodeComponent(id)}'),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+      .timeout(requestTimeout));
+  if (res.statusCode == 200) return true;
+  if (res.statusCode == 404) return false;
+  throw HenrikException(_kindForStatus(res.statusCode),
+      'Delete notification failed (HTTP ${res.statusCode})',
+      statusCode: res.statusCode);
+}
+
+// ---- 排行榜 v1.4.8 (V2.0 排行榜模块) ----
   // GET /api/v1/leaderboard/{region} 读后端快照 (每赛区前 500 名),
   // 不扣配额、不直连 Henrik. status 'syncing' 表示该区尚无快照
   // (首次同步中), 客户端显示"排行榜同步中, 请稍后再试".
@@ -1114,6 +1504,8 @@ class HenrikApi {
         profile: prof,
         matches: list,
         cached: false,
+        cacheStale: false,
+        cacheAgeMs: 0,
         updatedAt: DateTime.now());
   }
 
@@ -1221,6 +1613,10 @@ class HenrikApi {
             matches: list,
             cached: cached,
             quota: quota,
+            cacheStale: decoded['cacheStale'] == true,
+            cacheAgeMs: decoded['cacheAgeMs'] is num
+                ? (decoded['cacheAgeMs'] as num).toInt()
+                : 0,
             updatedAt: updatedAt);
       }
       // 401 (access token 15 分钟过期): 刷新一次并用新 Token 重试,
@@ -1283,6 +1679,113 @@ class HenrikApi {
     }
   }
 
+  /// H2 (2.0.0): 向后端 /api/v1/users/* 直发一次带用户 token 的请求.
+  /// 后端只接受 JSON (反馈) 或 image/* 原始字节 (截图), 不走
+  /// /api/v1/query 代理; 401 时用 onRefreshToken 刷新一次后重试.
+  /// 非 2xx 按后端 code 映射成 HenrikException, 不造假成功.
+  Future<http.Response> _callUsersApi(
+    String method,
+    String path, {
+    Map<String, dynamic>? jsonBody,
+    List<int>? rawBody,
+    String? contentType,
+  }) async {
+    if (backendToken == null || backendToken!.trim().isEmpty) {
+      throw const HenrikException(HenrikErrorKind.unauthorized,
+          'Backend login required (no user token)');
+    }
+    final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$base$path');
+    var token = backendToken!.trim();
+    var refreshed = false;
+    while (true) {
+      http.Response res;
+      try {
+        final headers = <String, String>{
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        };
+        if (jsonBody != null) {
+          headers['Content-Type'] = 'application/json';
+          res = method == 'POST'
+              ? await _client.post(uri, headers: headers, body: jsonEncode(jsonBody)).timeout(requestTimeout)
+              : await _client.patch(uri, headers: headers, body: jsonEncode(jsonBody)).timeout(requestTimeout);
+        } else if (method == 'GET') {
+          res = await _client.get(uri, headers: headers).timeout(requestTimeout);
+        } else {
+          headers['Content-Type'] = contentType ?? 'application/octet-stream';
+          res = await _client.post(uri, headers: headers, body: rawBody ?? []).timeout(requestTimeout);
+        }
+      } catch (e) {
+        throw HenrikException(classifyError(e), _shortDetail(e));
+      }
+      if (res.statusCode == 401 && !refreshed && onRefreshToken != null) {
+        final next = await onRefreshToken!();
+        if (next != null && next.trim().isNotEmpty) {
+          token = next.trim();
+          refreshed = true;
+          continue;
+        }
+      }
+      if (res.statusCode >= 200 && res.statusCode < 300) return res;
+      final kind = switch (res.statusCode) {
+        401 => HenrikErrorKind.unauthorized,
+        403 => HenrikErrorKind.forbidden,
+        404 => HenrikErrorKind.notFound,
+        429 => HenrikErrorKind.rateLimited,
+        _ => HenrikErrorKind.server,
+      };
+      String? code;
+      try {
+        final d = jsonDecode(res.body);
+        if (d is Map<String, dynamic>) code = d['code']?.toString();
+      } catch (_) {}
+      throw HenrikException(kind,
+          'HTTP ${res.statusCode}${code != null ? ' ($code)' : ''}',
+          statusCode: res.statusCode);
+    }
+  }
+
+  /// H2 (2.0.0): 提交用户反馈 (标题 + 内容 + 可选联系方式).
+  /// 返回新建反馈的 id; 截图另外用 uploadFeedbackScreenshot 上传.
+  Future<String> submitFeedback({
+    required String title,
+    required String body,
+    String? contact,
+  }) async {
+    final res = await _callUsersApi('POST', '/api/v1/users/me/feedback',
+        jsonBody: {
+          'title': title,
+          'body': body,
+          if (contact != null && contact.trim().isNotEmpty) 'contact': contact.trim(),
+        });
+    final decoded = jsonDecode(res.body);
+    if (decoded is Map<String, dynamic> && decoded['feedback'] is Map<String, dynamic>) {
+      return (decoded['feedback'] as Map<String, dynamic>)['id']?.toString() ?? '';
+    }
+    return '';
+  }
+
+  /// H2 (2.0.0): 给已创建的反馈上传截图 (PNG/JPEG/WebP, 后端限 5 MB).
+  Future<void> uploadFeedbackScreenshot(
+      String feedbackId, List<int> bytes, String contentType) async {
+    await _callUsersApi('POST',
+        '/api/v1/users/me/feedback/${Uri.encodeComponent(feedbackId)}/screenshot',
+        rawBody: bytes, contentType: contentType);
+  }
+
+  /// H2 (2.0.0): 取某玩家的生涯累积摘要 (后端自首次查询起累积).
+  /// 失败时抛错, 调用方按 best-effort 处理 (不阻塞玩家页).
+  Future<LifetimeSummary> getLifetime(String puuid) async {
+    final res = await _callUsersApi(
+        'GET', '/api/v1/users/me/lifetime/${Uri.encodeComponent(puuid)}');
+    final decoded = jsonDecode(res.body);
+    if (decoded is Map<String, dynamic> && decoded['lifetime'] is Map<String, dynamic>) {
+      return LifetimeSummary.fromJson(decoded['lifetime'] as Map<String, dynamic>);
+    }
+    throw const HenrikException(HenrikErrorKind.server, 'Bad lifetime response');
+  }
+
   /// GET /v1/account/{name}/{tag} — 玩家账号 (头像卡面、等级).
   Future<PlayerProfile> getAccount(String name, String tag) async {
     final j = await _get(
@@ -1305,7 +1808,7 @@ class HenrikApi {
   /// 前提: 该玩家必须出现在请求者一次已完成查询的对局里 (后端
   /// COMPLETED_LOOKUP_REQUIRED 守卫会拒绝未覆盖的玩家, 抛 403);
   /// 调用方捕获 403 后回退到完整查询 lookupComplete (扣 1 次).
-  /// 不改 AppState 的当前档案, 只返回数据, 供好友列表与点人进档案复用.
+  /// 不改 AppState 的当前档案, 只返回数据, 供关注列表与点人进档案复用.
   Future<LightProfileResult> getLightProfile(
       String name, String tag, String affinity) async {
     var prof = await getAccount(name, tag);
@@ -1910,7 +2413,7 @@ class HenrikApi {
   /// 伤害优先用 rounds[] damage_events 求和 (口径说明见 match_stats);
   /// 解析 rounds[] (逐回合) 与 kills[] (武器击杀、首杀推导用).
   /// 非 5v5 模式按实际人数分组, 不强制 5v5.
-  /// v1.4.8: currentName/currentTag 改为可选 — 从好友/对手个人页
+  /// v1.4.8: currentName/currentTag 改为可选 — 从关注/对手个人页
   /// 点进某场比赛时, 共享档案可能是别人或为空; 为空时不标记任何人
   /// 为「本人」, 但详情照常返回 (见 AppState.fetchMatchDetail).
   Future<MatchDetail> getMatchDetail(String matchId,
