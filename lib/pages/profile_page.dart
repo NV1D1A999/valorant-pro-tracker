@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,7 +25,8 @@ import 'vip_page.dart';
 /// 只做没打码的三部分: 账号头、我的游戏 ID 卡片 (含游戏资料)、底部 6 项.
 /// 四个快捷入口 (我的收藏 / 战术方案 / 关注的玩家 / 消息通知) 不做.
 ///
-/// - 账号头: 软件头像 (没有软件头像系统, 用默认 V 标志)、软件昵称
+/// - 账号头: 软件头像 (云端头像, v2.0.1: 点头像相册选图上传服务端,
+///   换手机登录后也显示; 没头像时红底首字母)、软件昵称
 ///   (邮箱 @ 前的部分; 后端没有昵称字段, 不编造昵称)、「我的」+
 ///   VIP 徽章、软件 UID (用户 id 前 8 位)、口号、右上角设置齿轮 +
 ///   复制 UID 按钮 (点复制提示已复制).
@@ -68,6 +70,9 @@ class _ProfilePageState extends State<ProfilePage> {
     final st = widget.state;
     if (!st.backendLoggedIn) return;
     _loadUnreadCount();
+    // 云端头像 (v2.0.1): 进我的页时从服务端校准一次 (换手机后取到新头像),
+    // 失败不阻塞页面 (用本机缓存).
+    unawaited(st.fetchMyAvatar());
     setState(() {
       _bindingLoading = true;
       _bindingFailed = false;
@@ -315,6 +320,115 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  /// 云端头像 (v2.0.1): 有头像显示图片, 没头像红底首字母 (白字);
+  /// 登录后点头像可换图 / 移除; 上传中显示转圈.
+  Widget _avatar(AppState st, String nickname) {
+    final initial = nickname.isNotEmpty ? nickname[0].toUpperCase() : '?';
+    final file = st.avatarFile;
+    final Widget inner;
+    if (file != null) {
+      inner = ClipOval(
+        child: Image.file(file, width: 64, height: 64, fit: BoxFit.cover),
+      );
+    } else {
+      inner = CircleAvatar(
+        radius: 32,
+        backgroundColor: AppTheme.ctaRed,
+        child: Text(initial,
+            style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w400,
+                color: AppTheme.textPrimary)),
+      );
+    }
+    return GestureDetector(
+      onTap: st.backendLoggedIn ? () => _onAvatarTap(st) : null,
+      child: Stack(
+        children: [
+          SizedBox(width: 64, height: 64, child: inner),
+          if (st.avatarUploading)
+            const Positioned.fill(
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+          if (st.backendLoggedIn)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: AppTheme.ctaRed,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppTheme.bg, width: 2),
+                ),
+                child: const Icon(Icons.camera_alt,
+                    size: 12, color: AppTheme.textPrimary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 点头像: 更换头像 (相册选图 -> 上传服务端) / 移除头像 / 取消.
+  /// 失败时按 avatarError 显示真实原因.
+  Future<void> _onAvatarTap(AppState st) async {
+    if (!st.backendLoggedIn) return;
+    final hasAvatar = st.avatarFile != null || st.avatarDataUrl != null;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.card,
+        contentPadding: EdgeInsets.zero,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(st.t('changeAvatar'),
+                  style: const TextStyle(fontWeight: FontWeight.w400)),
+              onTap: () => Navigator.of(ctx).pop('change'),
+            ),
+            if (hasAvatar)
+              ListTile(
+                title: Text(st.t('removeAvatar'),
+                    style: const TextStyle(fontWeight: FontWeight.w400)),
+                onTap: () => Navigator.of(ctx).pop('remove'),
+              ),
+            ListTile(
+              title: Text(st.t('cancel'),
+                  style: const TextStyle(fontWeight: FontWeight.w400)),
+              onTap: () => Navigator.of(ctx).pop(),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'change') {
+      final ok = await st.pickAndUploadAvatar();
+      if (!mounted) return;
+      if (!ok && st.avatarError != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(st.t(st.avatarError!))),
+        );
+      }
+    } else if (action == 'remove') {
+      final ok = await st.deleteAvatar();
+      if (!mounted) return;
+      if (!ok && st.avatarError != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(st.t(st.avatarError!))),
+        );
+      }
+    }
+  }
+
   Widget _accountHeader(AppState st) {
     final loggedIn = st.backendLoggedIn;
     final email = st.currentEmail;
@@ -333,16 +447,9 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Row(
             children: [
-              // 软件头像: 没有软件头像系统, 用默认 V 标志.
-              const CircleAvatar(
-                radius: 32,
-                backgroundColor: AppTheme.primaryYellow,
-                child: Text('V',
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w400,
-                        color: AppTheme.bg)),
-              ),
+              // 云端头像 (v2.0.1): 点头像换图 (相册选图 -> 上传服务端,
+              // 换手机登录后也显示); 没头像时红底首字母 (白字).
+              _avatar(st, nickname),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -360,14 +467,15 @@ class _ProfilePageState extends State<ProfilePage> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppTheme.primaryYellow,
+                              color: AppTheme.ctaRed,
                               borderRadius: BorderRadius.circular(4),
                             ),
+                            // v2.0.1 (我的页无黄色): VIP 徽章红底 + 白字.
                             child: const Text('VIP',
                                 style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w400,
-                                    color: AppTheme.bg)),
+                                    color: AppTheme.textPrimary)),
                           )
                         else if (loggedIn)
                           Text(st.t('vipFreePlan'),
@@ -842,7 +950,7 @@ class _ProfilePageState extends State<ProfilePage> {
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryYellow),
+            Icon(icon, size: 20, color: AppTheme.ctaRed),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
