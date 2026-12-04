@@ -334,3 +334,17 @@
 ---
 
 **状态统计（2026-12-04 首次建立时）：** 本清单共约 150 项，其中已完成约 40 项、开发中约 40 项、未开始约 40 项、未验证约 20 项、未通过 5 项（D1/D2/D3/D4/D6/D8 相关条目与 §2 爆头率/命中部位等，详见 §17）、暂时无法实现 6 项、待确认 4 项（含已定夺备查的赛季筛选 1 项）。数字为首次建档时的人工计数，后续每次更新清单时同步刷新。
+
+## §19 2.0.0 最终版 H2（管理后台补齐 + 数据项 + 文档 + 修 async bug，2026-12-04，本地完成，未推、未部署、未真机验证）
+
+- [已完成] H2-1 管理后台反馈模块：后端 `feedback` 表（migration 016）+ `POST/GET /me/feedback`、`GET /me/feedback/:id`、截图上传 `POST /me/feedback/:id/screenshot`（存 `uploads/feedback/`，魔法字节校验 PNG/JPEG/WebP，5 MB 上限，不存 base64 进库）、管理端 `GET/PATCH /admin/feedback`（改状态待处理/处理中/已解决 + 管理员回复；support 只能改状态，回复需 admin/super）。App 帮助与反馈页改成提交表单（标题+内容+可选联系方式+截图选择，image_picker ^1.1.2）。管理端新增反馈页（状态筛选 + 详情对话框 + 截图预览），接在更多页。
+- [已完成] H2-2 额度管理：管理端查任一用户剩余额度（查询额度 + 战术额度）、调整额度（super 专用，query 走新 `adjustQueryQuota`，tactics 走现有 `adjustTacticsUsage`）、查调整记录（`GET /admin/quota/adjustments`，query 调整 + tactics `usage_adjusted` 事件审计）。复用现有 quota / tactics quota 服务，未另写一套。管理端新增额度管理页。
+- [已完成] H2-3 接口监控：中间件聚合各路由请求数/错误数/429/平均耗时（内存聚合，60 秒定时落库 `api_metrics_hourly`，不逐请求写库；路由归一化 UUID/数字段为 `:id`）；管理端 `GET /admin/api-metrics`、`POST /admin/api-metrics/flush`（super）、`GET /admin/api-metrics/hourly` + 管理端接口监控页（按路由表格 + 最近错误 + 每小时落库记录）。
+- [已完成] H2-4 管理后台排行榜页：只建前端页 + 接已有接口（status/sync/sync-logs/settings），不重写后端同步逻辑；六赛区状态卡（上次同步/状态/条目数/缓存年龄/上次错误）+ 手动同步按钮（单赛区或全部）+ 同步日志 + 同步设置说明 + 缓存说明（读快照、同步中仍显示旧快照、管理员不能改名次）。
+- [已完成] H2-5 缓存过期标记：沿用现有 6 小时 TTL；`/query/complete` 与附属缓存命中返回 `cacheStale`/`cacheAgeMs`；App 在玩家页“数据更新于”旁边过期时显示“数据可能过期”小标记（黄色徽章），旧数据不当 live。
+- [已完成] H2-6 生涯数据累积：后端 `lifetime_matches` 表（user_id+puuid+match_id 去重，migration 016）；每次完整查询把该玩家自己的对局并入（`extractLifetimeMatches` 只取本人行）；玩家页显示“自某年某月某日起累积，共 N 场，最近同步某时”，无累积时显示“暂无累积数据，完整查询后会从这里开始累积”；绝不把最近 50 场说成生涯。
+- [已完成] H2-7 备份恢复测试：`scripts/backup-restore-test.sh`（解密 → 解压 → 建临时库 → 导入 → 核对表数 45 张 + 关键表行数 → 删临时库 → 清理）+ `docs/BACKUP.md` 步骤与本地验证状态。**本地只测到前置检查与解密往返**：本机无真实 postgres 客户端/服务端（只有 client-common 包装器，`psql --version` 退出 1），完整恢复未测；另备份 workflow secrets 未配置、无真实备份文件。两项留待用户侧完成后在有 postgres 的机器上跑脚本验证。
+- [已完成] H2-8 修既有 bug：Express 4 async 路由抛错不进错误中间件、请求挂起。新增 `asyncHandler` + `wrapRouter`，8 个路由挂载点统一包一层；`/health` 与 `/health/db` 直接包。测试验证抛错路由返回 500 而不是挂起。只修这一处，未重构路由。
+- [已完成] H2-9 文档：本清单 §19、TEST_REPORT.md §9、GOAL.md 更新到 2.0.0 现状；`openapi.yaml` 补 13 条 H2 新路由文档（共 123 paths）。
+- [未验证] H2 全部内容只在本地代码 + 测试层面完成：未推送、未部署、未真机验证；反馈截图上传、额度调整、接口监控落库、排行榜手动同步、生涯累积跨多次查询、备份完整恢复，均须真机/真库验证后才能改状态。
+- [待确认] 任务简报说管理后台在后端 `public/admin/`（33 个静态文件）——实际那只是管理端 Flutter web 的编译产物，**可编辑的管理端源码在 `~/workspace/projects/valorant-pro-admin/`**；本次管理端工作全部做在该源码仓库，`public/admin/` 未手改。另：管理端现有 Tab 是 仪表板/订单/用户/更多（简报列的 Tab 名与现状不符）。
