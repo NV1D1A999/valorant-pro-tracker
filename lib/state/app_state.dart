@@ -41,8 +41,11 @@ class AppState extends ChangeNotifier {
   /// 历史对局「加载更多」上限 (Phase 3): Henrik v3 未证实支持 offset,
   /// 用加大 size 实现, 后端代理把 size 钳制在 50 以内; 到 50 即为
   /// 上限, 界面诚实标注, 不假装能无限翻页.
-  static const int matchesPageSize = 20;
-  static const int matchesMaxSize = 50;
+  // v1.4.11: Henrik v4 matches 单次最多 10 场, start 偏移分页;
+  // 每页 10 场, 累计上限 100 场 (安全值, 之前 50 是错的 —
+  // v3 单次也只回 10 场, 所谓 50 上限从来没达到过).
+  static const int matchesPageSize = 10;
+  static const int matchesMaxSize = 100;
 
   /// 当前已取回的对局数对应的请求 size (20 起, 加载更多后 50).
   int matchesSize = matchesPageSize;
@@ -808,8 +811,9 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_kRrHistory, RrHistoryEntry.encodeList(rrHistory));
   }
 
-  /// 历史对局「加载更多」 (Phase 3): 把 size 从 20 加大到 50 重新取,
-  /// 按 matchId 去重合并; 返回的新场次不超过已有数时即视为到顶.
+  /// 历史对局「加载更多」 (v1.4.11, v4 分页): 从已载入场次数起取
+  /// 下一页 (每页 10 场), 按 matchId 去重合并; 本页不足 10 场、
+  /// 无新增、或已到累计上限 100 场时即视为到顶.
   /// 走附属 matches 调用 (不扣完整查询次数, 需已有该玩家的已完成查询).
   Future<bool> loadMoreMatches(
       String riotId, String regionCode, SharedPreferences prefs) async {
@@ -825,16 +829,19 @@ class AppState extends ChangeNotifier {
         regionCode,
         parts[0].trim(),
         parts[1].trim(),
-        size: matchesMaxSize,
+        size: matchesPageSize,
+        start: matches.length,
       );
       lastNetDiag = client.lastDiag;
       final merged = HistoryFilters.mergeDeduped(matches, list);
       final grew = merged.length > matches.length;
       matches = merged;
       stats = _aggregate(matches);
-      matchesSize = matchesMaxSize;
-      // 取回数未增长, 或已到上限 50, 即视为到顶.
-      if (!grew || merged.length >= matchesMaxSize) {
+      matchesSize = merged.length;
+      // 到顶: 本页不足 10 场, 或无新增, 或已到累计上限 100 场.
+      if (!grew ||
+          list.length < matchesPageSize ||
+          merged.length >= matchesMaxSize) {
         matchesHasMore = false;
       }
       return grew;
@@ -848,33 +855,39 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 他人玩家页的「加载更多」 (Phase 5, 截图问题 6): 玩家页自持的对局
+  /// 他人玩家页的「加载更多」 (v1.4.11, v4 分页): 玩家页自持的对局
   /// 列表不在共享档案里, 不能复用 loadMoreMatches; 这里按该页玩家的
-  /// name/tag 以 size 50 重取并去重合并, 返回合并后的列表. 失败或
-  /// 403 (后端无该玩家的已完成查询覆盖) 时原样返回 current, 不抛错.
+  /// name/tag, 从已载入场次数起取下一页 (每页 10 场) 并去重合并.
+  /// 返回 (合并后列表, 本页取回场次) — 调用方据此判断是否到顶
+  /// (本页不足 10 场即到顶). 失败或 403 (后端无该玩家的已完成查询
+  /// 覆盖) 时抛错 (调用方显示原因), 不再静默返回原列表.
   /// 走附属 matches 调用, 不扣完整查询次数.
-  /// 本页历史「加载更多」 (v1.4.10): size 20 -> 50 重取并去重合并.
-  /// 失败时抛错 (调用方显示原因), 不再静默返回原列表 — 之前失败
-  /// 时用户点了毫无反应, 还以为按钮坏了.
-  Future<List<MatchSummary>> loadMoreMatchesForPlayer({
+  Future<({List<MatchSummary> merged, int fetched})>
+      loadMoreMatchesForPlayer({
     required String name,
     required String tag,
     required String regionCode,
     required List<MatchSummary> current,
     String? puuid,
   }) async {
-    if (!useBackend || !backendLoggedIn) return current;
+    if (!useBackend || !backendLoggedIn) {
+      return (merged: current, fetched: 0);
+    }
     final client = api;
     try {
       final list = await client.getMatches(
         regionCode,
         name,
         tag,
-        size: matchesMaxSize,
+        size: matchesPageSize,
+        start: current.length,
         puuid: puuid,
       );
       lastNetDiag = client.lastDiag;
-      return HistoryFilters.mergeDeduped(current, list);
+      return (
+        merged: HistoryFilters.mergeDeduped(current, list),
+        fetched: list.length,
+      );
     } finally {
       lastNetDiag = client.lastDiag;
       client.dispose();
