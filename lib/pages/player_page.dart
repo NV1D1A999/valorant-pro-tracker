@@ -4,6 +4,7 @@ import '../services/henrik_api.dart';
 import '../services/match_stats.dart';
 import '../services/models.dart';
 import '../services/season_table.dart';
+import '../services/time_format.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/acs_chart.dart';
@@ -195,29 +196,63 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 本页历史「加载更多」 (Phase 5, 截图问题 6): size 20 -> 50 重取
   /// 并去重合并, 统计随之重算; 取回数未增长或已到 50 即视为到顶.
-  /// 失败时保持原列表, 不抛错.
+  /// v1.4.10: 失败时不再静默 — 显示失败原因 (限流带倒计时,
+  /// 守卫 403 提示先完整查询一次), 且不关闭「加载更多」
+  /// (用户可再试).
   Future<void> _loadMoreMatches() async {
     if (_matchesLoadingMore || !_matchesHasMore || _profile == null) return;
     setState(() => _matchesLoadingMore = true);
-    final merged = await widget.state.loadMoreMatchesForPlayer(
-      name: widget.identity.name,
-      tag: widget.identity.tag,
-      regionCode: _region,
-      current: _matches,
-      puuid: widget.identity.puuid,
-    );
-    if (!mounted) return;
-    setState(() {
-      _matchesLoadingMore = false;
-      final grew = merged.length > _matches.length;
-      if (grew) {
-        _matches = merged;
-        _stats = widget.state.aggregateMatches(_matches);
-      }
-      if (!grew || merged.length >= AppState.matchesMaxSize) {
-        _matchesHasMore = false;
-      }
-    });
+    try {
+      final merged = await widget.state.loadMoreMatchesForPlayer(
+        name: widget.identity.name,
+        tag: widget.identity.tag,
+        regionCode: _region,
+        current: _matches,
+        puuid: widget.identity.puuid,
+      );
+      if (!mounted) return;
+      setState(() {
+        _matchesLoadingMore = false;
+        final grew = merged.length > _matches.length;
+        if (grew) {
+          _matches = merged;
+          _stats = widget.state.aggregateMatches(_matches);
+        }
+        if (!grew || merged.length >= AppState.matchesMaxSize) {
+          _matchesHasMore = false;
+        }
+      });
+    } on HenrikException catch (e) {
+      if (!mounted) return;
+      setState(() => _matchesLoadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_loadMoreErrorText(e))),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _matchesLoadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.state.t('loadMoreFailed'))),
+      );
+    }
+  }
+
+  /// 加载更多失败的提示文案: 限流带倒计时, 守卫 403 提示先完整查询.
+  String _loadMoreErrorText(HenrikException e) {
+    final st = widget.state;
+    switch (e.kind) {
+      case HenrikErrorKind.rateLimited:
+        return e.retryAfterSeconds != null
+            ? st.t('retryAfterSeconds',
+                params: {'s': '${e.retryAfterSeconds}'})
+            : st.t('rateLimited');
+      case HenrikErrorKind.forbidden:
+        return e.message.contains('COMPLETED_LOOKUP_REQUIRED')
+            ? st.t('needCompleteLookup')
+            : st.t('errForbiddenDesc');
+      default:
+        return st.t('loadMoreFailed');
+    }
   }
 
   /// 最近活跃 = 本页最近一场比赛时间 (取列表里第一个有时间的, 不是只看
@@ -241,6 +276,8 @@ class _PlayerPageState extends State<PlayerPage> {
 
   String _fmtDate(DateTime? d, String locale) {
     if (d == null) return '—';
+    // v1.4.10: 后端 ISO 时间是 UTC, 转北京时间再显示.
+    d = toShanghai(d);
     final y = d.year.toString().padLeft(4, '0');
     final m = d.month.toString().padLeft(2, '0');
     final day = d.day.toString().padLeft(2, '0');
@@ -995,7 +1032,10 @@ class _PlayerPageState extends State<PlayerPage> {
       case HenrikErrorKind.forbidden:
         icon = Icons.block_outlined;
         title = st.t('errForbidden');
-        desc = st.t('errForbiddenDesc');
+        // v1.4.10: 守卫拒绝 (缺已完成查询) 与其它 403 分开提示.
+        desc = e.message.contains('COMPLETED_LOOKUP_REQUIRED')
+            ? st.t('needCompleteLookup')
+            : st.t('errForbiddenDesc');
         break;
       case HenrikErrorKind.network:
         icon = Icons.wifi_off;
