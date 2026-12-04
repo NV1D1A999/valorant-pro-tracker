@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
+import '../services/valorant_assets.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
@@ -439,35 +441,45 @@ class _SearchPageState extends State<SearchPage> {
                               desc: st.t('noRecent'),
                             )
                           else
-                            ...st.recentSearches.map((r) => Padding(
-                                  padding:
-                                      const EdgeInsets.only(bottom: 8),
-                                  child: VCard(
-                                    onTap: () {
-                                      _controller.text = r;
-                                      _search(r);
-                                    },
-                                    child: Row(
-                                      children: [
-                                        const CircleAvatar(
-                                          radius: 18,
-                                          backgroundColor: AppTheme.bgSecondary,
-                                          child: Icon(Icons.person,
-                                              color: AppTheme.textSecondary),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            r,
-                                            style: AppTheme.num(15),
+                            ...st.recentSearches.map((entry) {
+                                  // v1.4.12: 最近查询头像显示玩家卡面
+                                  // (排行榜同款: card UUID -> valorant-api.com
+                                  // displayicon); 无卡面时 CardAvatar 回落占位图.
+                                  final riotId =
+                                      AppState.recentRiotId(entry);
+                                  final cardId =
+                                      AppState.recentCardId(entry);
+                                  return Padding(
+                                    padding:
+                                        const EdgeInsets.only(bottom: 8),
+                                    child: VCard(
+                                      onTap: () {
+                                        _controller.text = riotId;
+                                        _search(riotId);
+                                      },
+                                      child: Row(
+                                        children: [
+                                          CardAvatar(
+                                            cardSmallImage:
+                                                ValorantAssets.playerCardIcon(
+                                                    cardId),
+                                            name: riotId.split('#').first,
+                                            size: 36,
                                           ),
-                                        ),
-                                        const Icon(Icons.chevron_right,
-                                            color: AppTheme.textMuted),
-                                      ],
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              riotId,
+                                              style: AppTheme.num(15),
+                                            ),
+                                          ),
+                                          const Icon(Icons.chevron_right,
+                                              color: AppTheme.textMuted),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                )),
+                                  );
+                                }),
                         ],
                         const SizedBox(height: 24),
                         Center(
