@@ -3,6 +3,8 @@
 // 字段级验证待 Key: 爆头率/ACS/经济等是否真实返回, 拿到 Key 后真调用一次才能定.
 import 'dart:math' as math;
 
+import 'valorant_assets.dart';
+
 /// 玩家身份 (v1.4.5): PlayerPage 的路由参数, 与共享 AppState 解耦.
 /// puuid 是身份稳定键 (对局详情自带, 不受改名影响); 无 puuid 时
 /// 用 name+tag 回退 (如好友列表、v3 对局列表只有 name+tag).
@@ -69,6 +71,10 @@ class PlayerProfile {
   final String puuid;
   final String? cardImage; // player card wide image
   final String? cardSmallImage;
+  /// 玩家卡面 UUID (v1.4.12): Henrik v1 account 的 card 是 UUID 字符串,
+  /// v3 是 {id, small, large, wide} 对象; 两种形态都取 id, 供最近查询
+  /// 列表存卡面、排行榜同款渲染用. 无卡面时为 null, 不编造.
+  final String? cardId;
   final int? accountLevel;
   final String? region;
 
@@ -100,6 +106,7 @@ class PlayerProfile {
     required this.puuid,
     this.cardImage,
     this.cardSmallImage,
+    this.cardId,
     this.accountLevel,
     this.region,
     this.currentTierName,
@@ -125,13 +132,31 @@ class PlayerProfile {
 
   factory PlayerProfile.fromAccountJson(Map<String, dynamic> j) {
     final data = _asMap(j['data']) ?? {};
-    final card = _asMap(data['card']);
+    // 卡面两种形态 (v1.4.12): v1 account 的 card 是 UUID 字符串;
+    // v3 account 的 card 是 {id, small, large, wide} 对象.
+    // 字符串形态下 small 图按 valorant-api.com 的 smallart 规则拼出
+    // (与排行榜 displayicon 同源, 只是小图版本).
+    final cardRaw = data['card'];
+    final String? cardId;
+    final String? cardImage;
+    final String? cardSmallImage;
+    if (cardRaw is String && cardRaw.isNotEmpty) {
+      cardId = cardRaw;
+      cardImage = null;
+      cardSmallImage = ValorantAssets.playerCardSmallArt(cardId);
+    } else {
+      final card = _asMap(cardRaw);
+      cardId = card?['id'] as String?;
+      cardImage = card?['wide'] as String?;
+      cardSmallImage = card?['small'] as String?;
+    }
     return PlayerProfile(
       name: (data['name'] ?? '').toString(),
       tag: (data['tag'] ?? '').toString(),
       puuid: (data['puuid'] ?? '').toString(),
-      cardImage: card?['wide'] as String?,
-      cardSmallImage: card?['small'] as String?,
+      cardImage: cardImage,
+      cardSmallImage: cardSmallImage,
+      cardId: cardId,
       accountLevel: (data['account_level'] as num?)?.toInt(),
       region: data['region'] as String?,
     );
@@ -146,6 +171,7 @@ class PlayerProfile {
       puuid: puuid,
       cardImage: cardImage,
       cardSmallImage: cardSmallImage,
+      cardId: cardId,
       accountLevel: accountLevel,
       region: region,
       currentTier: 0,
@@ -247,6 +273,7 @@ class PlayerProfile {
       puuid: puuid,
       cardImage: cardImage,
       cardSmallImage: cardSmallImage,
+      cardId: cardId,
       accountLevel: accountLevel,
       region: region,
       currentTier: currentTier,
