@@ -7,10 +7,10 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/localization.dart';
 import 'pages/friends_page.dart';
-import 'pages/leaderboard_page.dart';
+import 'pages/profile_page.dart';
 import 'pages/search_page.dart';
-import 'pages/settings_page.dart';
 import 'pages/stats_page.dart';
+import 'pages/tactics_page.dart';
 import 'services/update_checker.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
@@ -52,7 +52,7 @@ class ValorantProTrackerApp extends StatelessWidget {
       animation: state,
       builder: (context, _) {
         return MaterialApp(
-          title: 'VALORANT PRO TRACKER',
+          title: 'V-TACTICS',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.dark,
           home: HomeShell(state: state, prefs: prefs),
@@ -94,9 +94,13 @@ class ValorantProTrackerApp extends StatelessWidget {
   }
 }
 
-/// 底部导航: 查询 / 排行榜 / 数据 / 关注 / 设置.
-/// (v1.4.8: 第二栏“对战记录”换成“排行榜”; 对战记录不删, 只在个人页内
-/// 打开 — PlayerPage 已有“最近对局”入口; “好友”已改名“关注”.)
+/// 底部导航 (v2.0.0 B 阶段): 查询 / 分析 / 战术地图 / 关注 / 我的.
+/// - 查询 = 原查询页 (SearchPage); 排行榜不再是底导 Tab,
+///   入口移到查询页内 (SearchPage), 功能不变.
+/// - 分析 = 原数据 Tab (StatsPage); 关注 = 原关注 Tab (FriendsPage).
+/// - 图标 (用户 2026-12-04 13:44 定): 查询=放大镜, 分析=柱状图,
+///   战术地图=折叠地图, 关注=人像加号, 我的=身份卡.
+/// - 选中态亮红 #E63329 (见 theme.dart, 用户 13:41 决定); 亮黄只留给主按钮.
 /// 手机竖屏单列; 平板/桌面内容区居中 (各页内部按断点调整).
 class HomeShell extends StatefulWidget {
   final AppState state;
@@ -171,10 +175,10 @@ class _HomeShellState extends State<HomeShell> {
     final st = widget.state;
     final pages = <Widget>[
       SearchPage(state: st, prefs: widget.prefs),
-      LeaderboardPage(state: st, prefs: widget.prefs),
       StatsPage(state: st),
+      TacticsPage(state: st),
       FriendsPage(state: st, prefs: widget.prefs),
-      SettingsPage(state: st, prefs: widget.prefs),
+      ProfilePage(state: st, prefs: widget.prefs),
     ];
     return AnimatedBuilder(
       animation: st,
@@ -203,20 +207,20 @@ class _HomeShellState extends State<HomeShell> {
                 label: st.t('home'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.leaderboard),
-                label: st.t('leaderboard'),
-              ),
-              BottomNavigationBarItem(
                 icon: const Icon(Icons.bar_chart),
                 label: st.t('stats'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.group),
+                icon: const Icon(Icons.map),
+                label: st.t('tactics'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.person_add),
                 label: st.t('friends'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.settings),
-                label: st.t('settings'),
+                icon: const Icon(Icons.badge),
+                label: st.t('profile'),
               ),
             ],
           ),
