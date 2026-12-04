@@ -1,23 +1,29 @@
 import 'package:flutter/material.dart';
 
-/// VALORANT PRO TRACKER — 设计 Tokens (见 UI_DESIGN.md)
-/// 主色 VALORANT 红 #FF4655, 背景 #0F1923, 卡片 #1A2733, 文字米白 #ECE8E1.
-/// 队伍色: 红进攻 #FF4655 / 绿防守 #3ECF8E (用户确认: 红攻绿守, 不是红蓝).
+/// V-TACTICS — 设计 Tokens (BetBoom 风格配色, 见 UI_THEME_DECISION.md)
+/// 主色亮黄 #FBE406 (只用于主按钮), 背景 #0A0A0A, 底导 #0D0D0D,
+/// 卡片 #1D1D1F, 次级灰 #2B2C2D / #303032, 文字白 #FFFFFF.
+/// 底导选中态亮红 #E63329 (用户 2026-12-04 13:41 决定, 图标和文字都红,
+/// 没选中灰色; 不要用深红 #9B1824).
+/// 状态色只做点缀: 红 #9B1824 / 绿 #00C853.
+/// 队伍色: 红进攻 / 绿防守 (用户确认: 红攻绿守, 不是红蓝).
 class AppTheme {
-  static const Color valorantRed = Color(0xFFFF4655);
-  static const Color valorantRedDark = Color(0xFFC62F3D);
-  static const Color bg = Color(0xFF0F1923);
-  static const Color bgSecondary = Color(0xFF111C26);
-  static const Color card = Color(0xFF1A2733);
-  static const Color cardGlass = Color(0xB81A2733); // 半透明, 仅顶栏/弹窗
-  static const Color textPrimary = Color(0xFFECE8E1);
-  static const Color textSecondary = Color(0xFF8B9BA8);
-  static const Color textMuted = Color(0xFF5A6B7A);
-  static const Color border = Color(0xFF2A3B4A);
-  static const Color attackRed = Color(0xFFFF4655);
-  static const Color defenseGreen = Color(0xFF3ECF8E);
-  static const Color winGreen = Color(0xFF3ECF8E);
-  static const Color lossRed = Color(0xFFFF4655);
+  static const Color primaryYellow = Color(0xFFFBE406);
+  static const Color accentRed = Color(0xFF9B1824);
+  /// 底导选中态亮红 (用户 2026-12-04 13:41 决定); 亮黄只留给主按钮.
+  static const Color navSelectedRed = Color(0xFFE63329);
+  static const Color bg = Color(0xFF0A0A0A);
+  static const Color bgSecondary = Color(0xFF0D0D0D);
+  static const Color card = Color(0xFF1D1D1F);
+  static const Color cardGlass = Color(0xB81D1D1F); // 半透明, 仅顶栏/弹窗
+  static const Color textPrimary = Color(0xFFFFFFFF);
+  static const Color textSecondary = Color(0xFFA1A1AA);
+  static const Color textMuted = Color(0xFF71717A);
+  static const Color border = Color(0xFF2B2C2D);
+  static const Color attackRed = Color(0xFF9B1824);
+  static const Color defenseGreen = Color(0xFF00C853);
+  static const Color winGreen = Color(0xFF00C853);
+  static const Color lossRed = Color(0xFF9B1824);
 
   static const double cardRadius = 12;
   static const double buttonRadius = 8;
@@ -30,10 +36,10 @@ class AppTheme {
     return base.copyWith(
       scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(
-        primary: valorantRed,
+        primary: primaryYellow,
         secondary: defenseGreen,
         surface: card,
-        onPrimary: textPrimary,
+        onPrimary: bg,
         onSurface: textPrimary,
       ),
       appBarTheme: const AppBarTheme(
@@ -43,7 +49,7 @@ class AppTheme {
         titleTextStyle: TextStyle(
           color: textPrimary,
           fontSize: 18,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w400,
           letterSpacing: 0.5,
         ),
       ),
@@ -72,14 +78,14 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(buttonRadius),
-          borderSide: const BorderSide(color: valorantRed, width: 1.5),
+          borderSide: const BorderSide(color: primaryYellow, width: 1.5),
         ),
         hintStyle: const TextStyle(color: textMuted),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: valorantRed,
-          foregroundColor: textPrimary,
+          backgroundColor: primaryYellow,
+          foregroundColor: bg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(buttonRadius),
           ),
@@ -88,7 +94,7 @@ class AppTheme {
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: bgSecondary,
-        selectedItemColor: valorantRed,
+        selectedItemColor: navSelectedRed,
         unselectedItemColor: textSecondary,
         type: BottomNavigationBarType.fixed,
       ),
@@ -100,7 +106,7 @@ class AppTheme {
   static const TextStyle tabular =
       TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
 
-  static TextStyle num(double size, {FontWeight w = FontWeight.w700}) =>
+  static TextStyle num(double size, {FontWeight w = FontWeight.w400}) =>
       TextStyle(
         fontSize: size,
         fontWeight: w,
