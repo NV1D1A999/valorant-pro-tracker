@@ -2044,23 +2044,33 @@ Future<bool> deleteNotification(String id) async {
     return true;
   }
 
+  /// 一队的回合胜场: v4 是 rounds:{won,lost} 对象, v3 是 rounds_won
+  /// 平铺字段 — 前者优先, 后者兜底; 都没有则 null.
+  static int? _readOneTeamRounds(Map<String, dynamic> t) {
+    final rounds = _asMap(t['rounds']);
+    return _asNum(rounds?['won'])?.toInt() ?? _asNum(t['rounds_won'])?.toInt();
+  }
+
   /// 双方回合数: teams 可能是 v3 的 {red: {rounds_won}, blue: {...}}
-  /// 或 v4 的 [{team_id: 'Red', rounds_won}, ...] 列表.
+  /// 或 v4 的 [{team_id: 'Red', rounds: {won, lost}, won}, ...] 列表.
+  /// 1.3.2/2.0.3 (真机根因): 真实 v4 列表项根本没有 rounds_won —
+  /// 回合数在 rounds.won 里, 旧代码只读 rounds_won, 两队恒为 null,
+  /// 于是 won 全 null、ACS/ADR 全空. 两种键名都认.
   static ({int? my, int? other}) _readTeamRounds(
       dynamic teamsRaw, String team) {
     int? red;
     int? blue;
     final teamsMap = _asMap(teamsRaw);
     if (teamsMap != null) {
-      red = _asNum(_asMap(teamsMap['red'])?['rounds_won'])?.toInt();
-      blue = _asNum(_asMap(teamsMap['blue'])?['rounds_won'])?.toInt();
+      red = _readOneTeamRounds(_asMap(teamsMap['red']) ?? {});
+      blue = _readOneTeamRounds(_asMap(teamsMap['blue']) ?? {});
     } else {
       for (final raw in _asList(teamsRaw)) {
         final t = _asMap(raw);
         if (t == null) continue;
         final id = (_asString(t['team_id']) ?? _asString(t['team']) ?? '')
             .toLowerCase();
-        final won = _asNum(t['rounds_won'])?.toInt();
+        final won = _readOneTeamRounds(t);
         if (id == 'red') red = won;
         if (id == 'blue') blue = won;
       }
@@ -2072,6 +2082,31 @@ Future<bool> deleteNotification(String id) async {
     final mine = t == 'red' ? red : blue;
     final other = t == 'red' ? blue : red;
     return (my: mine, other: other);
+  }
+
+  /// 一队的胜负布尔: v4 列表项的 won, v3 map 项的 has_won.
+  /// 仅当回合数未知时作 won 的兜底 (回合数已知时以比分推导为准,
+  /// 平局仍按比分判, 不被布尔带偏).
+  static bool? _readTeamWon(dynamic teamsRaw, String team) {
+    final t = team.toLowerCase();
+    if (t != 'red' && t != 'blue') return null;
+    final teamsMap = _asMap(teamsRaw);
+    if (teamsMap != null) {
+      final entry = _asMap(teamsMap[t]);
+      final v = entry?['has_won'] ?? entry?['won'];
+      return v is bool ? v : null;
+    }
+    for (final raw in _asList(teamsRaw)) {
+      final m = _asMap(raw);
+      if (m == null) continue;
+      final id = (_asString(m['team_id']) ?? _asString(m['team']) ?? '')
+          .toLowerCase();
+      if (id == t) {
+        final v = m['won'] ?? m['has_won'];
+        return v is bool ? v : null;
+      }
+    }
+    return null;
   }
 
   /// 回合内击杀时间 (v1.4.8, 截图问题 1): Phase 1 报告 §四证实
@@ -2254,13 +2289,18 @@ Future<bool> deleteNotification(String id) async {
         agentImage: agentImage,
         // v2.0.2: 时间键名兜底 — 标准是 meta.game_start, 个别场次
         // 可能只在 started_at / start_time, 或直接挂在场次顶层.
+        // v2.0.3: 真实 v4 只有 meta.started_at (ISO 字符串), 已在链内.
         startedAt: _parseGameStart(meta['game_start'] ??
             meta['game_start_patched'] ??
             meta['started_at'] ??
             meta['start_time'] ??
             m['game_start'] ??
-            m['game_start_patched']),
-        durationMs: _gameLengthToMs(meta['game_length']),
+            m['game_start_patched'] ??
+            m['started_at']),
+        // v2.0.3: 真实 v4 只有 game_length_in_ms (毫秒), v3 是
+        // game_length (秒); _gameLengthToMs 按 <10000 判秒, 其余当毫秒.
+        durationMs: _gameLengthToMs(
+            meta['game_length_in_ms'] ?? meta['game_length']),
         teamScore: myRounds,
         enemyScore: otherRounds,
         // v1.4.6 (Bug #3b): 平局 (双方回合数相等) 记为 null — 既不算胜
@@ -2270,11 +2310,13 @@ Future<bool> deleteNotification(String id) async {
         // 为 null, 但 isTeamMode=false 让统计不把它算成平局.
         // v2.0.1: 回合数未知时 won 也是 null, 但那不是平局 —
         // isDraw 只有回合数已知且相等时才为 true, 统计只认 isDraw.
+        // v2.0.3: 回合数未知时退到本队的 won 布尔 (真实 v4 每队都带),
+        // 否则仍为 null (暂无数据, 不编造).
         won: !teamMode
             ? null
             : (myRounds != null && otherRounds != null)
                 ? (myRounds == otherRounds ? null : myRounds > otherRounds)
-                : null,
+                : _readTeamWon(m['teams'], team),
         isDraw: teamMode &&
             myRounds != null &&
             otherRounds != null &&
@@ -2836,7 +2878,9 @@ Future<bool> deleteNotification(String id) async {
           data['game_start_patched']),
       // Phase 5 (截图问题 5): game_length 以秒为单位, 统一换算成毫秒
       // (之前直接当毫秒用, 对局详情页顶的时长同样显示成 0:02).
-      durationMs: _gameLengthToMs(meta['game_length']),
+      // v2.0.3: 真实 v4 只有 game_length_in_ms (毫秒).
+      durationMs: _gameLengthToMs(
+          meta['game_length_in_ms'] ?? meta['game_length']),
       roundsAttackWon: redRounds?.toInt(),
       roundsDefenseWon: blueRounds?.toInt(),
       roundsPlayed: roundsPlayed,
