@@ -1945,6 +1945,8 @@ Future<bool> deleteNotification(String id) async {
   /// 比赛开始时间 (v1.4.8): v3/v4 的 game_start 是秒级时间戳;
   /// 也接受 ISO 字符串与 Henrik 的 game_start_patched
   /// ("Saturday, November 19, 2022 11:04 PM", UTC); 都没有则 null.
+  /// v2.0.2: 数字字符串 ("1764800000") 也接受 — 个别场次的时间
+  /// 可能以字符串形态返回, 之前会被 DateTime.tryParse 丢掉.
   static DateTime? _parseGameStart(dynamic v) {
     if (v is num) {
       final sec = v.toInt();
@@ -1954,6 +1956,8 @@ Future<bool> deleteNotification(String id) async {
       return DateTime.fromMillisecondsSinceEpoch(ms);
     }
     if (v is String && v.isNotEmpty) {
+      final asInt = int.tryParse(v.trim());
+      if (asInt != null) return _parseGameStart(asInt);
       final iso = DateTime.tryParse(v);
       if (iso != null) return iso;
       // "Saturday, November 19, 2022 11:04 PM"
@@ -2248,8 +2252,14 @@ Future<bool> deleteNotification(String id) async {
         mode: mode,
         agentName: character,
         agentImage: agentImage,
-        startedAt: _parseGameStart(
-            meta['game_start'] ?? meta['game_start_patched']),
+        // v2.0.2: 时间键名兜底 — 标准是 meta.game_start, 个别场次
+        // 可能只在 started_at / start_time, 或直接挂在场次顶层.
+        startedAt: _parseGameStart(meta['game_start'] ??
+            meta['game_start_patched'] ??
+            meta['started_at'] ??
+            meta['start_time'] ??
+            m['game_start'] ??
+            m['game_start_patched']),
         durationMs: _gameLengthToMs(meta['game_length']),
         teamScore: myRounds,
         enemyScore: otherRounds,
@@ -2817,8 +2827,13 @@ Future<bool> deleteNotification(String id) async {
       mapName: _asString(meta['map']),
       mode: _asString(meta['mode']),
       // 游戏时间 (v1.4.9, 记分板头): metadata.game_start (秒级时间戳).
-      startedAt: _parseGameStart(
-          meta['game_start'] ?? meta['game_start_patched']),
+      // v2.0.2: 与 parseMatches 同款键名兜底.
+      startedAt: _parseGameStart(meta['game_start'] ??
+          meta['game_start_patched'] ??
+          meta['started_at'] ??
+          meta['start_time'] ??
+          data['game_start'] ??
+          data['game_start_patched']),
       // Phase 5 (截图问题 5): game_length 以秒为单位, 统一换算成毫秒
       // (之前直接当毫秒用, 对局详情页顶的时长同样显示成 0:02).
       durationMs: _gameLengthToMs(meta['game_length']),
