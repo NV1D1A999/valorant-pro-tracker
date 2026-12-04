@@ -322,8 +322,8 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  /// Phase 3: 「加载更多」页脚 — 已加载笔数 + 接口上限说明 + 按钮.
-  /// 到顶 (50 场) 后按钮消失, 只留笔数与上限说明, 不假装还能翻页.
+  /// Phase 3: 「加载更多」页脚 — 已加载笔数 + 每页 10 场说明 + 按钮.
+  /// 到顶 (100 场) 后按钮消失, 只留笔数与说明, 不假装还能翻页.
   Widget _loadMoreFooter(BuildContext context) {
     final st = widget.state;
     final loaded = st.matches.length;
@@ -364,7 +364,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   /// Phase 5: 覆盖列表 (玩家页) 的「加载更多」页脚 — 已加载笔数 +
-  /// 接口上限说明 + 按钮; 到顶 (50 场) 后按钮消失, 只留笔数与上限说明.
+  /// 每页 10 场说明 + 按钮; 到顶 (100 场) 后按钮消失, 只留笔数与说明.
   Widget _loadMoreFooterOverride(BuildContext context) {
     final st = widget.state;
     final loaded = widget.matchesOverride?.length ?? 0;
