@@ -306,7 +306,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 selected: _paymentMethod == 'alipay',
                 onSelected: (_) =>
                     setState(() => _paymentMethod = 'alipay'),
-                selectedColor: AppTheme.primaryYellow,
+                selectedColor: AppTheme.ctaRed,
                 backgroundColor: AppTheme.bgSecondary,
                 labelStyle: TextStyle(
                     color: _paymentMethod == 'alipay'
@@ -319,7 +319,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 selected: _paymentMethod == 'wechat',
                 onSelected: (_) =>
                     setState(() => _paymentMethod = 'wechat'),
-                selectedColor: AppTheme.primaryYellow,
+                selectedColor: AppTheme.ctaRed,
                 backgroundColor: AppTheme.bgSecondary,
                 labelStyle: TextStyle(
                     color: _paymentMethod == 'wechat'
