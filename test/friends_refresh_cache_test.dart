@@ -1,7 +1,7 @@
 // v1.4.5 测试:
 // (a) fetchPlayerPage: by-puuid 优先, 守卫 403/404 时回退 name+tag,
 //     且不写共享 AppState;
-// (b) 好友刷新缓存 + 错峰: TTL 窗口内重复刷新不发请求,
+// (b) 关注刷新缓存 + 错峰: TTL 窗口内重复刷新不发请求,
 //     逐个刷新顺序进行不并行突发, TTL 过期后重新拉取.
 // MockClient 拦截全部请求, 不发真实请求.
 import 'dart:convert';
@@ -210,7 +210,7 @@ void main() {
     });
   });
 
-  group('好友刷新缓存 + 错峰', () {
+  group('关注刷新缓存 + 错峰', () {
     test('TTL 窗口内第二次刷新复用缓存, 不发请求', () async {
       final (state, _, mock) = await _stateWithFriends(
         ['Alice#1111', 'Bob#2222'],
