@@ -9,6 +9,7 @@ import '../widgets/agent_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/kill_timeline.dart';
+import '../widgets/share_card.dart';
 import 'player_page.dart';
 
 /// 单局详情 (v1.4.9 改版): 记分板 / 选手 / 回合 / 时刻 四个页签
@@ -73,11 +74,96 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   // 回合页: 选中的回合号 (默认第一回合).
   int? _selectedRound;
 
+  final _shareBoundaryKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
     _load();
+  }
+
+  /// 单局分享卡片 (2.0.0 G): 用当前选中选手 (默认本人) 的真实数据
+  /// 生成 PNG, 走系统分享. 胜负只在双方比分都真实存在时才写.
+  void _showMatchShareDialog() {
+    final d = _detail;
+    final p = _selectedPlayer;
+    if (d == null || p == null) return;
+    final st = widget.state;
+    final isAttacker =
+        d.attackers.any((a) => _playerKey(a) == _playerKey(p));
+    final teamScore =
+        isAttacker ? d.roundsAttackWon : d.roundsDefenseWon;
+    final enemyScore =
+        isAttacker ? d.roundsDefenseWon : d.roundsAttackWon;
+    // 本局 ADR = 伤害 / 回合数 (伤害优先用 rounds 求和, 与记分板同口径);
+    // 伤害或回合数缺失时为 null, 卡片显示暂无数据.
+    final damage = p.roundsDamage ?? p.damageMade;
+    final adr = damage != null &&
+            d.roundsPlayed != null &&
+            d.roundsPlayed! > 0
+        ? damage / d.roundsPlayed!
+        : null;
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(st.t('shareCard'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: SingleChildScrollView(
+          child: RepaintBoundary(
+            key: _shareBoundaryKey,
+            child: MatchShareCard(
+              mapName: d.mapName ?? st.t('noData'),
+              mode: d.mode ?? st.t('noData'),
+              teamScore: teamScore,
+              enemyScore: enemyScore,
+              playerName: p.riotId,
+              agentName: p.agentName ?? st.t('noData'),
+              kills: p.kills,
+              deaths: p.deaths,
+              assists: p.assists,
+              acs: p.acs,
+              adr: adr,
+              damage: damage,
+              headshotPct: p.headshotPct,
+              isMvp: p.isMvp,
+              noDataLabel: st.t('noData'),
+              mvpLabel: st.t('mvp'),
+              kdLabel: st.t('kd'),
+              acsLabel: st.t('acs'),
+              adrLabel: st.t('adr'),
+              damageLabel: st.t('damage'),
+              headshotLabel: st.t('headshotRate'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(st.t('cancel')),
+          ),
+          TextButton(
+            // 先截图分享、再关弹窗 (见 StatsPage 同款说明).
+            onPressed: () async {
+              final ok = await shareCardPng(
+                _shareBoundaryKey,
+                'valorant-match-${d.matchId}',
+                st.t('shareCardText'),
+              );
+              if (!mounted) return;
+              Navigator.of(context).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                    content: Text(ok
+                        ? st.t('shareCardShared')
+                        : st.t('shareFailed'))),
+              );
+            },
+            child: Text(st.t('shareCardShare')),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -165,7 +251,17 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   Widget build(BuildContext context) {
     final st = widget.state;
     return Scaffold(
-      appBar: AppBar(title: Text(st.t('matchDetail'))),
+      appBar: AppBar(
+        title: Text(st.t('matchDetail')),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_outlined),
+            tooltip: st.t('shareCard'),
+            onPressed:
+                _detail != null && _selectedPlayer != null ? _showMatchShareDialog : null,
+          ),
+        ],
+      ),
       body: AnimatedBuilder(
         animation: st,
         builder: (context, _) {
@@ -219,7 +315,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 isScrollable: true,
                 labelColor: AppTheme.textPrimary,
                 unselectedLabelColor: AppTheme.textSecondary,
-                indicatorColor: AppTheme.valorantRed,
+                indicatorColor: AppTheme.primaryYellow,
                 tabs: [
                   Tab(text: st.t('scoreboardTab')),
                   Tab(text: st.t('playersTab')),
@@ -260,8 +356,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       children: [
         Text(label,
             style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-        Text('${score ?? '—'}', style: AppTheme.num(28)),
+                fontSize: 12, fontWeight: FontWeight.w400, color: color)),
+        Text('${score ?? '—'}', style: AppTheme.num(18)),
       ],
     );
   }
@@ -302,7 +398,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           verdictColor = AppTheme.defenseGreen;
         } else if (myScore < oppScore) {
           verdict = st.t('loss');
-          verdictColor = AppTheme.valorantRed;
+          verdictColor = AppTheme.primaryYellow;
         } else {
           verdict = st.t('drawOnly');
           verdictColor = AppTheme.textSecondary;
@@ -334,8 +430,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                     Text(
                       verdict,
                       style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w400,
                         color: verdictColor,
                       ),
                     ),
@@ -348,8 +444,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                         padding: EdgeInsets.symmetric(horizontal: 12),
                         child: Text(':',
                             style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w400,
                                 color: AppTheme.textMuted)),
                       ),
                       _teamScoreBox(st.t('defense'), defenseScore,
@@ -427,7 +523,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     final sorted = [...players]
       ..sort((a, b) => (b.acs ?? -1).compareTo(a.acs ?? -1));
     const headerStyle =
-        TextStyle(fontSize: 10, color: AppTheme.textMuted);
+        TextStyle(fontSize: 11, color: AppTheme.textMuted);
     return VCard(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -445,7 +541,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 '$title · ${players.length}',
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                   color: color,
                 ),
               ),
@@ -485,10 +581,10 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
             decoration: p.isCurrentUser
                 ? BoxDecoration(
-                    color: AppTheme.valorantRed.withOpacity(0.08),
+                    color: AppTheme.primaryYellow.withOpacity(0.08),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                        color: AppTheme.valorantRed.withOpacity(0.4)),
+                        color: AppTheme.primaryYellow.withOpacity(0.4)),
                   )
                 : null,
             child: Row(
@@ -515,11 +611,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                             Flexible(
                               child: Text(
                                 p.name,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 13,
-                                  fontWeight: p.isCurrentUser
-                                      ? FontWeight.w900
-                                      : FontWeight.w600,
+                                  fontWeight: FontWeight.w400,
                                   color: AppTheme.textPrimary,
                                 ),
                                 maxLines: 1,
@@ -591,14 +685,14 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: AppTheme.valorantRed,
+        color: AppTheme.primaryYellow,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         '★ ${st.t('mvp')}',
         style: const TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
+          fontSize: 11,
+          fontWeight: FontWeight.w400,
           color: Colors.white,
         ),
       ),
@@ -633,7 +727,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           // 个人 vs 团队均值 (图例: 红条 = 个人, 灰条 = 团队均值).
           Row(
             children: [
-              _legendDot(AppTheme.valorantRed, st.t('personal')),
+              _legendDot(AppTheme.primaryYellow, st.t('personal')),
               const SizedBox(width: 12),
               _legendDot(AppTheme.textMuted, st.t('teamAvg')),
             ],
@@ -650,7 +744,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             st.t('hitDistribution'),
             style: const TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w400,
                 color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 4),
@@ -738,7 +832,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _bar(personal?.toDouble(), maxV, AppTheme.valorantRed),
+                _bar(personal?.toDouble(), maxV, AppTheme.primaryYellow),
                 const SizedBox(height: 2),
                 _bar(avg, maxV, AppTheme.textMuted),
               ],
@@ -832,7 +926,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           decoration: isSel
                               ? BoxDecoration(
                                   border: Border.all(
-                                      color: AppTheme.valorantRed, width: 2),
+                                      color: AppTheme.primaryYellow, width: 2),
                                   borderRadius: BorderRadius.circular(22),
                                 )
                               : null,
@@ -852,13 +946,11 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               color: isSel
                                   ? AppTheme.textPrimary
                                   : AppTheme.textSecondary,
-                              fontWeight: isSel
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ),
@@ -890,7 +982,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           Text(
                             selected.riotId,
                             style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w800),
+                                fontSize: 15, fontWeight: FontWeight.w400),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -954,7 +1046,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   Text(
                     st.t('perRoundKills'),
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w800),
+                        fontSize: 14, fontWeight: FontWeight.w400),
                   ),
                   const SizedBox(height: 8),
                   SingleChildScrollView(
@@ -972,7 +1064,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                         final bg = won
                             ? AppTheme.defenseGreen.withOpacity(0.18)
                             : lost
-                                ? AppTheme.valorantRed.withOpacity(0.18)
+                                ? AppTheme.primaryYellow.withOpacity(0.18)
                                 : AppTheme.bgSecondary;
                         return Container(
                           width: 34,
@@ -987,7 +1079,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                             children: [
                               Text('R${c.roundNumber}',
                                   style: const TextStyle(
-                                      fontSize: 9,
+                                      fontSize: 11,
                                       color: AppTheme.textMuted)),
                               Text('${c.kills ?? '—'}',
                                   style: AppTheme.num(13)),
@@ -1011,7 +1103,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   Text(
                     st.t('attackDefenseTable'),
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w800),
+                        fontSize: 14, fontWeight: FontWeight.w400),
                   ),
                   const SizedBox(height: 8),
                   _splitRowHeader(st),
@@ -1036,7 +1128,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 Text(
                   st.t('weaponKills'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800),
+                      fontSize: 14, fontWeight: FontWeight.w400),
                 ),
                 const SizedBox(height: 8),
                 if (weapons.isEmpty)
@@ -1072,7 +1164,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   }
 
   Widget _splitRowHeader(AppState st) {
-    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    const style = TextStyle(fontSize: 11, color: AppTheme.textMuted);
     return Row(
       children: [
         Expanded(child: Text(st.t('playerColumn'), style: style)),
@@ -1103,7 +1195,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
         Expanded(
           child: Text(label,
               style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w700)),
+                  fontSize: 13, fontWeight: FontWeight.w400)),
         ),
         SizedBox(
             width: 36,
@@ -1133,7 +1225,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   /// 只有两列: Henrik 不提供每武器爆头与伤害 (击杀事件无爆头标记、
   /// 伤害事件无武器字段), 爆头/伤害列直接不画, 不用 — 占位, 不编数据.
   Widget _weaponTableHeader(AppState st) {
-    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    const style = TextStyle(fontSize: 11, color: AppTheme.textMuted);
     return Row(
       children: [
         Expanded(child: Text(st.t('weapon'), style: style)),
@@ -1167,7 +1259,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             child: Text(
               w.weaponName,
               style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1242,7 +1334,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 Text(
                   '${st.t('roundData')} · R${round.roundNumber}',
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800),
+                      fontSize: 14, fontWeight: FontWeight.w400),
                 ),
                 const SizedBox(height: 8),
                 _roundTableHeader(st),
@@ -1259,7 +1351,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 Text(
                   st.t('roundEvents'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800),
+                      fontSize: 14, fontWeight: FontWeight.w400),
                 ),
                 // v1.4.6: 响应不带安包/拆除事件字段时如实说明, 不猜测.
                 if (!d.bombEventsAvailable) ...[
@@ -1281,7 +1373,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   }
 
   Widget _roundTableHeader(AppState st) {
-    const style = TextStyle(fontSize: 10, color: AppTheme.textMuted);
+    const style = TextStyle(fontSize: 11, color: AppTheme.textMuted);
     return Row(
       children: [
         Expanded(child: Text(st.t('playerColumn'), style: style)),
@@ -1357,7 +1449,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               Text(label,
                   style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w400,
                       color: color)),
             ],
           ),
@@ -1375,10 +1467,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   '${s.name ?? '—'}#${s.tag ?? ''}',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight:
-                        isMe ? FontWeight.w700 : FontWeight.w400,
+                    fontWeight: FontWeight.w400,
                     color: isMe
-                        ? AppTheme.valorantRed
+                        ? AppTheme.primaryYellow
                         : AppTheme.textPrimary,
                   ),
                   maxLines: 1,
@@ -1421,7 +1512,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: const TextStyle(
-                            fontSize: 10, color: AppTheme.textSecondary),
+                            fontSize: 11, color: AppTheme.textSecondary),
                       ),
                   ],
                 ),
@@ -1527,8 +1618,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
         distance == null ? '—' : '${distance.toStringAsFixed(0)}m';
     TextStyle nameStyle(bool isMe) => TextStyle(
           fontSize: 12,
-          fontWeight: isMe ? FontWeight.w700 : FontWeight.w400,
-          color: isMe ? AppTheme.valorantRed : AppTheme.textPrimary,
+          fontWeight: FontWeight.w400,
+          color: isMe ? AppTheme.primaryYellow : AppTheme.textPrimary,
         );
     Widget agentAvatar(MatchPlayer? p) => AgentAvatar(
           agentName: p?.agentName,
@@ -1624,7 +1715,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   : label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w400,
                 color: isPlant ? Colors.orange : AppTheme.defenseGreen,
               ),
               maxLines: 1,
