@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/localization.dart';
-import '../services/proxy_client.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -10,10 +9,12 @@ import 'auth_page.dart';
 import 'forgot_password_page.dart';
 import 'vip_page.dart';
 
-/// 设置页 (v1.4): 11 种语言独立选择 (三种中文分开)、默认地区、
-/// 后端地址与后端账号登录 (邮箱+密码+验证码, 查询统一走云端后端,
-/// 不再提供本机 Key 入口)、网络诊断、缓存清理、关于/隐私
-/// (无 IP、无实时状态).
+/// 设置页 (v1.4.12): 11 种语言独立选择 (三种中文分开, 默认收起,
+/// 点开才展开)、默认地区、我的帳號 (邮箱+密码+验证码登录/登出)、
+/// 缓存清理、关于/隐私 (无 IP、无实时状态).
+/// v1.4.12 清理: 后端地址、本机代理、网络诊断三栏已去掉 (后端地址
+/// 编译时写死, 不再给用户改; 代理与诊断是调试工具, 不面向普通用户);
+/// 底层代理请求逻辑保留 (登录页仍显示代理状态).
 class SettingsPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
@@ -24,30 +25,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final _backendUrlController = TextEditingController();
-  final _proxyHostController = TextEditingController();
-  final _proxyPortController = TextEditingController();
-  bool _proxyDetecting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _backendUrlController.text = widget.state.backendBaseUrl ?? '';
-    _proxyHostController.text = widget.state.proxyConfig.host;
-    _proxyPortController.text = '${widget.state.proxyConfig.port}';
-    // 設定頁打開時重探測一次代理 (v1.4.4, best-effort 不拋錯).
-    widget.state.redetectProxy(widget.prefs).then((_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _backendUrlController.dispose();
-    _proxyHostController.dispose();
-    _proxyPortController.dispose();
-    super.dispose();
-  }
 
   Future<void> _openAuth({required bool startRegister}) async {
     await Navigator.of(context).push(
@@ -74,41 +51,48 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 语言 (11 个选项, 三种中文独立)
+                // 语言 (v1.4.12: 默认收起, 点开才展开 11 个选项, 三种中文独立)
                 VCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _sectionTitle(Icons.language, st.t('language')),
-                      const SizedBox(height: 8),
-                      ...SupportedLocales.all.map((loc) {
-                        final selected = st.locale == loc.$1;
-                        return RadioListTile<String>(
-                          value: loc.$1,
-                          groupValue: st.locale,
-                          onChanged: (v) async {
-                            if (v != null) {
-                              await st.setLocale(v, widget.prefs);
-                            }
-                          },
-                          title: Text(
-                            loc.$3,
-                            style: TextStyle(
-                              fontWeight: selected
-                                  ? FontWeight.w800
-                                  : FontWeight.normal,
-                            ),
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.language,
+                        size: 18, color: AppTheme.valorantRed),
+                    title: Text(st.t('language'),
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w800)),
+                    subtitle: Text(
+                      _currentLocaleLabel(st),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    children: SupportedLocales.all.map((loc) {
+                      final selected = st.locale == loc.$1;
+                      return RadioListTile<String>(
+                        value: loc.$1,
+                        groupValue: st.locale,
+                        onChanged: (v) async {
+                          if (v != null) {
+                            await st.setLocale(v, widget.prefs);
+                          }
+                        },
+                        title: Text(
+                          loc.$3,
+                          style: TextStyle(
+                            fontWeight: selected
+                                ? FontWeight.w800
+                                : FontWeight.normal,
                           ),
-                          subtitle: Text(loc.$2,
-                              style: const TextStyle(
-                                  color: AppTheme.textSecondary,
-                                  fontSize: 12)),
-                          activeColor: AppTheme.valorantRed,
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                        );
-                      }),
-                    ],
+                        ),
+                        subtitle: Text(loc.$2,
+                            style: const TextStyle(
+                                color: AppTheme.textSecondary,
+                                fontSize: 12)),
+                        activeColor: AppTheme.valorantRed,
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                      );
+                    }).toList(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -197,73 +181,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                // 后端服务 (v1.2 必须): 所有查询统一走云端后端, Key 只存
-                // 服务器, 会员次数由服务器控制; 未配置后端时查询直接拒绝,
-                // 不回落直连. 登录只保存返回的 JWT, 密码不保存.
-                VCard(
-                  accentTop: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _sectionTitle(Icons.cloud, st.t('backendTitle')),
-                      const SizedBox(height: 8),
-                      Text(
-                        st.t('backendDesc'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.6,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _backendUrlController,
-                        autocorrect: false,
-                        decoration: InputDecoration(
-                          hintText: st.t('backendUrlHint'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: () async {
-                            await st.setBackendBaseUrl(
-                                _backendUrlController.text, widget.prefs);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(st.t('backendSaved'))),
-                            );
-                          },
-                          child: Text(st.t('save')),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(
-                            st.useBackend
-                                ? Icons.check_circle
-                                : Icons.warning_amber,
-                            size: 16,
-                            color: st.useBackend
-                                ? AppTheme.defenseGreen
-                                : AppTheme.valorantRed,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              st.useBackend
-                                  ? st.t('backendProxyMode')
-                                  : st.t('backendNotConfigured'),
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (st.useBackend) ...[
+                // 我的帳號 (v1.4.12): 只剩账号登录/登出入口; 后端地址栏已去掉
+                // (后端地址编译时写死, 见 config.dart kDefaultBackendUrl).
+                // 登录只保存返回的 JWT, 密码不保存.
+                if (st.useBackend)
+                  VCard(
+                    accentTop: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _sectionTitle(
+                            Icons.account_circle, st.t('accountTitle')),
                         const SizedBox(height: 12),
                         if (st.backendLoggedIn) ...[
                           Row(
@@ -346,182 +274,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                // 本機代理 (v1.4.2, v1.4.3 自動跟隨系統代理,
-                // v1.4.4 無系統代理時探測本機端口作備援):
-                // 預設 auto: 先用 OS / Wi-Fi 提供的系統代理, 讀不到時
-                // 探測本機常用端口 (見 proxy_probe.dart); Clash VPN
-                // (TUN) 模式本身不設定系統代理, 但系統代理仍可能由
-                // OS/代理 App 提供, 實測本機上確實可用. 診斷行顯示
-                // 偵測到的代理 (來源: 系統 / 已探測 / 無)、模式與啟用
-                // 狀態, 供截圖排查; 手動模式才需要填主機/端口.
-                // 變更即時儲存並生效, 不用重啟 App.
-                VCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _sectionTitle(Icons.vpn_lock, st.t('proxyTitle')),
-                      const SizedBox(height: 8),
-                      Text(
-                        st.t('proxyDesc'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.6,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      SwitchListTile(
-                        value: st.proxyConfig.enabled,
-                        onChanged: (v) async {
-                          await st.setProxyEnabled(v, widget.prefs);
-                        },
-                        title: Text(st.t('proxyEnabled')),
-                        activeColor: AppTheme.valorantRed,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      if (st.proxyConfig.enabled) ...[
-                        Text(
-                          st.t('proxyMode'),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        RadioListTile<ProxyMode>(
-                          value: ProxyMode.auto,
-                          groupValue: st.proxyConfig.mode,
-                          onChanged: (v) async {
-                            if (v != null) {
-                              await st.setProxyMode(v, widget.prefs);
-                            }
-                          },
-                          title: Text(st.t('proxyModeAuto')),
-                          activeColor: AppTheme.valorantRed,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        RadioListTile<ProxyMode>(
-                          value: ProxyMode.manual,
-                          groupValue: st.proxyConfig.mode,
-                          onChanged: (v) async {
-                            if (v != null) {
-                              await st.setProxyMode(v, widget.prefs);
-                            }
-                          },
-                          title: Text(st.t('proxyModeManual')),
-                          activeColor: AppTheme.valorantRed,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        const SizedBox(height: 4),
-                        // 代理診斷行 (v1.4.4): 偵測到的代理 (來源: 系統 /
-                        // 已探測 / 無) + 模式 + 啟用狀態, 與登錄頁頁尾共用.
-                        Text(
-                          st.proxyStatusText(),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            height: 1.6,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        // 最近一次請求實際走的路徑 (v1.4.4): 發過請求後才顯示.
-                        if (st.proxyRouteText().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            st.proxyRouteText(),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.6,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        OutlinedButton(
-                          onPressed: _proxyDetecting
-                              ? null
-                              : () async {
-                                  setState(() => _proxyDetecting = true);
-                                  try {
-                                    await st.redetectProxy(widget.prefs);
-                                  } finally {
-                                    if (mounted) {
-                                      setState(
-                                          () => _proxyDetecting = false);
-                                    }
-                                  }
-                                },
-                          child: Text(st.t('proxyRedetect')),
-                        ),
-                        if (st.proxyConfig.mode == ProxyMode.manual) ...[
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _proxyHostController,
-                            autocorrect: false,
-                            decoration: InputDecoration(
-                              hintText: st.t('proxyHost'),
-                            ),
-                            onChanged: (v) async {
-                              await st.setProxyHost(v, widget.prefs);
-                            },
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _proxyPortController,
-                            autocorrect: false,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: st.t('proxyPort'),
-                            ),
-                            onChanged: (v) async {
-                              final port = int.tryParse(v.trim());
-                              if (port != null) {
-                                await st.setProxyPort(port, widget.prefs);
-                              }
-                            },
-                            onSubmitted: (v) {
-                              // 無效輸入時恢復成已儲存的值.
-                              final port = int.tryParse(v.trim());
-                              if (port == null || port < 1 || port > 65535) {
-                                _proxyPortController.text =
-                                    '${st.proxyConfig.port}';
-                              }
-                            },
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // 网络诊断 (v1.1): 最后一次请求的错误类型 + 耗时 + 尝试次数,
-                // 仅存本机, 方便用户截图排查; 无请求记录时显示“暂无请求记录”.
-                VCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _sectionTitle(Icons.network_check, st.t('netDiag')),
-                      const SizedBox(height: 8),
-                      Text(
-                        st.netDiagText(),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.6,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      if (st.lastNetDiag?.detail != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          st.lastNetDiag!.detail!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            height: 1.5,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 12),
                 // 缓存
                 VCard(
@@ -579,7 +333,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.6',
+                        '${st.t('appName')} · ${st.t('version')} 1.4.12',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
@@ -611,6 +365,14 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       },
     );
+  }
+
+  /// 当前语言的本地名称 (语言栏收起时副标题显示).
+  String _currentLocaleLabel(AppState st) {
+    for (final loc in SupportedLocales.all) {
+      if (loc.$1 == st.locale) return loc.$3;
+    }
+    return st.locale;
   }
 
   Widget _sectionTitle(IconData icon, String text) {
