@@ -295,7 +295,12 @@ class AppState extends ChangeNotifier {
     _prefs = prefs;
     locale = prefs.getString(_kLocale) ?? locale;
     localeManual = prefs.getBool(_kLocaleManual) ?? false;
-    region = prefs.getString(_kRegion) ?? region;
+    // v1.4.10: 只接受已知赛区, 其它值 (旧版本残留/损坏) 回退 AP;
+    // 全新安装无保存值时默认就是 AP, 不会落到 EU.
+    final savedRegion = prefs.getString(_kRegion);
+    if (savedRegion != null && regions.contains(savedRegion)) {
+      region = savedRegion;
+    }
     apiKey = prefs.getString(_kApiKey);
     backendBaseUrl = prefs.getString(_kBackendUrl);
     backendToken = prefs.getString(_kBackendToken);
@@ -739,6 +744,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setRegion(String r, SharedPreferences prefs) async {
+    // v1.4.10: 非法赛区值直接忽略, 不写脏数据.
+    if (!regions.contains(r)) return;
     region = r;
     await _save(prefs);
     notifyListeners();
@@ -846,6 +853,9 @@ class AppState extends ChangeNotifier {
   /// name/tag 以 size 50 重取并去重合并, 返回合并后的列表. 失败或
   /// 403 (后端无该玩家的已完成查询覆盖) 时原样返回 current, 不抛错.
   /// 走附属 matches 调用, 不扣完整查询次数.
+  /// 本页历史「加载更多」 (v1.4.10): size 20 -> 50 重取并去重合并.
+  /// 失败时抛错 (调用方显示原因), 不再静默返回原列表 — 之前失败
+  /// 时用户点了毫无反应, 还以为按钮坏了.
   Future<List<MatchSummary>> loadMoreMatchesForPlayer({
     required String name,
     required String tag,
@@ -865,10 +875,8 @@ class AppState extends ChangeNotifier {
       );
       lastNetDiag = client.lastDiag;
       return HistoryFilters.mergeDeduped(current, list);
-    } catch (_) {
-      lastNetDiag = client.lastDiag;
-      return current;
     } finally {
+      lastNetDiag = client.lastDiag;
       client.dispose();
     }
   }
@@ -1137,10 +1145,14 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// 取一页玩家档案 (v1.4.5): 返回该页自持的 PlayerPageData,
-  /// 不写共享 profile/matches/stats (多页返回时各页数据互不覆盖).
-  /// 路径: puuid 优先 (by-puuid 附属调用, 不扣次) -> name+tag 轻量
-  /// (不扣次) -> 守卫 403 时回退完整查询 (扣 1 次).
+  /// 取一页玩家档案 (v1.4.10, 首开优先读已存数据): 返回该页自持的
+  /// PlayerPageData, 不写共享 profile/matches/stats (多页返回时各页
+  /// 数据互不覆盖).
+  /// 路径: 先读已完成的查询结果 (lookupComplete refresh=true, 读
+  /// 已存数据, 不扣次, 不调 Henrik) -> 无已存结果 (404) 时走轻量
+  /// 附属调用 (by-puuid 优先, 再 name+tag, 不扣次) -> 守卫 403 时
+  /// 回退完整查询 (扣 1 次). 之前首开先走轻量实时调用, 一触发限流
+  /// 各区就全空, 必须再点右上角刷新才出数据 (刷新走的就是已存数据).
   /// by-puuid 403/404 与 name+tag 403 都继续回退, 其它错误直接抛出,
   /// 由 PlayerPage 显示专属错误页.
   Future<PlayerPageData> fetchPlayerPage(PlayerIdentity identity,
@@ -1153,6 +1165,25 @@ class AppState extends ChangeNotifier {
     await ensureProxyDetected();
     final client = api;
     try {
+      // v1.4.10: 有已存的完整查询结果时直接用它 (与刷新同一路,
+      // 不扣次); 没有 (404) 才走实时轻量调用.
+      try {
+        final stored = await client.lookupComplete(
+            identity.name, identity.tag, regionCode,
+            refresh: true);
+        _applyQuota(stored.quota);
+        lastNetDiag = client.lastDiag;
+        await _recordRrSnapshot(stored.profile, prefs);
+        return PlayerPageData(
+          profile: stored.profile,
+          matches: stored.matches,
+          stats: _aggregate(stored.matches),
+          dataUpdatedAt: stored.updatedAt,
+        );
+      } on HenrikException catch (e) {
+        if (e.kind != HenrikErrorKind.notFound) rethrow;
+        // 后端无已存结果 -> 继续走实时轻量调用.
+      }
       if (identity.hasPuuid) {
         try {
           final r = await client.getLightProfileByPuuid(
