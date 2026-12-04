@@ -28,6 +28,32 @@ class FriendsStore {
     return '$name#$tag';
   }
 
+  /// 收藏 (H1 2.0.0): 关注的一种标记, 存在后端 follows.is_favorite
+  /// 上, 随 GET /me/follows 同步, 换机登录后仍在. 这里的
+  /// SharedPreferences 只做离线缓存 (未登录或同步失败时照常用).
+  static const String keyFavorites = 'favorite_riot_ids';
+
+  static List<String> loadFavorites(SharedPreferences prefs) =>
+      prefs.getStringList(keyFavorites) ?? <String>[];
+
+  static Future<void> saveFavorites(
+      SharedPreferences prefs, List<String> favorites) async {
+    await prefs.setStringList(keyFavorites, favorites);
+  }
+
+  static bool isFavorite(List<String> favorites, String riotId) =>
+      favorites.any((f) => f.toLowerCase() == riotId.toLowerCase());
+
+  static List<String> toggleFavorite(
+      List<String> favorites, String riotId) {
+    if (isFavorite(favorites, riotId)) {
+      return favorites
+          .where((f) => f.toLowerCase() != riotId.toLowerCase())
+          .toList();
+    }
+    return [...favorites, riotId];
+  }
+
   static bool contains(List<String> friends, String riotId) =>
       friends.any((f) => f.toLowerCase() == riotId.toLowerCase());
 
