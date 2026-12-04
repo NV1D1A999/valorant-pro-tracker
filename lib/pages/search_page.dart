@@ -145,7 +145,10 @@ class _SearchPageState extends State<SearchPage> {
       case HenrikErrorKind.forbidden:
         icon = Icons.block_outlined;
         title = st.t('errForbidden');
-        desc = st.t('errForbiddenDesc');
+        // v1.4.10: 守卫拒绝 (缺已完成查询) 与其它 403 分开提示.
+        desc = e.message.contains('COMPLETED_LOOKUP_REQUIRED')
+            ? st.t('needCompleteLookup')
+            : st.t('errForbiddenDesc');
         break;
       case HenrikErrorKind.network:
         icon = Icons.wifi_off;
