@@ -2258,11 +2258,17 @@ Future<bool> deleteNotification(String id) async {
         // 统计里单独记 draws (见 _aggregate).
         // v1.4.8: 非队伍模式 (死斗/升级) 本来就没有胜负, won 同样
         // 为 null, 但 isTeamMode=false 让统计不把它算成平局.
+        // v2.0.1: 回合数未知时 won 也是 null, 但那不是平局 —
+        // isDraw 只有回合数已知且相等时才为 true, 统计只认 isDraw.
         won: !teamMode
             ? null
             : (myRounds != null && otherRounds != null)
                 ? (myRounds == otherRounds ? null : myRounds > otherRounds)
                 : null,
+        isDraw: teamMode &&
+            myRounds != null &&
+            otherRounds != null &&
+            myRounds == otherRounds,
         kills: kills,
         deaths: deaths,
         assists: assists,
