@@ -315,7 +315,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 isScrollable: true,
                 labelColor: AppTheme.textPrimary,
                 unselectedLabelColor: AppTheme.textSecondary,
-                indicatorColor: AppTheme.primaryYellow,
+                indicatorColor: AppTheme.ctaRed,
                 tabs: [
                   Tab(text: st.t('scoreboardTab')),
                   Tab(text: st.t('playersTab')),
@@ -926,7 +926,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           decoration: isSel
                               ? BoxDecoration(
                                   border: Border.all(
-                                      color: AppTheme.primaryYellow, width: 2),
+                                      color: AppTheme.ctaRed, width: 2),
                                   borderRadius: BorderRadius.circular(22),
                                 )
                               : null,
