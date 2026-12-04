@@ -1,0 +1,863 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/henrik_api.dart';
+import '../services/models.dart';
+import '../services/time_format.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'about_page.dart';
+import 'account_security_page.dart';
+import 'auth_page.dart';
+import 'binding_dialogs.dart';
+import 'help_feedback_page.dart';
+import 'notifications_page.dart';
+import 'player_page.dart';
+import 'privacy_settings_page.dart';
+import 'settings_page.dart';
+import 'vip_page.dart';
+
+/// 我的页 (v2.0.0 B 阶段): 按 PROFILE_NAV_DECISION.md 与参考图
+/// ~/workspace/user/files/1000003130_64_l5tu.png 的版式,
+/// BetBoom 配色、全部 w400 字重.
+/// 只做没打码的三部分: 账号头、我的游戏 ID 卡片 (含游戏资料)、底部 6 项.
+/// 四个快捷入口 (我的收藏 / 战术方案 / 关注的玩家 / 消息通知) 不做.
+///
+/// - 账号头: 软件头像 (没有软件头像系统, 用默认 V 标志)、软件昵称
+///   (邮箱 @ 前的部分; 后端没有昵称字段, 不编造昵称)、「我的」+
+///   VIP 徽章、软件 UID (用户 id 前 8 位)、口号、右上角设置齿轮 +
+///   复制 UID 按钮 (点复制提示已复制).
+/// - 游戏 ID 卡片: 按 BINDING_API_CONTRACT.md (后端 1.3.0) 接
+///   GET /api/v1/me/binding; 点卡片: 已绑定跳自己的 PlayerPage
+///   (等同于查了自己, 不用再搜一遍), 未绑定走绑定流程.
+///   卡片下方游戏资料复用 AppState.fetchPlayerPage (先读已存的
+///   完整查询结果, 不另写一套 Henrik 调用); 段位图标 + 段位名 +
+///   RR、胜率、场次、K/D、ACS、爆头率, 拿不到的显示暂无数据.
+///   胜率等聚合来自最近 {n} 场对局, 页内如实标注窗口, 不冒充全部历史.
+/// - 底部 6 项 (一个不少, 都能点): 会员中心、账号与安全、隐私设置、
+///   通用设置、关于我们、帮助与反馈. 会员中心行右边按真实会员状态变:
+///   未开通显示「立即开通」, 已开通显示 VIP 状态与有效期/剩余天数.
+/// - 数字全部按真实数据, 参考图里的只是示例, 不写死.
+class ProfilePage extends StatefulWidget {
+  final AppState state;
+  final SharedPreferences prefs;
+  const ProfilePage({super.key, required this.state, required this.prefs});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  GameBinding? _binding;
+  bool _bindingLoading = false;
+  bool _bindingFailed = false;
+  PlayerPageData? _gameData;
+  bool _gameLoading = false;
+  bool _gameError = false;
+  // 未读消息数 (2.0.0 E): 只计个人通知未读, 系统公告不计入.
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final st = widget.state;
+    if (!st.backendLoggedIn) return;
+    _loadUnreadCount();
+    setState(() {
+      _bindingLoading = true;
+      _bindingFailed = false;
+    });
+    try {
+      await st.fetchQuota();
+    } catch (_) {
+      // 会员信息拉不到不阻塞绑定卡片.
+    }
+    GameBinding? binding;
+    try {
+      final client = st.api;
+      try {
+        binding = await client.fetchGameBinding();
+      } finally {
+        client.dispose();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _bindingLoading = false;
+          _bindingFailed = true;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _binding = binding;
+      _bindingLoading = false;
+      _bindingFailed = false;
+      _gameData = null;
+      _gameError = false;
+    });
+    if (binding != null) _loadGameData(binding);
+  }
+
+  /// 游戏资料: 复用 AppState.fetchPlayerPage (先读已存的完整查询
+  /// 结果, 不扣次; 无已存结果走轻量调用, 守卫拒绝才回退完整查询).
+  Future<void> _loadGameData(GameBinding binding) async {
+    setState(() {
+      _gameLoading = true;
+      _gameError = false;
+    });
+    try {
+      final data = await widget.state.fetchPlayerPage(
+        PlayerIdentity(
+          puuid: binding.puuid,
+          name: binding.riotName,
+          tag: binding.riotTag,
+        ),
+        binding.affinity,
+        widget.prefs,
+      );
+      if (mounted) {
+        setState(() {
+          _gameData = data;
+          _gameLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _gameLoading = false;
+          _gameError = true;
+        });
+      }
+    }
+  }
+
+  /// 未读消息数: 只读第一页的 unreadCount, 不拉全量列表.
+  /// 失败时保持 0 (不显示红点), 不阻塞绑定卡片.
+  Future<void> _loadUnreadCount() async {
+    try {
+      final client = widget.state.api;
+      final result = await client.fetchNotifications(limit: 1, offset: 0);
+      client.dispose();
+      if (mounted) {
+        setState(() => _unreadCount = result.unreadCount);
+      }
+    } catch (_) {
+      // 保持 0, 不显示红点.
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationsPage(state: widget.state),
+      ),
+    );
+    if (!mounted) return;
+    _loadUnreadCount();
+  }
+
+  String _fmtDateTime(DateTime d) {
+    final s = toShanghai(d);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${s.year}-${two(s.month)}-${two(s.day)} '
+        '${two(s.hour)}:${two(s.minute)}';
+  }
+
+  String _fmtDate(DateTime d) {
+    final s = toShanghai(d);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${s.year}-${two(s.month)}-${two(s.day)}';
+  }
+
+  Future<void> _copyUid() async {
+    final id = widget.state.currentUserId;
+    if (id == null || id.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: id));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(widget.state.t('vipCopied'))),
+    );
+  }
+
+  void _openMyPlayerPage() {
+    final binding = _binding;
+    if (binding == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerPage(
+          state: widget.state,
+          prefs: widget.prefs,
+          identity: PlayerIdentity(
+            puuid: binding.puuid,
+            name: binding.riotName,
+            tag: binding.riotTag,
+          ),
+          region: binding.affinity,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _bind() async {
+    final st = widget.state;
+    if (!st.backendLoggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(st.t('bindRequiresLogin'))),
+      );
+      return;
+    }
+    final ok = await showBindGameAccountDialog(context, st);
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(st.t('bindSuccess'))),
+    );
+    _load();
+  }
+
+  Future<void> _unbind() async {
+    final binding = _binding;
+    if (binding == null) return;
+    final ok =
+        await showUnbindGameAccountDialog(context, widget.state, binding);
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(widget.state.t('unbindSuccess'))),
+    );
+    _load();
+  }
+
+  void _open(Widget page) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => page),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(st.t('profile')),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                tooltip: st.t('refresh'),
+                onPressed: _load,
+              ),
+              // 消息通知铃铛 (2.0.0 E): 有未读显示红点数量, 没未读不显示.
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.notifications_outlined),
+                    tooltip: st.t('notifications'),
+                    onPressed: _openNotifications,
+                  ),
+                  if (_unreadCount > 0)
+                    Positioned(
+                      right: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Colors.red,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _unreadCount > 99 ? '99+' : '$_unreadCount',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w400,
+                              color: Colors.white),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: st.t('settings'),
+                onPressed: () => _open(
+                    SettingsPage(state: st, prefs: widget.prefs)),
+              ),
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppTheme.pagePadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _accountHeader(st),
+                const SizedBox(height: 12),
+                _bindingCard(st),
+                if (_binding != null) ...[
+                  const SizedBox(height: 12),
+                  _gameStatsCard(st),
+                ],
+                const SizedBox(height: 12),
+                _menuCard(st),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _accountHeader(AppState st) {
+    final loggedIn = st.backendLoggedIn;
+    final email = st.currentEmail;
+    final nickname = (email != null && email.contains('@'))
+        ? email.split('@').first
+        : (email ?? st.t('notLoggedIn'));
+    final userId = st.currentUserId;
+    final shortUid = (userId != null && userId.length >= 8)
+        ? userId.substring(0, 8)
+        : (userId ?? '');
+    final membership = st.membershipQuota;
+    final isPro = membership?.isProActive ?? false;
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // 软件头像: 没有软件头像系统, 用默认 V 标志.
+              const CircleAvatar(
+                radius: 32,
+                backgroundColor: AppTheme.primaryYellow,
+                child: Text('V',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w400,
+                        color: AppTheme.bg)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(st.t('profile'),
+                            style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w400)),
+                        const SizedBox(width: 6),
+                        if (loggedIn && isPro)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryYellow,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text('VIP',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w400,
+                                    color: AppTheme.bg)),
+                          )
+                        else if (loggedIn)
+                          Text(st.t('vipFreePlan'),
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(nickname,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w400),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 4),
+                    if (loggedIn)
+                      Row(
+                        children: [
+                          Text(
+                            shortUid.isEmpty
+                                ? st.t('uidLabel')
+                                : '${st.t('uidLabel')}: $shortUid',
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: _copyUid,
+                            child: const Icon(Icons.copy,
+                                size: 14, color: AppTheme.textMuted),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(st.t('mySlogan'),
+              style: const TextStyle(
+                  fontSize: 12, color: AppTheme.textSecondary)),
+          if (!loggedIn) ...[
+            const SizedBox(height: 12),
+            Text(st.t('loginToViewProfile'),
+                style: const TextStyle(
+                    fontSize: 12, color: AppTheme.textSecondary)),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: () => _open(AuthPage(
+                  state: st, prefs: widget.prefs, startRegister: false)),
+              child: Text(st.t('loginNow')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _bindingCard(AppState st) {
+    final binding = _binding;
+    return VCard(
+      child: InkWell(
+        // 已绑定时点整张卡片进自己的 PlayerPage; 未绑定时只由卡片内的
+        // 「绑定游戏账号」按钮触发绑定 (整卡不可点, 避免与按钮重复触发).
+        onTap: _bindingLoading
+            ? null
+            : (binding != null ? _openMyPlayerPage : null),
+        borderRadius: BorderRadius.circular(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(st.t('myGameId'),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w400)),
+                const Spacer(),
+                if (_bindingLoading)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (binding != null)
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle,
+                          size: 16, color: AppTheme.defenseGreen),
+                      const SizedBox(width: 4),
+                      Text(st.t('bound'),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                              color: AppTheme.defenseGreen)),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      const Icon(Icons.circle_outlined,
+                          size: 14, color: AppTheme.textMuted),
+                      const SizedBox(width: 4),
+                      Text(st.t('notBound'),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary)),
+                    ],
+                  ),
+                if (binding != null) ...[
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right,
+                      size: 20, color: AppTheme.textMuted),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_bindingFailed)
+              Text(st.t('bindLoadFailed'),
+                  style: const TextStyle(
+                      fontSize: 12, color: AppTheme.textSecondary))
+            else if (binding != null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(binding.riotId,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w400)),
+                  const SizedBox(height: 4),
+                  Text(binding.affinity.toUpperCase(),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary)),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      onPressed: _unbind,
+                      child: Text(st.t('unbindAccount')),
+                    ),
+                  ),
+                ],
+              )
+            else if (!_bindingLoading)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(st.t('bindHint'),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary)),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: _bind,
+                    child: Text(st.t('bindGameAccount')),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _gameStatsCard(AppState st) {
+    final data = _gameData;
+    final profile = data?.profile;
+    final stats = data?.stats;
+    final tierId = profile?.currentTier;
+    final tierName = (tierId == null || tierId == 0)
+        ? st.t('unranked')
+        : (profile?.currentTierName ?? tierNameFromId(tierId));
+    final rr = profile?.rankingInTier;
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(st.t('gameStats'),
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w400)),
+              const Spacer(),
+              if (data?.dataUpdatedAt != null)
+                Text(
+                  '${st.t('dataUpdatedAt')}: '
+                  '${_fmtDateTime(data!.dataUpdatedAt!)}',
+                  style: const TextStyle(
+                      fontSize: 11, color: AppTheme.textMuted),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_gameLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else if (_gameError)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(st.t('vipLoadFailed'),
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.textSecondary)),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: _binding != null
+                      ? () => _loadGameData(_binding!)
+                      : null,
+                  child: Text(st.t('retry')),
+                ),
+              ],
+            )
+          else if (data == null)
+            Text(st.t('noData'),
+                style: const TextStyle(
+                    fontSize: 12, color: AppTheme.textSecondary))
+          else
+            Column(
+              children: [
+                Row(
+                  children: [
+                    _rankIcon(tierId),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(tierName,
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w400)),
+                          const SizedBox(height: 2),
+                          Text(
+                            rr != null
+                                ? '${st.t('rr')}: $rr'
+                                : st.t('noData'),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                // 对局聚合 (胜率/K-D/ACS/爆头率) 只有拉到对局时才有;
+                // 有段位但暂无对局时段位块照常显示, 聚合区显示暂无数据.
+                if (stats == null || !stats.hasData) ...[
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(st.t('noData'),
+                        style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary)),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      _statCell(
+                          st.t('winRate'),
+                          stats.winRate != null
+                              ? '${(stats.winRate! * 100).toStringAsFixed(1)}%'
+                              : st.t('noData')),
+                      _statCell(
+                          st.t('totalMatches'), '${stats.totalMatches}'),
+                      _statCell(
+                          st.t('kd'),
+                          stats.avgKd != null
+                              ? stats.avgKd!.toStringAsFixed(2)
+                              : st.t('noData')),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _statCell(
+                          st.t('acs'),
+                          stats.avgAcs != null
+                              ? stats.avgAcs!.toStringAsFixed(1)
+                              : st.t('noData')),
+                      _statCell(
+                          st.t('headshotRate'),
+                          stats.headshotPct != null
+                              ? '${stats.headshotPct!.toStringAsFixed(1)}%'
+                              : st.t('noData')),
+                      _statCell(st.t('wins'), '${stats.wins}'),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      st.t('recentMatchesWindow',
+                          params: {'n': '${stats.totalMatches}'}),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textMuted),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 大段位图标 (与 PlayerPage 同一素材: valorant-api.com 竞技段位,
+  /// 失败时回退到文字徽章). 段位 id / 名字走现有 MMR 映射逻辑
+  /// (PlayerProfile.currentTier / currentTierName / tierNameFromId),
+  /// 拿不到显示暂无数据, 不编造.
+  Widget _rankIcon(int? tier) {
+    if (tier == null || tier == 0) {
+      return Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+          color: AppTheme.bgSecondary,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: const Icon(Icons.shield_outlined,
+            size: 28, color: AppTheme.textMuted),
+      );
+    }
+    final url =
+        'https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/$tier/largeicon.png';
+    return Image.network(
+      url,
+      width: 56,
+      height: 56,
+      errorBuilder: (_, __, ___) => Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+          color: AppTheme.bgSecondary,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: const Icon(Icons.shield_outlined,
+            size: 28, color: AppTheme.textMuted),
+      ),
+    );
+  }
+
+  Widget _statCell(String label, String value) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w400)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textSecondary)),
+        ],
+      ),
+    );
+  }
+
+  Widget _menuCard(AppState st) {
+    final membership = st.membershipQuota;
+    final isPro = membership?.isProActive ?? false;
+    return VCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        children: [
+          _menuRow(
+            st,
+            icon: Icons.diamond_outlined,
+            title: st.t('membershipCenter'),
+            trailing: isPro
+                ? _vipStatusText(st, membership)
+                : ElevatedButton(
+                    onPressed: () => _open(
+                        VipPage(state: st, prefs: widget.prefs)),
+                    child: Text(st.t('openNow'),
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w400)),
+                  ),
+            onTap: () =>
+                _open(VipPage(state: st, prefs: widget.prefs)),
+          ),
+          const Divider(height: 1),
+          _menuRow(
+            st,
+            icon: Icons.security_outlined,
+            title: st.t('accountSecurity'),
+            onTap: () => _open(AccountSecurityPage(
+                state: st, prefs: widget.prefs)),
+          ),
+          const Divider(height: 1),
+          _menuRow(
+            st,
+            icon: Icons.visibility_outlined,
+            title: st.t('privacySettings'),
+            onTap: () => _open(PrivacySettingsPage(
+              state: st,
+              prefs: widget.prefs,
+              binding: _binding,
+              onBindingChanged: _load,
+            )),
+          ),
+          const Divider(height: 1),
+          _menuRow(
+            st,
+            icon: Icons.tune_outlined,
+            title: st.t('generalSettings'),
+            onTap: () => _open(
+                SettingsPage(state: st, prefs: widget.prefs)),
+          ),
+          const Divider(height: 1),
+          _menuRow(
+            st,
+            icon: Icons.info_outline,
+            title: st.t('aboutUs'),
+            onTap: () => _open(AboutPage(state: st)),
+          ),
+          const Divider(height: 1),
+          _menuRow(
+            st,
+            icon: Icons.help_outline,
+            title: st.t('helpFeedback'),
+            onTap: () => _open(HelpFeedbackPage(state: st)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 已开通会员的状态文字: 有效期至某年某月某日, 无到期日时显示剩余天数.
+  /// 只用 AppState 现有的会员数据 (membershipQuota), 不另造.
+  Widget _vipStatusText(AppState st, MembershipQuota? m) {
+    final String text;
+    if (m?.expiresAt != null) {
+      text = st.t('vipValidUntil',
+          params: {'date': _fmtDate(m!.expiresAt!)});
+    } else if (m != null && m.daysRemaining > 0) {
+      text = st.t('vipDaysLeft', params: {'n': '${m.daysRemaining}'});
+    } else {
+      text = st.t('vipActiveLabel');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(st.t('vipActiveLabel'),
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: AppTheme.defenseGreen)),
+        const SizedBox(height: 2),
+        Text(text,
+            style: const TextStyle(
+                fontSize: 11, color: AppTheme.textSecondary)),
+      ],
+    );
+  }
+
+  Widget _menuRow(AppState st,
+      {required IconData icon,
+      required String title,
+      Widget? trailing,
+      required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: AppTheme.primaryYellow),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w400)),
+            ),
+            if (trailing != null) ...[
+              trailing,
+              const SizedBox(width: 8),
+            ],
+            const Icon(Icons.chevron_right,
+                size: 20, color: AppTheme.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
