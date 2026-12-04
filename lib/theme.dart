@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// V-TACTICS — 设计 Tokens (BetBoom 风格配色, 见 UI_THEME_DECISION.md)
-/// 主色亮黄 #FBE406 (只用于主按钮), 背景 #0A0A0A, 底导 #0D0D0D,
+/// 主按钮红 #E63329 (v2.0.1 用户决定: 所有可点元素用亮红, 黄色退出
+/// 可点元素), 背景 #0A0A0A, 底导 #0D0D0D,
 /// 卡片 #1D1D1F, 次级灰 #2B2C2D / #303032, 文字白 #FFFFFF.
 /// 底导选中态亮红 #E63329 (用户 2026-12-04 13:41 决定, 图标和文字都红,
 /// 没选中灰色; 不要用深红 #9B1824).
@@ -10,6 +11,10 @@ import 'package:flutter/material.dart';
 class AppTheme {
   static const Color primaryYellow = Color(0xFFFBE406);
   static const Color accentRed = Color(0xFF9B1824);
+  /// 主按钮 / 可点元素亮红 (v2.0.1, 用户 2026-12-05 决定:
+  /// 所有可点控件原来用亮黄的地方一律改亮红; 与底导选中红同值,
+  /// 语义不同, 故另立 token). 黄色只留给非可点点缀.
+  static const Color ctaRed = Color(0xFFE63329);
   /// 底导选中态亮红 (用户 2026-12-04 13:41 决定); 亮黄只留给主按钮.
   static const Color navSelectedRed = Color(0xFFE63329);
   static const Color bg = Color(0xFF0A0A0A);
@@ -36,10 +41,10 @@ class AppTheme {
     return base.copyWith(
       scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(
-        primary: primaryYellow,
+        primary: ctaRed,
         secondary: defenseGreen,
         surface: card,
-        onPrimary: bg,
+        onPrimary: textPrimary,
         onSurface: textPrimary,
       ),
       appBarTheme: const AppBarTheme(
@@ -78,19 +83,25 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(buttonRadius),
-          borderSide: const BorderSide(color: primaryYellow, width: 1.5),
+          borderSide: const BorderSide(color: ctaRed, width: 1.5),
         ),
         hintStyle: const TextStyle(color: textMuted),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryYellow,
-          foregroundColor: bg,
+          backgroundColor: ctaRed,
+          foregroundColor: textPrimary,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(buttonRadius),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         ),
+      ),
+      // v2.0.1: 黄色 "+" 悬浮按钮改红 (FloatingActionButton 默认跟
+      // primaryContainer, 显式定死亮红 + 白字).
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: ctaRed,
+        foregroundColor: textPrimary,
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: bgSecondary,
