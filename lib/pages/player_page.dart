@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
@@ -104,6 +106,17 @@ class _PlayerPageState extends State<PlayerPage> {
   LifetimeSummary? _lifetime;
   bool _loading = true;
   HenrikException? _error;
+  // v2.0.1: 后台补全数据状态 (轻量路径数据不全时自动做一次完整查询).
+  bool _completing = false;
+  String? _completeError;
+  bool _completeAttempted = false;
+  // v2.0.1: 补全被免费次数用完挡住时为 true — 横幅只提示, 不给重试按钮.
+  bool _completeBlocked = false;
+  // v2.0.1: 刷新状态 — 有旧数据时刷新不清空页面, 只在顶部显示进度.
+  bool _refreshing = false;
+  String? _refreshError;
+  // 最近一次成功加载的整页数据 (补全重试用).
+  PlayerPageData? _lastData;
   // Phase 5 (截图问题 6): 本页历史「加载更多」状态 (size 20 -> 50).
   bool _matchesHasMore = true;
   bool _matchesLoadingMore = false;
@@ -122,20 +135,29 @@ class _PlayerPageState extends State<PlayerPage> {
       _cacheStale = snapshot.cacheStale;
       _lifetime = snapshot.lifetime;
       _loading = false;
+      _lastData = snapshot;
+      // v2.0.1: 带快照进来也一样 — 轻量快照数据不全就后台补全.
+      _maybeComplete(snapshot);
     } else {
       _load();
     }
   }
 
   /// 本页加载: 只写本页字段, 不碰共享 AppState 的档案.
+  /// v2.0.1: 45 秒超时 (超时进错误页 + 重试, 不无限转圈); 成功后若是
+  /// 轻量数据且关键字段缺失, 后台自动补全一次完整查询.
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
+      _completeAttempted = false;
+      _completeError = null;
+      _refreshError = null;
     });
     try {
       final data = await widget.state
-          .fetchPlayerPage(widget.identity, _region, widget.prefs);
+          .fetchPlayerPage(widget.identity, _region, widget.prefs)
+          .timeout(const Duration(seconds: 45));
       if (!mounted) return;
       setState(() {
         _profile = data.profile;
@@ -145,9 +167,18 @@ class _PlayerPageState extends State<PlayerPage> {
         _cacheStale = data.cacheStale;
         _lifetime = data.lifetime;
         _loading = false;
+        _lastData = data;
         // 新一批数据进来, 加载更多重新开放 (到顶后由 _loadMoreMatches 关).
         _matchesHasMore = true;
         _matchesLoadingMore = false;
+      });
+      _maybeComplete(data);
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _error = HenrikException(
+            HenrikErrorKind.timeout, widget.state.t('errTimeoutDesc'));
+        _loading = false;
       });
     } on HenrikException catch (e) {
       if (!mounted) return;
@@ -168,14 +199,25 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// 本页刷新: 读已完成结果 (不扣次), 无已完成结果时回退新查询.
+  /// v2.0.1: 有旧数据时刷新不清空页面 — 旧数据继续显示, 顶部只显示
+  /// 一条细进度条; 30 秒超时 + 失败原因 + 重试 (横幅, 不丢旧数据).
+  /// 无旧数据时 (首开) 仍走整页骨架 + 错误页.
   Future<void> _refresh() async {
+    if (_loading || _refreshing) return;
+    final hasData = _profile != null;
     setState(() {
-      _loading = true;
+      if (hasData) {
+        _refreshing = true;
+      } else {
+        _loading = true;
+      }
       _error = null;
+      _refreshError = null;
     });
     try {
       final data = await widget.state
-          .refreshPlayerPage(widget.identity, _region, widget.prefs);
+          .refreshPlayerPage(widget.identity, _region, widget.prefs)
+          .timeout(const Duration(seconds: 30));
       if (!mounted) return;
       setState(() {
         _profile = data.profile;
@@ -185,22 +227,183 @@ class _PlayerPageState extends State<PlayerPage> {
         _cacheStale = data.cacheStale;
         _lifetime = data.lifetime;
         _loading = false;
+        _refreshing = false;
+        _lastData = data;
+      });
+      _maybeComplete(data);
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+        if (hasData) {
+          _refreshError = widget.state.t('refreshTimeout');
+        } else {
+          _error = HenrikException(
+              HenrikErrorKind.timeout, widget.state.t('errTimeoutDesc'));
+        }
       });
     } on HenrikException catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e;
         _loading = false;
+        _refreshing = false;
+        if (hasData) {
+          _refreshError = e.message;
+        } else {
+          _error = e;
+        }
       });
     } catch (e) {
       // v1.4.6: 同 _load, 非 Henrik 异常也进错误态.
       if (!mounted) return;
       setState(() {
-        _error = HenrikException(
-            HenrikErrorKind.server, widget.state.t('parseError'));
         _loading = false;
+        _refreshing = false;
+        if (hasData) {
+          _refreshError = widget.state.t('parseError');
+        } else {
+          _error = HenrikException(
+              HenrikErrorKind.server, widget.state.t('parseError'));
+        }
       });
     }
+  }
+
+  /// 后台补全 (v2.0.1): 轻量路径来的数据缺 ACS / 胜率 / 场均 ADR
+  /// 时自动做一次完整查询, 顶部显示「正在补全数据…」横幅, 不清空页面.
+  /// 免费账号会扣 1 次 (横幅里写明), 次数用完时不触发; PRO 不限次.
+  /// 失败时横幅显示真实原因 + 重试按钮. 每次打开页面最多自动触发一次.
+  Future<void> _maybeComplete(PlayerPageData data) async {
+    if (!mounted || _completeAttempted || !data.needsCompletion) return;
+    _completeAttempted = true;
+    final st = widget.state;
+    if (st.quotaPlan != 'pro' &&
+        st.quotaRemaining != null &&
+        st.quotaRemaining! <= 0) {
+      if (mounted) {
+        setState(() {
+          _completeError = st.t('quotaExhausted');
+          _completeBlocked = true;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _completing = true;
+      _completeError = null;
+      _completeBlocked = false;
+    });
+    try {
+      final fresh = await st
+          .completePlayerPage(widget.identity, _region, widget.prefs)
+          .timeout(const Duration(seconds: 45));
+      if (!mounted) return;
+      setState(() {
+        _profile = fresh.profile;
+        _matches = fresh.matches;
+        _stats = fresh.stats;
+        _dataUpdatedAt = fresh.dataUpdatedAt;
+        _cacheStale = fresh.cacheStale;
+        _lifetime = fresh.lifetime;
+        _completing = false;
+        _lastData = fresh;
+        _matchesHasMore = true;
+        _matchesLoadingMore = false;
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _completing = false;
+        _completeError = st.t('refreshTimeout');
+      });
+    } on HenrikException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _completing = false;
+        _completeError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _completing = false;
+        _completeError = st.t('parseError');
+      });
+    }
+  }
+
+  /// 补全失败后点重试: 允许再自动触发一次.
+  void _retryComplete() {
+    final data = _lastData;
+    if (data == null ||
+        _completing ||
+        _completeBlocked ||
+        _completeError == null) {
+      return;
+    }
+    _completeAttempted = false;
+    _maybeComplete(data);
+  }
+
+  /// v2.0.1: 补全/刷新状态横幅 — 正在补全时显示进度 + 扣次说明
+  /// (免费账号), 失败时显示真实原因 + 重试按钮; 无状态时不占高度.
+  Widget _statusBanner(AppState st) {
+    if (_completing) {
+      final isPro = st.quotaPlan == 'pro';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: VCard(
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  isPro ? st.t('completingData') : st.t('completingDataCost'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final error = _completeError ?? _refreshError;
+    if (error == null) return const SizedBox.shrink();
+    final isCompleteError = _completeError != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: VCard(
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline,
+                size: 18, color: AppTheme.lossRed),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                error,
+                style: const TextStyle(fontSize: 13, color: AppTheme.lossRed),
+              ),
+            ),
+            if (!(_completeBlocked && isCompleteError)) ...[
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: isCompleteError ? _retryComplete : _refresh,
+                child: Text(
+                  st.t('retry'),
+                  style: const TextStyle(
+                      fontSize: 13, color: AppTheme.ctaRed),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   /// 本页历史「加载更多」 (v1.4.11, v4 分页): 从已载入场次数起取
@@ -320,7 +523,7 @@ class _PlayerPageState extends State<PlayerPage> {
             // 后端没有已完成结果时回退为一次新查询 (扣 1 次).
             icon: const Icon(Icons.refresh),
             tooltip: st.t('retry'),
-            onPressed: _loading ? null : _refresh,
+            onPressed: (_loading || _refreshing) ? null : _refresh,
           ),
         ],
       ),
@@ -358,6 +561,14 @@ class _PlayerPageState extends State<PlayerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // v2.0.1: 刷新进度条 + 补全/刷新状态横幅 (有旧数据时
+                    // 刷新和补全都不清空页面, 状态只显示在这里).
+                    if (_refreshing)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: LinearProgressIndicator(),
+                      ),
+                    _statusBanner(st),
                     // 头像 + 昵称突出
                     VCard(
                       accentTop: true,
@@ -640,90 +851,6 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     if (profile.seasons.isNotEmpty)
                       const SizedBox(height: 12),
-                    // Phase 3: RR 变化记录 — 从本次查询起累积 (见 rr_history),
-                    // 每行: 日期 + 当前 RR + 较上一场变化; 无记录时显示暂无数据.
-                    VCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            st.t('rrHistory'),
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            st.t('rrHistoryNote'),
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.textMuted),
-                          ),
-                          const SizedBox(height: 8),
-                          Builder(builder: (_) {
-                            final entries =
-                                st.rrHistoryFor(profile.puuid);
-                            if (entries.isEmpty) {
-                              return Text(
-                                st.t('noData'),
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppTheme.textSecondary),
-                              );
-                            }
-                            final shown = entries.length > 10
-                                ? entries.sublist(entries.length - 10)
-                                : entries;
-                            return Column(
-                              children: shown.reversed.map((e) {
-                                final change = e.mmrChange;
-                                final changeText = change == null
-                                    ? '—'
-                                    : change > 0
-                                        ? '+$change'
-                                        : '$change';
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      vertical: 3),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 96,
-                                        child: Text(
-                                          _fmtDate(e.recordedAt, st.locale),
-                                          style: AppTheme.num(12),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Text(
-                                          e.rr != null
-                                              ? '${e.rr} RR'
-                                              : st.t('noData'),
-                                          style: AppTheme.num(13),
-                                        ),
-                                      ),
-                                      Text(
-                                        changeText,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w400,
-                                          color: change == null
-                                              ? AppTheme.textMuted
-                                              : change > 0
-                                                  ? AppTheme.winGreen
-                                                  : AppTheme.lossRed,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            );
-                          }),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     // 最近活跃 + 实时状态 (严格区分, 不伪造)
                     VCard(
                       child: Column(
