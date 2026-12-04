@@ -17,6 +17,8 @@ import '../services/proxy_probe.dart';
 import '../services/rr_history.dart';
 import '../services/season_table.dart';
 import '../services/system_proxy.dart';
+import '../services/tactics_api.dart';
+import '../services/tactics_assets.dart';
 import '../services/update_checker.dart';
 import '../services/valorant_assets.dart';
 
@@ -34,6 +36,7 @@ class AppState extends ChangeNotifier {
   static const String _kBackendToken = 'backend_user_token';
   static const String _kBackendRefreshToken = 'backend_refresh_token';
   static const String _kBackendEmail = 'backend_user_email';
+  static const String _kBackendUserId = 'backend_user_id';
   static const String _kRecent = 'recent_searches';
   static const String _kSaveRecent = 'save_recent';
   static const String _kRrHistory = 'rr_history_v1';
@@ -102,6 +105,10 @@ class AppState extends ChangeNotifier {
   /// 当前登录账号邮箱 (仅存本机, 用于个人中心展示与改邮箱流程).
   String? currentEmail;
 
+  /// 当前登录账号的用户 id (仅存本机, 登录返回的 user.id; 我的页
+  /// UID 只显示前 8 位, 复制时复制完整 id. 未登录时为 null).
+  String? currentUserId;
+
   /// 设备头缓存 (首次解析后复用; 登录/注册前 await ensureDeviceHeaders).
   Map<String, String>? _deviceHeadersCache;
 
@@ -159,6 +166,8 @@ class AppState extends ChangeNotifier {
     backendToken = null;
     refreshToken = null;
     currentEmail = null;
+    currentUserId = null;
+    membershipQuota = null;
     if (_prefs != null) await _save(_prefs!);
     notifyListeners();
   }
@@ -186,6 +195,19 @@ class AppState extends ChangeNotifier {
         onRefreshToken: _refreshAccessToken,
       );
 
+  /// 战术地图 API (后端 /api/v1/tactics, 2.0.0 D).
+  /// 401 时自动刷新 Token 重试一次 (与 authApi 同一回调).
+  TacticsApi get tacticsApi => TacticsApi(
+        backendBaseUrl: effectiveBackendBaseUrl ?? '',
+        tokenProvider: () => backendToken,
+        onRefreshToken: _refreshAccessToken,
+        client: testHttpClient,
+      );
+
+  /// 战术地图素材 (valorant-api.com 小地图/callouts/特工技能, 与
+  /// ValorantAssets 同源同缓存策略, 战术模块专用实例).
+  final TacticsAssets tacticsAssets = TacticsAssets();
+
   bool get useBackend => effectiveBackendBaseUrl != null;
   bool get backendLoggedIn =>
       backendToken != null && backendToken!.trim().isNotEmpty;
@@ -211,6 +233,11 @@ class AppState extends ChangeNotifier {
   /// 供删除走 DELETE /me/follows/{id} 与轻量档案按关注赛区拉取用.
   final Map<String, Follow> followRows = {};
 
+  /// 收藏的 Riot ID (小写索引, H1 2.0.0): 以后端 follows.is_favorite
+  /// 为准 (启动/登录同步), 本机 SharedPreferences 只做离线缓存.
+  /// 换机登录后收藏仍在, 不再是本机标记.
+  final Set<String> favoriteRiotIds = {};
+
   // 当前查询结果 (全部来自真实 API; 未查询时为 null -> 空状态/骨架屏).
   PlayerProfile? profile;
   List<MatchSummary> matches = [];
@@ -218,6 +245,10 @@ class AppState extends ChangeNotifier {
   /// 当前档案数据的更新时间 (v1.4.6): 后端 completed_lookups.updated_at
   /// (数据实际拉取时间); 档案页与对局页显示, null 时不显示该行.
   DateTime? dataUpdatedAt;
+  /// H2 (2.0.0): 当前档案的后端缓存是否超过 6 小时 TTL.
+  bool dataCacheStale = false;
+  /// H2 (2.0.0): 当前档案的生涯累积摘要 (后端自首次查询起累积).
+  LifetimeSummary? lifetimeSummary;
   bool isLoading = false;
   /// Phase 5: 完整查询进行中标志 — searchPlayer / refreshPlayer 的
   /// 重入守卫共用 (isLoading 是界面状态, 不能当守卫用: refreshPlayer
@@ -227,6 +258,12 @@ class AppState extends ChangeNotifier {
   String? lastQueryRiotId;
 
   /// 后端返回的会员次数 (v1.2 只有后端模式).
+  /// 后端返回的完整会员信息 (GET /api/v1/users/me/membership):
+  /// plan / 到期日 / 剩余天数 / 暂停状态. 我的页会员中心行与 VIP 页
+  /// 共用这一份, 客户端只显示服务端返回的值, 不自己算过期.
+  /// fetchQuota() 与每次完整查询的 _applyQuota() 都会更新它.
+  MembershipQuota? membershipQuota;
+
   /// 免费: quotaRemaining 为今日还可查询的完整查询次数 (每天 5 次,
   /// 北京时间 00:00 重置); PRO: quotaRemaining 为 null (不限次).
   /// 次数由后端统一计算, 客户端只显示, 不自己算.
@@ -241,6 +278,7 @@ class AppState extends ChangeNotifier {
     try {
       final q = await client.fetchMembership();
       if (q != null) {
+        membershipQuota = q;
         quotaRemaining = q.remaining;
         quotaTotal = q.total;
         quotaPlan = q.plan;
@@ -309,10 +347,15 @@ class AppState extends ChangeNotifier {
     backendToken = prefs.getString(_kBackendToken);
     refreshToken = prefs.getString(_kBackendRefreshToken);
     currentEmail = prefs.getString(_kBackendEmail);
+    currentUserId = prefs.getString(_kBackendUserId);
     saveRecent = prefs.getBool(_kSaveRecent) ?? true;
     recentSearches =
         prefs.getStringList(_kRecent) ?? <String>[];
     friends = FriendsStore.load(prefs);
+    favoriteRiotIds
+      ..clear()
+      ..addAll(FriendsStore.loadFavorites(prefs)
+          .map((e) => e.toLowerCase()));
     rrHistory = RrHistoryEntry.decodeList(prefs.getString(_kRrHistory));
     // 特工/地图图片预热 (读本地缓存, 不阻塞; 联网失败静默回退占位).
     unawaited(valorantAssets.warmUp(prefs));
@@ -371,6 +414,11 @@ class AppState extends ChangeNotifier {
       await prefs.remove(_kBackendEmail);
     } else {
       await prefs.setString(_kBackendEmail, currentEmail!);
+    }
+    if (currentUserId == null) {
+      await prefs.remove(_kBackendUserId);
+    } else {
+      await prefs.setString(_kBackendUserId, currentUserId!);
     }
   }
 
@@ -587,6 +635,7 @@ class AppState extends ChangeNotifier {
       backendToken = result.accessToken;
       refreshToken = result.refreshToken;
       currentEmail = result.email ?? email.trim();
+      currentUserId = result.userId;
       await _save(prefs);
       notifyListeners();
       // 登录后同步关注 (后端为准; 失败静默保留本机缓存).
@@ -623,6 +672,8 @@ class AppState extends ChangeNotifier {
     backendToken = null;
     refreshToken = null;
     currentEmail = null;
+    currentUserId = null;
+    membershipQuota = null;
     await _save(prefs);
     notifyListeners();
   }
@@ -651,6 +702,8 @@ class AppState extends ChangeNotifier {
         backendToken = null;
         refreshToken = null;
         currentEmail = null;
+        currentUserId = null;
+        membershipQuota = null;
         await _save(prefs);
         notifyListeners();
       }
@@ -713,6 +766,74 @@ class AppState extends ChangeNotifier {
       currentEmail = newEmail.trim();
       await _save(prefs);
       notifyListeners();
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 登录态改密码 (H1 2.0.0): POST /api/v1/me/change-password.
+  /// 成功后其他设备会话被撤销, 当前会话保留. 旧 Token 无 sid 的
+  /// 极少数情况 currentSessionRevoked=true, 调用方据此本地退出.
+  Future<({int otherSessionsRevoked, bool currentSessionRevoked})>
+      changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String newPasswordConfirm,
+  }) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      return await api.changePassword(backendToken!,
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+          newPasswordConfirm: newPasswordConfirm);
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 删除账号及全部数据 (H1 2.0.0): DELETE /api/v1/me/account.
+  /// 成功后清本地全部登录态与本机关注/收藏缓存 (服务端数据已删,
+  /// 调用方回到未登录界面).
+  Future<void> deleteAccount(
+      String password, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const AuthException('NO_BACKEND', 'Backend login required');
+    }
+    final api = authApi;
+    try {
+      await api.deleteAccount(backendToken!, password);
+    } finally {
+      api.dispose();
+    }
+    backendToken = null;
+    refreshToken = null;
+    currentEmail = null;
+    currentUserId = null;
+    membershipQuota = null;
+    friends = [];
+    followRows.clear();
+    favoriteRiotIds.clear();
+    await FriendsStore.save(prefs, []);
+    await FriendsStore.saveFavorites(prefs, []);
+    await _save(prefs);
+    notifyListeners();
+  }
+
+  /// 查询记录 (H1 2.0.0): GET /api/v1/me/query-history, 分页.
+  /// 未登录时返回空结果 (页面显示暂无数据, 不编造).
+  Future<QueryHistoryResult> fetchQueryHistory(
+      {int limit = 20, int offset = 0}) async {
+    if (!useBackend || !backendLoggedIn) {
+      return const QueryHistoryResult(
+          items: [], total: 0, limit: 20, offset: 0);
+    }
+    final api = authApi;
+    try {
+      return await api.fetchQueryHistory(backendToken!,
+          limit: limit, offset: offset);
     } finally {
       api.dispose();
     }
@@ -784,7 +905,7 @@ class AppState extends ChangeNotifier {
     lastError = null;
     lastQueryRiotId = null;
     lastNetDiag = null;
-    // 好友轻量档案缓存一并清除 (下次刷新重新拉取).
+    // 关注轻量档案缓存一并清除 (下次刷新重新拉取).
     _lightProfileCache.clear();
     _lightProfileCachedAt.clear();
     notifyListeners();
@@ -978,9 +1099,46 @@ class AppState extends ChangeNotifier {
       }
     }
     followRows.remove(riotId.trim().toLowerCase());
+    favoriteRiotIds.remove(riotId.trim().toLowerCase());
     friends = FriendsStore.remove(friends, riotId);
     await FriendsStore.save(prefs, friends);
+    await FriendsStore.saveFavorites(prefs, favoriteRiotIds.toList());
     notifyListeners();
+  }
+
+  /// 收藏 / 取消收藏 (H1 2.0.0): 有后端行时走 PATCH /me/follows/:id/favorite,
+  /// 成功才改本机态; 未登录或无后端行时只改本机缓存 (下次同步以后端为准).
+  /// 后端失败时不改本机态, 界面如实保持原样. 返回新的收藏状态.
+  Future<bool> toggleFavorite(String riotId, SharedPreferences prefs) async {
+    final lower = riotId.trim().toLowerCase();
+    final next = !favoriteRiotIds.contains(lower);
+    final row = followRows[lower];
+    if (useBackend && backendLoggedIn && row != null) {
+      final client = api;
+      try {
+        final updated = await client.setFavorite(row.id, next);
+        if (updated == null) {
+          favoriteRiotIds.remove(lower);
+        } else if (updated.isFavorite) {
+          favoriteRiotIds.add(lower);
+        } else {
+          favoriteRiotIds.remove(lower);
+        }
+      } catch (_) {
+        return favoriteRiotIds.contains(lower);
+      } finally {
+        client.dispose();
+      }
+    } else {
+      if (next) {
+        favoriteRiotIds.add(lower);
+      } else {
+        favoriteRiotIds.remove(lower);
+      }
+    }
+    await FriendsStore.saveFavorites(prefs, favoriteRiotIds.toList());
+    notifyListeners();
+    return favoriteRiotIds.contains(lower);
   }
 
   /// 从后端同步关注 (启动/登录时调用, 尽力而为, 失败返回 false).
@@ -1015,8 +1173,17 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addEntries(
             rows.map((f) => MapEntry(f.riotId.toLowerCase(), f)));
+      // H1: 收藏随关注一起从后端同步 (is_favorite), 本机缓存同步更新.
+      final favoriteIds =
+          rows.where((f) => f.isFavorite).map((f) => f.riotId).toList();
+      favoriteRiotIds
+        ..clear()
+        ..addAll(favoriteIds.map((e) => e.toLowerCase()));
       final saved = _prefs;
-      if (saved != null) await FriendsStore.save(saved, friends);
+      if (saved != null) {
+        await FriendsStore.save(saved, friends);
+        await FriendsStore.saveFavorites(saved, favoriteIds);
+      }
       notifyListeners();
       return true;
     } catch (_) {
@@ -1035,14 +1202,14 @@ class AppState extends ChangeNotifier {
   DateTime? lightProfileCachedAt(String riotId) =>
       _lightProfileCachedAt[_lightCacheKey(riotId)];
 
-  /// 轻量档案缓存 (v1.4.5): 好友刷新缓存 + 错峰.
-  /// 10 个好友 × 每次 3 次附属调用 ≈ 30 次请求, 已触免费 Key
+  /// 轻量档案缓存 (v1.4.5): 关注刷新缓存 + 错峰.
+  /// 10 个关注 × 每次 3 次附属调用 ≈ 30 次请求, 已触免费 Key
   /// 30 req/min 上限. 缓存为进程内内存缓存, TTL 10 分钟:
   /// 窗口内重复刷新直接复用, 不再发请求; 只缓存成功结果,
   /// 失败不缓存 (下次刷新可重试). key 为小写 Riot ID.
   static const Duration lightProfileCacheTtl = Duration(minutes: 10);
 
-  /// 好友逐个刷新时间隔 (v1.4.5): 只有真实发了网络请求才停顿,
+  /// 关注逐个刷新时间隔 (v1.4.5): 只有真实发了网络请求才停顿,
   /// 缓存命中不等待; 避免 10 人并行突发冲爆限流.
   static const Duration friendsRefreshGap = Duration(milliseconds: 400);
 
@@ -1050,7 +1217,7 @@ class AppState extends ChangeNotifier {
   final Map<String, DateTime> _lightProfileCachedAt = {};
   final Map<String, Future<LightProfileResult?>> _lightProfileInFlight = {};
 
-  /// 好友逐个刷新进行中 (行逐个填入, 刷新按钮期间禁用).
+  /// 关注逐个刷新进行中 (行逐个填入, 刷新按钮期间禁用).
   bool friendsRefreshing = false;
 
   String _lightCacheKey(String riotId) => riotId.trim().toLowerCase();
@@ -1064,12 +1231,12 @@ class AppState extends ChangeNotifier {
     return _lightProfileCache[key];
   }
 
-  /// 某好友的轻量档案是否正在请求中 (行显示加载态用).
+  /// 某关注的轻量档案是否正在请求中 (行显示加载态用).
   bool isLightProfileLoading(String riotId) =>
       _lightProfileInFlight.containsKey(_lightCacheKey(riotId));
 
   /// 轻量档案 (v1.4.4): account + MMR v2 + matches, 走附属 /query
-  /// 调用, 不扣完整查询次数, 也不改当前档案 (好友行刷新用).
+  /// 调用, 不扣完整查询次数, 也不改当前档案 (关注行刷新用).
   /// v1.4.5: 先读 10 分钟内存缓存, 命中直接返回不发请求; 未命中时
   /// 同一 Riot ID 的并发调用共用同一个在途 Future, 不重复发请求.
   /// 失败 (含后端守卫 403: 该玩家未出现在请求者的已完成查询里)
@@ -1120,10 +1287,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 好友逐个刷新 (v1.4.5): 顺序一个一个拉, 不并行突发;
+  /// 关注逐个刷新 (v1.4.5): 顺序一个一个拉, 不并行突发;
   /// 每拉完一人立即 notifyListeners, 行逐个填入;
   /// 只有真实发了网络请求才停顿 friendsRefreshGap,
-  /// 缓存命中的好友不等待也不发请求. 刷新进行中再次调用直接返回.
+  /// 缓存命中的关注不等待也不发请求. 刷新进行中再次调用直接返回.
   Future<void> refreshFriendsSequentially(List<String> riotIds,
       {Duration gap = friendsRefreshGap}) async {
     if (friendsRefreshing) return;
@@ -1147,7 +1314,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 仅测试用: 把某好友的缓存记为已过期, 供 TTL 失效测试使用.
+  /// 仅测试用: 把某关注的缓存记为已过期, 供 TTL 失效测试使用.
   @visibleForTesting
   void expireLightProfileCacheForTest(String riotId) {
     final key = _lightCacheKey(riotId);
@@ -1159,9 +1326,22 @@ class AppState extends ChangeNotifier {
 
   void _applyQuota(MembershipQuota? quota) {
     if (quota == null) return;
+    membershipQuota = quota;
     quotaRemaining = quota.remaining;
     quotaTotal = quota.total;
     quotaPlan = quota.plan;
+  }
+
+  /// H2 (2.0.0): 取生涯累积摘要, best-effort: 失败 (未登录/无数据/
+  /// 网络错) 返回 null, 绝不阻塞玩家页, 页面显示"暂无数据".
+  Future<LifetimeSummary?> _fetchLifetimeBestEffort(
+      HenrikApi client, String puuid) async {
+    if (puuid.isEmpty) return null;
+    try {
+      return await client.getLifetime(puuid);
+    } catch (_) {
+      return null;
+    }
   }
 
   PlayerPageData _toPageData(LightProfileResult r, String riotId,
@@ -1211,6 +1391,8 @@ class AppState extends ChangeNotifier {
           matches: stored.matches,
           stats: _aggregate(stored.matches),
           dataUpdatedAt: stored.updatedAt,
+          cacheStale: stored.cacheStale,
+          lifetime: await _fetchLifetimeBestEffort(client, stored.profile.puuid),
         );
       } on HenrikException catch (e) {
         if (e.kind != HenrikErrorKind.notFound) rethrow;
@@ -1245,6 +1427,8 @@ class AppState extends ChangeNotifier {
           matches: result.matches,
           stats: _aggregate(result.matches),
           dataUpdatedAt: result.updatedAt,
+          cacheStale: result.cacheStale,
+          lifetime: await _fetchLifetimeBestEffort(client, result.profile.puuid),
         );
       }
     } finally {
@@ -1277,6 +1461,8 @@ class AppState extends ChangeNotifier {
         matches: result.matches,
         stats: _aggregate(result.matches),
         dataUpdatedAt: result.updatedAt,
+        cacheStale: result.cacheStale,
+        lifetime: await _fetchLifetimeBestEffort(client, result.profile.puuid),
       );
     } on HenrikException catch (e) {
       // 404 (后端无已完成结果) 时回退为一次新查询; 其余错误直接抛出.
@@ -1348,6 +1534,8 @@ class AppState extends ChangeNotifier {
       matches = result.matches;
       stats = _aggregate(result.matches);
       dataUpdatedAt = result.updatedAt;
+      dataCacheStale = result.cacheStale;
+      lifetimeSummary = await _fetchLifetimeBestEffort(client, result.profile.puuid);
       _resetMatchesPaging();
       await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
@@ -1410,6 +1598,8 @@ class AppState extends ChangeNotifier {
       matches = result.matches;
       stats = _aggregate(result.matches);
       dataUpdatedAt = result.updatedAt;
+      dataCacheStale = result.cacheStale;
+      lifetimeSummary = await _fetchLifetimeBestEffort(client, result.profile.puuid);
       _resetMatchesPaging();
       await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
@@ -1458,11 +1648,17 @@ class AppState extends ChangeNotifier {
     var adrMatchCount = 0;
     final kdTrend = <double>[];
     final acsTrend = <double>[];
+    final adrTrend = <double>[];
     final form = <bool>[];
     final mapWins = <String, int>{};
     final mapTotal = <String, int>{};
+    final mapKills = <String, int>{};
+    final mapDeaths = <String, int>{};
     final agentCount = <String, int>{};
     final agentWins = <String, int>{};
+    final agentDecided = <String, int>{};
+    final agentKills = <String, int>{};
+    final agentDeaths = <String, int>{};
     // v1.4.6: 总爆头率按真实命中数加权 (Σhead / Σ(head+body+leg)),
     // 不再对每场百分比取算术平均; 没有完整命中数据的场次不计入,
     // 全部缺失时为 null (暂无数据).
@@ -1495,14 +1691,27 @@ class AppState extends ChangeNotifier {
         acsTrend.add(m.acs!.toDouble());
       }
       if (m.kdRatio != null) kdTrend.add(m.kdRatio!);
+      if (m.adr != null) adrTrend.add(m.adr!);
       if (m.mapName != null) {
         mapTotal[m.mapName!] = (mapTotal[m.mapName!] ?? 0) + 1;
+        mapKills[m.mapName!] =
+            (mapKills[m.mapName!] ?? 0) + (m.kills ?? 0);
+        mapDeaths[m.mapName!] =
+            (mapDeaths[m.mapName!] ?? 0) + (m.deaths ?? 0);
         if (m.won == true) {
           mapWins[m.mapName!] = (mapWins[m.mapName!] ?? 0) + 1;
         }
       }
       if (m.agentName != null) {
         agentCount[m.agentName!] = (agentCount[m.agentName!] ?? 0) + 1;
+        agentKills[m.agentName!] =
+            (agentKills[m.agentName!] ?? 0) + (m.kills ?? 0);
+        agentDeaths[m.agentName!] =
+            (agentDeaths[m.agentName!] ?? 0) + (m.deaths ?? 0);
+        if (m.won != null && m.isTeamMode) {
+          agentDecided[m.agentName!] =
+              (agentDecided[m.agentName!] ?? 0) + 1;
+        }
         if (m.won == true) {
           agentWins[m.agentName!] = (agentWins[m.agentName!] ?? 0) + 1;
         }
@@ -1520,9 +1729,28 @@ class AppState extends ChangeNotifier {
     mapTotal.forEach((map, total) {
       mapWinRate[map] = (mapWins[map] ?? 0) / total;
     });
+    // 每地图 K/D: 死亡为 0 时不编数字 (无 K/D, 界面显示暂无数据).
+    final mapKd = <String, double>{};
+    mapTotal.forEach((map, _) {
+      final d = mapDeaths[map] ?? 0;
+      if (d > 0) mapKd[map] = (mapKills[map] ?? 0) / d;
+    });
     final agentUsage = <String, double>{};
     agentCount.forEach((agent, count) {
       agentUsage[agent] = count / list.length;
+    });
+    // 每特工胜率: 胜场 / 有胜负场次 (与总胜率同一口径; 无有胜负场次
+    // 时该特工无胜率, 界面显示暂无数据). K/D 同地图口径, 死亡为 0
+    // 时无 K/D.
+    final agentWinRate = <String, double>{};
+    agentCount.forEach((agent, _) {
+      final decided = agentDecided[agent] ?? 0;
+      if (decided > 0) agentWinRate[agent] = (agentWins[agent] ?? 0) / decided;
+    });
+    final agentKd = <String, double>{};
+    agentCount.forEach((agent, _) {
+      final d = agentDeaths[agent] ?? 0;
+      if (d > 0) agentKd[agent] = (agentKills[agent] ?? 0) / d;
     });
     // 胜率 = 胜 / 有胜负的场次 (平局与非队伍模式不计入分母); 无胜负场次时为 null.
     final decided = wins + losses;
@@ -1530,12 +1758,17 @@ class AppState extends ChangeNotifier {
     return PlayerStats(
       kdTrend: kdTrend.reversed.toList(),
       acsTrend: acsTrend.reversed.toList(),
+      adrTrend: adrTrend.reversed.toList(),
       recentForm: form.take(10).toList(),
       mapWinRate: mapWinRate,
       mapMatches: mapTotal,
+      mapKd: mapKd,
+      mapWins: mapWins,
       agentUsage: agentUsage,
       agentMatches: agentCount,
       agentWins: agentWins,
+      agentWinRate: agentWinRate,
+      agentKd: agentKd,
       winRate: decided > 0 ? wins / decided : null,
       totalMatches: list.length,
       wins: wins,
@@ -1559,7 +1792,7 @@ class AppState extends ChangeNotifier {
   /// v1.4.8 (跳转链路修复): 「本人」不再强制取共享档案 — 调用方
   /// (PlayerPage / HistoryPage) 可传入该页玩家的 name/tag; 不传时
   /// 回退共享档案; 两者都没有时不标记任何人为本人, 但详情照常
-  /// 返回 (之前共享档案为空会直接抛 No profile loaded, 从好友/
+  /// 返回 (之前共享档案为空会直接抛 No profile loaded, 从关注/
   /// 对手个人页点进比赛必报错).
   Future<MatchDetail> fetchMatchDetail(String matchId,
       {String? currentName, String? currentTag}) async {
