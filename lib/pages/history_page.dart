@@ -634,9 +634,9 @@ class _HistoryPageState extends State<HistoryPage> {
                                 icon: const Icon(Icons.scoreboard, size: 16),
                                 label: Text(st.t('matchDetail')),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppTheme.primaryYellow,
+                                  foregroundColor: AppTheme.ctaRed,
                                   side: const BorderSide(
-                                      color: AppTheme.primaryYellow),
+                                      color: AppTheme.ctaRed),
                                 ),
                               ),
                             ),
