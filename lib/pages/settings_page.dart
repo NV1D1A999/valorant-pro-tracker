@@ -55,7 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 VCard(
                   child: ExpansionTile(
                     leading: const Icon(Icons.language,
-                        size: 18, color: AppTheme.primaryYellow),
+                        size: 18, color: AppTheme.ctaRed),
                     title: Text(st.t('language'),
                         style: const TextStyle(
                             fontSize: 15, fontWeight: FontWeight.w400)),
@@ -85,7 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             style: const TextStyle(
                                 color: AppTheme.textSecondary,
                                 fontSize: 12)),
-                        activeColor: AppTheme.primaryYellow,
+                        activeColor: AppTheme.ctaRed,
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                       );
@@ -111,13 +111,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         height: 40,
                         decoration: BoxDecoration(
                           color:
-                              AppTheme.primaryYellow.withOpacity(0.15),
+                              AppTheme.ctaRed.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                              color: AppTheme.primaryYellow.withOpacity(0.5)),
+                              color: AppTheme.ctaRed.withOpacity(0.5)),
                         ),
                         child: const Icon(Icons.diamond_outlined,
-                            color: AppTheme.primaryYellow),
+                            color: AppTheme.ctaRed),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -163,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             onSelected: (_) async {
                               await st.setRegion(r, widget.prefs);
                             },
-                            selectedColor: AppTheme.primaryYellow,
+                            selectedColor: AppTheme.ctaRed,
                             backgroundColor: AppTheme.bgSecondary,
                             labelStyle: TextStyle(
                               color: selected
@@ -317,7 +317,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       await st.setSaveRecent(v, widget.prefs);
                     },
                     title: Text(st.t('recentSearches')),
-                    activeColor: AppTheme.primaryYellow,
+                    activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
@@ -375,7 +375,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _sectionTitle(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: AppTheme.primaryYellow),
+        Icon(icon, size: 18, color: AppTheme.ctaRed),
         const SizedBox(width: 8),
         Text(
           text,
