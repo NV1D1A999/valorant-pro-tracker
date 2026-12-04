@@ -274,7 +274,7 @@ class _AccountPageState extends State<AccountPage> {
                   const SizedBox(height: 4),
                   Text(st.currentEmail ?? st.t('noData'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
+                          fontSize: 15, fontWeight: FontWeight.w400)),
                   const SizedBox(height: 8),
                   Text(
                     st.quotaPlan == 'pro'
@@ -306,7 +306,7 @@ class _AccountPageState extends State<AccountPage> {
                                     })
                                   : st.t('noData'),
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700),
+                              fontSize: 15, fontWeight: FontWeight.w400),
                         ),
                       ),
                       IconButton(
@@ -327,7 +327,7 @@ class _AccountPageState extends State<AccountPage> {
                     const SizedBox(height: 4),
                     Text(_quotaError!,
                         style: const TextStyle(
-                            fontSize: 12, color: AppTheme.valorantRed)),
+                            fontSize: 12, color: AppTheme.primaryYellow)),
                   ],
                 ],
               ),
@@ -340,7 +340,7 @@ class _AccountPageState extends State<AccountPage> {
                 children: [
                   Text(st.t('changeEmailTitle'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w800)),
+                          fontSize: 15, fontWeight: FontWeight.w400)),
                   const SizedBox(height: 12),
                   if (_changeStep == 0) ...[
                     TextField(
@@ -423,7 +423,7 @@ class _AccountPageState extends State<AccountPage> {
                     const SizedBox(height: 8),
                     Text(_error!,
                         style: const TextStyle(
-                            fontSize: 13, color: AppTheme.valorantRed)),
+                            fontSize: 13, color: AppTheme.primaryYellow)),
                   ],
                   if (_changeStep > 0) ...[
                     const SizedBox(height: 8),
@@ -450,7 +450,7 @@ class _AccountPageState extends State<AccountPage> {
                       Expanded(
                         child: Text(st.t('devicesTitle'),
                             style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w800)),
+                                fontSize: 15, fontWeight: FontWeight.w400)),
                       ),
                       IconButton(
                         icon: const Icon(Icons.refresh, size: 18),
@@ -468,7 +468,7 @@ class _AccountPageState extends State<AccountPage> {
                   if (_sessionsError != null)
                     Text(_sessionsError!,
                         style: const TextStyle(
-                            fontSize: 13, color: AppTheme.valorantRed))
+                            fontSize: 13, color: AppTheme.primaryYellow))
                   else if (_sessions == null)
                     const Center(
                         child: Padding(
@@ -505,7 +505,7 @@ class _AccountPageState extends State<AccountPage> {
                                           child: Text(s.displayName,
                                               style: const TextStyle(
                                                   fontWeight:
-                                                      FontWeight.w700)),
+                                                      FontWeight.w400)),
                                         ),
                                         if (s.current)
                                           Container(
@@ -557,7 +557,7 @@ class _AccountPageState extends State<AccountPage> {
                 children: [
                   Text(st.t('noticesTitle'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w800)),
+                          fontSize: 15, fontWeight: FontWeight.w400)),
                   const SizedBox(height: 8),
                   if (_notices == null)
                     const Center(
@@ -582,7 +582,7 @@ class _AccountPageState extends State<AccountPage> {
                                         horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
                                       color: (n.isMaintenance
-                                                  ? AppTheme.valorantRed
+                                                  ? AppTheme.primaryYellow
                                                   : n.isWarning
                                                       ? Colors.orange
                                                       : AppTheme.defenseGreen)
@@ -594,7 +594,7 @@ class _AccountPageState extends State<AccountPage> {
                                       style: TextStyle(
                                           fontSize: 11,
                                           color: n.isMaintenance
-                                              ? AppTheme.valorantRed
+                                              ? AppTheme.primaryYellow
                                               : n.isWarning
                                                   ? Colors.orange
                                                   : AppTheme.defenseGreen),
@@ -604,7 +604,7 @@ class _AccountPageState extends State<AccountPage> {
                                   Expanded(
                                     child: Text(n.title,
                                         style: const TextStyle(
-                                            fontWeight: FontWeight.w700)),
+                                            fontWeight: FontWeight.w400)),
                                   ),
                                 ],
                               ),
