@@ -172,7 +172,7 @@ class _VerifyCodePageState extends State<VerifyCodePage> {
                     ],
                     autocorrect: false,
                     textAlign: TextAlign.center,
-                    style: AppTheme.num(24),
+                    style: AppTheme.num(18),
                     decoration: InputDecoration(
                       hintText: st.t('authCodeHint'),
                     ),
@@ -184,7 +184,7 @@ class _VerifyCodePageState extends State<VerifyCodePage> {
                       st.t('authCodeWrong',
                           params: {'n': '$_attemptsLeft'}),
                       style: const TextStyle(
-                          fontSize: 12, color: AppTheme.valorantRed),
+                          fontSize: 12, color: AppTheme.primaryYellow),
                     ),
                   ],
                   if (_error != null) ...[
@@ -192,7 +192,7 @@ class _VerifyCodePageState extends State<VerifyCodePage> {
                     Text(
                       _error!,
                       style: const TextStyle(
-                          fontSize: 13, color: AppTheme.valorantRed),
+                          fontSize: 13, color: AppTheme.primaryYellow),
                     ),
                   ],
                   const SizedBox(height: 16),
