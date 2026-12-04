@@ -82,7 +82,7 @@ class AccountSecurityPage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryYellow),
+            Icon(icon, size: 20, color: AppTheme.ctaRed),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
