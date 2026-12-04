@@ -350,6 +350,83 @@ class AuthApi {
     });
   }
 
+  /// POST /api/v1/me/change-password {currentPassword, newPassword, newPasswordConfirm}
+  /// (H1 2.0.0). 成功后其他设备会话被撤销, 当前会话保留 (后端返回
+  /// currentSessionRevoked=true 时是旧 Token 无 sid 的极少数情况,
+  /// 调用方据此本地退出). 失败按后端 error 码抛 AuthException:
+  /// UNAUTHORIZED = 当前密码不对, VALIDATION_ERROR = 新密码太弱 /
+  /// 与当前相同 / 两次输入不一致. 401 时自动刷新 Token 重试一次.
+  Future<({int otherSessionsRevoked, bool currentSessionRevoked})>
+      changePassword(
+    String token, {
+    required String currentPassword,
+    required String newPassword,
+    required String newPasswordConfirm,
+  }) async {
+    return _withRefresh(token, (t) async {
+      final uri = Uri.parse('$_base/api/v1/me/change-password');
+      final res = await _client
+          .post(uri,
+              headers: _authHeaders(t),
+              body: jsonEncode({
+                'currentPassword': currentPassword,
+                'newPassword': newPassword,
+                'newPasswordConfirm': newPasswordConfirm,
+              }))
+          .timeout(requestTimeout);
+      if (res.statusCode == 200) {
+        final d = _decode(res.body);
+        return (
+          otherSessionsRevoked:
+              (d?['otherSessionsRevoked'] as num?)?.toInt() ?? 0,
+          currentSessionRevoked: d?['currentSessionRevoked'] == true,
+        );
+      }
+      throw _asError(res);
+    });
+  }
+
+  /// DELETE /api/v1/me/account {password} (H1 2.0.0).
+  /// 密码是软件账号密码 (确认用); 错了抛 401 UNAUTHORIZED, 什么都不会删.
+  /// 成功后调用方必须本地退出登录 (服务端会话已随账号删除).
+  /// 401 时自动刷新 Token 重试一次.
+  Future<void> deleteAccount(String token, String password) async {
+    return _withRefresh(token, (t) async {
+      final uri = Uri.parse('$_base/api/v1/me/account');
+      final res = await _client
+          .delete(uri,
+              headers: _authHeaders(t),
+              body: jsonEncode({'password': password}))
+          .timeout(requestTimeout);
+      if (res.statusCode == 200) return;
+      throw _asError(res);
+    });
+  }
+
+  /// GET /api/v1/me/query-history?limit=&offset= (H1 2.0.0).
+  /// 本人的成功完整查询, 最新在前, 分页. 401 时自动刷新 Token 重试一次.
+  Future<QueryHistoryResult> fetchQueryHistory(String token,
+      {int limit = 20, int offset = 0}) async {
+    return _withRefresh(token, (t) async {
+      final uri = Uri.parse(
+          '$_base/api/v1/me/query-history?limit=$limit&offset=$offset');
+      final res = await _client
+          .get(uri, headers: _authHeaders(t))
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) throw _asError(res);
+      final d = _decode(res.body);
+      final raw = (d?['items'] as List<dynamic>?) ?? [];
+      return QueryHistoryResult(
+        items: raw
+            .map((e) => QueryHistoryItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        total: (d?['total'] as num?)?.toInt() ?? 0,
+        limit: (d?['limit'] as num?)?.toInt() ?? limit,
+        offset: (d?['offset'] as num?)?.toInt() ?? offset,
+      );
+    });
+  }
+
   /// GET /api/v1/notices?audience=tracker (公开, 只返回已发布未撤回的).
   Future<List<SystemNotice>> fetchNotices(
       {String audience = 'tracker'}) async {
