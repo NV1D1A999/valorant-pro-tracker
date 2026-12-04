@@ -1165,9 +1165,24 @@ class AppState extends ChangeNotifier {
   Future<bool> loadMoreMatches(
       String riotId, String regionCode, SharedPreferences prefs) async {
     if (matchesLoadingMore || !matchesHasMore) return false;
-    if (!useBackend || !backendLoggedIn || profile == null) return false;
+    // v2.0.4: 下面的分支不再静默返回 false — 调用方会把 false 误读
+    // 为"无新增/已到顶" (与 loadMoreMatchesForPlayer 06:35 真机
+    // 事故同款). 抛错, 调用方显示真实原因, hasMore 保持不变可重试.
+    if (!useBackend) {
+      throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    }
+    if (!backendLoggedIn) {
+      throw const AuthException('NOT_LOGGED_IN', 'Backend login required');
+    }
+    if (profile == null) {
+      throw const HenrikException(
+          HenrikErrorKind.server, 'No profile loaded');
+    }
     final parts = riotId.split('#');
-    if (parts.length != 2) return false;
+    if (parts.length != 2) {
+      throw const HenrikException(
+          HenrikErrorKind.server, 'Invalid Riot ID');
+    }
     matchesLoadingMore = true;
     notifyListeners();
     final client = api;
@@ -1192,9 +1207,12 @@ class AppState extends ChangeNotifier {
         matchesHasMore = false;
       }
       return grew;
-    } catch (_) {
+    } catch (e) {
+      // v2.0.4: 不再静默吞错返回 false — 调用方无法区分"无新增"
+      // 与"请求失败". 先记诊断, 再把错误抛给调用方显示真实原因;
+      // matchesHasMore 保持不变, 用户可重试.
       lastNetDiag = client.lastDiag;
-      return false;
+      rethrow;
     } finally {
       matchesLoadingMore = false;
       client.dispose();
@@ -1208,6 +1226,11 @@ class AppState extends ChangeNotifier {
   /// 返回 (合并后列表, 本页取回场次) — 调用方据此判断是否到顶
   /// (本页不足 10 场即到顶). 失败或 403 (后端无该玩家的已完成查询
   /// 覆盖) 时抛错 (调用方显示原因), 不再静默返回原列表.
+  /// v2.0.4: 未配后端 / 未登录也抛错 — 之前这里静默返回
+  /// (merged: current, fetched: 0), 调用方把 fetched:0 误读为
+  /// "已到顶" 并关掉按钮: 用户点了毫无反馈、服务器也收不到任何
+  /// 请求 (06:35 真机实测). 现在抛 AuthException, 调用方显示
+  /// 真实原因, 按钮保持可重试.
   /// 走附属 matches 调用, 不扣完整查询次数.
   Future<({List<MatchSummary> merged, int fetched})>
       loadMoreMatchesForPlayer({
@@ -1217,8 +1240,11 @@ class AppState extends ChangeNotifier {
     required List<MatchSummary> current,
     String? puuid,
   }) async {
-    if (!useBackend || !backendLoggedIn) {
-      return (merged: current, fetched: 0);
+    if (!useBackend) {
+      throw const AuthException('NO_BACKEND', 'Backend URL not set');
+    }
+    if (!backendLoggedIn) {
+      throw const AuthException('NOT_LOGGED_IN', 'Backend login required');
     }
     final client = api;
     try {
