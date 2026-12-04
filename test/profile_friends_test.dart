@@ -1,5 +1,5 @@
 // v1.4.4: MMR v2 by_season 解析 (当前赛季 / 历史最高分开标注) 与
-// 好友存储 (Riot ID 规范化 / 去重 / 移除). 不发网络请求.
+// 关注存储 (Riot ID 规范化 / 去重 / 移除). 不发网络请求.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:valorant_pro_tracker/services/friends_store.dart';
