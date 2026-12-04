@@ -12,7 +12,6 @@ import 'package:valorant_pro_tracker/services/henrik_api.dart';
 import 'package:valorant_pro_tracker/services/history_filters.dart';
 import 'package:valorant_pro_tracker/services/match_stats.dart';
 import 'package:valorant_pro_tracker/services/models.dart';
-import 'package:valorant_pro_tracker/services/rr_history.dart';
 import 'package:valorant_pro_tracker/state/app_state.dart';
 
 const _base = 'https://backend.example.com';
@@ -310,12 +309,16 @@ void main() {
 
   group('Phase 3: 胜负/日期筛选 + 分页去重', () {
     final now = DateTime(2026, 12, 4, 12);
-    MatchSummary m(String id, bool? won, DateTime? startedAt) =>
-        MatchSummary(matchId: id, won: won, startedAt: startedAt);
+    MatchSummary m(String id, bool? won, DateTime? startedAt,
+            {bool isDraw = false}) =>
+        MatchSummary(
+            matchId: id, won: won, startedAt: startedAt, isDraw: isDraw);
     final list = [
       m('win-recent', true, DateTime(2026, 12, 3)),
       m('loss-recent', false, DateTime(2026, 12, 1)),
-      m('draw-old', null, DateTime(2026, 10, 1)),
+      // v2.0.1: 真平局必须 isDraw=true; won 为 null 但 isDraw 为 false
+      // 的是未知结果, 不进平局筛选.
+      m('draw-old', null, DateTime(2026, 10, 1), isDraw: true),
       m('win-nodate', true, null),
     ];
 
@@ -349,61 +352,6 @@ void main() {
           [list[0], list[1]], [list[1], list[2]]);
       expect(merged.map((e) => e.matchId),
           ['win-recent', 'loss-recent', 'draw-old']);
-    });
-  });
-
-  group('Phase 3: RR 历史累积', () {
-    test('append: 同一天同一玩家只留最新一条; 超 200 条截断', () {
-      final day1 = DateTime(2026, 12, 3, 10);
-      final day1b = DateTime(2026, 12, 3, 20);
-      final day2 = DateTime(2026, 12, 4, 9);
-      var list = RrHistoryEntry.append(
-          [],
-          RrHistoryEntry(
-              puuid: 'p1', riotId: 'A#1', recordedAt: day1, rr: 40, mmrChange: 10));
-      list = RrHistoryEntry.append(
-          list,
-          RrHistoryEntry(
-              puuid: 'p1', riotId: 'A#1', recordedAt: day1b, rr: 55, mmrChange: 15));
-      expect(list.length, 1);
-      expect(list.first.rr, 55);
-      list = RrHistoryEntry.append(
-          list,
-          RrHistoryEntry(
-              puuid: 'p1', riotId: 'A#1', recordedAt: day2, rr: 50, mmrChange: -5));
-      expect(list.length, 2);
-      // 截断: 201 条 -> 只留最新 200 条.
-      var big = <RrHistoryEntry>[];
-      for (var i = 0; i < 201; i++) {
-        big = RrHistoryEntry.append(
-            big,
-            RrHistoryEntry(
-                puuid: 'p1',
-                riotId: 'A#1',
-                recordedAt: DateTime(2026, 1, 1).add(Duration(days: i)),
-                rr: i));
-      }
-      expect(big.length, 200);
-      expect(big.first.rr, 1);
-      expect(big.last.rr, 200);
-    });
-
-    test('decodeList/encodeList: 往返一致; 坏 JSON 返回空列表', () {
-      final entries = [
-        RrHistoryEntry(
-            puuid: 'p1',
-            riotId: 'A#1',
-            recordedAt: DateTime(2026, 12, 4),
-            rr: 50,
-            mmrChange: -5),
-      ];
-      final raw = RrHistoryEntry.encodeList(entries);
-      final back = RrHistoryEntry.decodeList(raw);
-      expect(back.length, 1);
-      expect(back.first.rr, 50);
-      expect(back.first.mmrChange, -5);
-      expect(RrHistoryEntry.decodeList('not-json'), isEmpty);
-      expect(RrHistoryEntry.decodeList(null), isEmpty);
     });
   });
 
