@@ -756,20 +756,22 @@ void main() {
   });
 
   group('截图问题 6: 他人玩家页加载更多', () {
-    test('size 50 重取 + 去重合并, 统计随之重算', () async {
+    test('v4 分页取下一页 + 去重合并, 统计随之重算', () async {
       final (state, prefs, mock) = await _stateWithMock();
       final ok = await state.searchPlayer('Alice#1111', 'ap', prefs);
       expect(ok, true);
       expect(state.matches.length, 2);
-      final merged = await state.loadMoreMatchesForPlayer(
+      final result = await state.loadMoreMatchesForPlayer(
         name: 'Alice',
         tag: '1111',
         regionCode: 'ap',
         current: state.matches,
         puuid: 'puuid-alice',
       );
+      final merged = result.merged;
       // m2 重复去重, 新增 m3/m4.
       expect(merged.length, 4);
+      expect(result.fetched, 3);
       expect(merged.map((m) => m.matchId).toSet(),
           {'m1', 'm2', 'm3', 'm4'});
       final stats = state.aggregateMatches(merged);
@@ -778,6 +780,9 @@ void main() {
       expect(mock.completeCalls, 1);
       expect(mock.matchesBodies.length, 1);
       expect(mock.matchesBodies[0]['endpoint'], 'matches');
+      // v1.4.11: 每页 10 场, start = 已载入场次 (2).
+      expect(mock.matchesBodies[0]['size'], 10);
+      expect(mock.matchesBodies[0]['start'], 2);
     });
   });
 }
