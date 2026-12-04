@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/auth_api.dart';
 import '../services/henrik_api.dart';
 import '../services/match_stats.dart';
 import '../services/models.dart';
@@ -134,6 +135,10 @@ class _PlayerPageState extends State<PlayerPage> {
   // Phase 5 (截图问题 6): 本页历史「加载更多」状态 (size 20 -> 50).
   bool _matchesHasMore = true;
   bool _matchesLoadingMore = false;
+  // v2.0.4: 历史页覆盖数据的活引用 (见 history_page.dart 的
+  // PlayerMatchesOverride) — HistoryPage 是独立路由, 只传构造
+  // 时快照的话加载更多永远刷不出新数据; 这里改字段就同步 holder.
+  late final PlayerMatchesOverride _historyOverride;
 
   String get _region => widget.region ?? widget.state.region;
 
@@ -155,6 +160,26 @@ class _PlayerPageState extends State<PlayerPage> {
     } else {
       _load();
     }
+    _historyOverride = PlayerMatchesOverride(
+      matches: _matches,
+      hasMore: _matchesHasMore,
+      loadingMore: _matchesLoadingMore,
+    );
+  }
+
+  /// 把本页历史状态同步到 HistoryPage 的活引用 (v2.0.4).
+  void _syncHistoryOverride() {
+    _historyOverride.update(
+      matches: _matches,
+      hasMore: _matchesHasMore,
+      loadingMore: _matchesLoadingMore,
+    );
+  }
+
+  @override
+  void dispose() {
+    _historyOverride.dispose();
+    super.dispose();
   }
 
   /// 本页加载: 只写本页字段, 不碰共享 AppState 的档案.
@@ -186,6 +211,7 @@ class _PlayerPageState extends State<PlayerPage> {
         _matchesHasMore = true;
         _matchesLoadingMore = false;
       });
+      _syncHistoryOverride();
       _maybeComplete(data);
     } on TimeoutException {
       if (!mounted) return;
@@ -251,6 +277,7 @@ class _PlayerPageState extends State<PlayerPage> {
         _refreshing = false;
         _lastData = data;
       });
+      _syncHistoryOverride();
       _maybeComplete(data);
     } on TimeoutException {
       if (!mounted) return;
@@ -353,6 +380,7 @@ class _PlayerPageState extends State<PlayerPage> {
         _matchesHasMore = true;
         _matchesLoadingMore = false;
       });
+      _syncHistoryOverride();
     } on TimeoutException {
       if (!mounted) return;
       setState(() {
@@ -498,9 +526,40 @@ class _PlayerPageState extends State<PlayerPage> {
   /// v1.4.10: 失败时不再静默 — 显示失败原因 (限流带倒计时,
   /// 守卫 403 提示先完整查询一次), 且不关闭「加载更多」
   /// (用户可再试).
+  /// v2.0.4: 任何一次点击都必须有反馈 — 正在加载时按钮显示
+  /// 「載入中」且禁用 (页脚据 holder.loadingMore 渲染); 成功
+  /// 到顶时明确提示「没有更多了」再关按钮; 未配后端/未登录时
+  /// loadMoreMatchesForPlayer 会抛 AuthException, 这里显示
+  /// 真实原因 (之前静默返回 fetched:0, 页面误以为到顶关按钮,
+  /// 用户点了毫无反馈、服务器也收不到请求 — 06:35 真机实测).
+  /// 第二个静默原因: HistoryPage 是独立路由, PlayerPage 的
+  /// setState 不会重建它 — 之前传的是构造时快照, 即使请求成功
+  /// 屏幕也永远不变; 现在每次改状态都同步 _historyOverride
+  /// holder, HistoryPage 监听它重建.
   Future<void> _loadMoreMatches() async {
-    if (_matchesLoadingMore || !_matchesHasMore || _profile == null) return;
+    // 正在加载中: 按钮已禁用并显示「載入中」, 重入直接忽略
+    // (加载态本身就是反馈).
+    if (_matchesLoadingMore) return;
+    // 已到顶: 按钮已隐藏, 正常情况下点不到; 防御性提示.
+    if (!_matchesHasMore) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.state.t('loadMoreNoMore'))),
+        );
+      }
+      return;
+    }
+    // 无档案: 不静默 — 告诉用户原因.
+    if (_profile == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.state.t('loadMoreFailed'))),
+        );
+      }
+      return;
+    }
     setState(() => _matchesLoadingMore = true);
+    _syncHistoryOverride();
     try {
       final result = await widget.state.loadMoreMatchesForPlayer(
         name: widget.identity.name,
@@ -510,29 +569,48 @@ class _PlayerPageState extends State<PlayerPage> {
         puuid: widget.identity.puuid,
       );
       if (!mounted) return;
+      final merged = result.merged;
+      final grew = merged.length > _matches.length;
+      final reachedTop = !grew ||
+          result.fetched < AppState.matchesPageSize ||
+          merged.length >= AppState.matchesMaxSize;
       setState(() {
         _matchesLoadingMore = false;
-        final merged = result.merged;
-        final grew = merged.length > _matches.length;
         if (grew) {
           _matches = merged;
           _stats = widget.state.aggregateMatches(_matches);
         }
-        if (!grew ||
-            result.fetched < AppState.matchesPageSize ||
-            merged.length >= AppState.matchesMaxSize) {
-          _matchesHasMore = false;
-        }
+        if (reachedTop) _matchesHasMore = false;
       });
+      _syncHistoryOverride();
+      // 成功但到顶: 明确告诉用户, 不再只关按钮.
+      if (reachedTop && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.state.t('loadMoreNoMore'))),
+        );
+      }
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() => _matchesLoadingMore = false);
+      _syncHistoryOverride();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.code == 'NOT_LOGGED_IN'
+              ? widget.state.t('notLoggedIn')
+              : widget.state.t('loadMoreFailed')),
+        ),
+      );
     } on HenrikException catch (e) {
       if (!mounted) return;
       setState(() => _matchesLoadingMore = false);
+      _syncHistoryOverride();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_loadMoreErrorText(e))),
       );
     } catch (_) {
       if (!mounted) return;
       setState(() => _matchesLoadingMore = false);
+      _syncHistoryOverride();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(widget.state.t('loadMoreFailed'))),
       );
@@ -1314,14 +1392,12 @@ class _PlayerPageState extends State<PlayerPage> {
                                 builder: (_) => HistoryPage(
                                   state: st,
                                   prefs: widget.prefs,
-                                  matchesOverride: _matches,
+                                  matchesOverride: _historyOverride,
                                   playerLabel: widget.identity.riotId,
                                   dataUpdatedAt: _dataUpdatedAt,
                                   playerName: widget.identity.name,
                                   playerTag: widget.identity.tag,
                                   onLoadMoreOverride: _loadMoreMatches,
-                                  hasMoreOverride: _matchesHasMore,
-                                  loadingMoreOverride: _matchesLoadingMore,
                                 ),
                               ),
                             );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/auth_api.dart';
+import '../services/henrik_api.dart';
 import '../services/history_filters.dart';
 import '../services/models.dart';
 import '../services/season_table.dart';
@@ -9,6 +11,47 @@ import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'match_detail_page.dart';
+
+/// 玩家页历史覆盖数据的活引用 (v2.0.4): HistoryPage 是独立路由,
+/// PlayerPage 的 setState 不会重建它; 之前传的是构造时快照
+/// (matchesOverride 列表 + hasMoreOverride + loadingMoreOverride),
+/// 加载更多成功后屏幕永远不变 — 按钮不消失、新场次不出现、连
+/// 「載入中」都看不到 (06:35 真机实测). 改为传这个 holder:
+/// PlayerPage 改 _matches/_matchesHasMore/_matchesLoadingMore
+/// 时同步调 update(), HistoryPage 在 AnimatedBuilder 里同时
+/// 监听它, 读到的永远是最新值.
+class PlayerMatchesOverride extends ChangeNotifier {
+  List<MatchSummary> matches;
+  bool hasMore;
+  bool loadingMore;
+
+  PlayerMatchesOverride({
+    required this.matches,
+    this.hasMore = true,
+    this.loadingMore = false,
+  });
+
+  void update({
+    List<MatchSummary>? matches,
+    bool? hasMore,
+    bool? loadingMore,
+  }) {
+    var changed = false;
+    if (matches != null && !identical(matches, this.matches)) {
+      this.matches = matches;
+      changed = true;
+    }
+    if (hasMore != null && hasMore != this.hasMore) {
+      this.hasMore = hasMore;
+      changed = true;
+    }
+    if (loadingMore != null && loadingMore != this.loadingMore) {
+      this.loadingMore = loadingMore;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+}
 
 /// 历史对局: 筛选 (模式/地图/特工) + 每场独立卡片 (地图背景元素、胜负徽章、
 /// KDA/ACS/爆头率重点突出), 点击展开动画, 再点进详情.
@@ -20,8 +63,11 @@ class HistoryPage extends StatefulWidget {
   final AppState state;
   final SharedPreferences prefs;
 
-  /// 覆盖显示的对局列表 (为 null 时读共享 AppState.matches).
-  final List<MatchSummary>? matchesOverride;
+  /// 覆盖显示的对局 (为 null 时读共享 AppState.matches).
+  /// v2.0.4: 改为活引用 holder (见 PlayerMatchesOverride),
+  /// 不再传构造时快照列表 — 快照会让独立路由里的加载更多
+  /// 永远刷不出新数据.
+  final PlayerMatchesOverride? matchesOverride;
 
   /// 覆盖显示时的标题 (玩家 Riot ID); 为 null 时显示「历史」.
   final String? playerLabel;
@@ -38,9 +84,8 @@ class HistoryPage extends StatefulWidget {
   /// Phase 5 (截图问题 6): 覆盖列表的「加载更多」— PlayerPage 传入
   /// 回调后, 覆盖列表末尾同样显示加载更多行 (之前只有共享档案页有,
   /// 点开别人的历史最多只看到 20 场); 不传时覆盖列表没有加载更多.
+  /// 加载态/是否到顶从 matchesOverride holder 里读 (活值).
   final Future<void> Function()? onLoadMoreOverride;
-  final bool hasMoreOverride;
-  final bool loadingMoreOverride;
 
   const HistoryPage({
     super.key,
@@ -52,8 +97,6 @@ class HistoryPage extends StatefulWidget {
     this.playerName,
     this.playerTag,
     this.onLoadMoreOverride,
-    this.hasMoreOverride = true,
-    this.loadingMoreOverride = false,
   });
 
   @override
@@ -95,11 +138,16 @@ class _HistoryPageState extends State<HistoryPage> {
   @override
   Widget build(BuildContext context) {
     final st = widget.state;
+    // v2.0.4: 覆盖路径同时监听 holder — PlayerPage 的加载更多
+    // 改 holder 时这里才重建 (只监听 AppState 永远刷不出新数据).
+    final override = widget.matchesOverride;
     return AnimatedBuilder(
-      animation: st,
+      animation: override == null
+          ? st
+          : Listenable.merge(<Listenable>[st, override]),
       builder: (context, _) {
         // v1.4.6: 有覆盖列表时用它 (某玩家页自己的对局), 否则读共享档案.
-        final all = widget.matchesOverride ?? st.matches;
+        final all = override?.matches ?? st.matches;
         // v1.4.6: 数据更新时间 — 覆盖列表优先用传入值, 否则读共享档案.
         final updatedAt = widget.dataUpdatedAt ?? st.dataUpdatedAt;
         final modes = <String>{};
@@ -302,7 +350,8 @@ class _HistoryPageState extends State<HistoryPage> {
                                         : (widget.matchesOverride != null &&
                                                 widget.onLoadMoreOverride !=
                                                     null &&
-                                                widget.hasMoreOverride)
+                                                widget.matchesOverride!
+                                                    .hasMore)
                                             ? 1
                                             : 0),
                                 itemBuilder: (context, i) {
@@ -320,6 +369,32 @@ class _HistoryPageState extends State<HistoryPage> {
         );
       },
     );
+  }
+
+  /// 加载更多失败的提示文案 (v2.0.4): loadMoreMatches 不再静默
+  /// 返回 false, 失败时抛错, 这里显示真实原因, 不关按钮可重试.
+  String _loadMoreErrorText(AppState st, Object e) {
+    if (e is AuthException) {
+      return e.code == 'NOT_LOGGED_IN'
+          ? st.t('notLoggedIn')
+          : st.t('loadMoreFailed');
+    }
+    if (e is HenrikException) {
+      switch (e.kind) {
+        case HenrikErrorKind.rateLimited:
+          return e.retryAfterSeconds != null
+              ? st.t('retryAfterSeconds',
+                  params: {'s': '${e.retryAfterSeconds}'})
+              : st.t('rateLimited');
+        case HenrikErrorKind.forbidden:
+          return e.message.contains('COMPLETED_LOOKUP_REQUIRED')
+              ? st.t('needCompleteLookup')
+              : st.t('errForbiddenDesc');
+        default:
+          return st.t('loadMoreFailed');
+      }
+    }
+    return st.t('loadMoreFailed');
   }
 
   /// Phase 3: 「加载更多」页脚 — 已加载笔数 + 每页 10 场说明 + 按钮.
@@ -350,9 +425,29 @@ class _HistoryPageState extends State<HistoryPage> {
                   : () async {
                       final riotId = st.lastQueryRiotId ??
                           st.profile?.riotId;
-                      if (riotId == null) return;
-                      await st.loadMoreMatches(
-                          riotId, st.region, widget.prefs);
+                      if (riotId == null) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                                content: Text(st.t('loadMoreFailed'))),
+                          );
+                        }
+                        return;
+                      }
+                      // v2.0.4: loadMoreMatches 失败时抛错 — 接住并
+                      // 显示真实原因, 不静默; hasMore 不变, 可重试.
+                      try {
+                        await st.loadMoreMatches(
+                            riotId, st.region, widget.prefs);
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                                content:
+                                    Text(_loadMoreErrorText(st, e))),
+                          );
+                        }
+                      }
                     },
               child: Text(st.matchesLoadingMore
                   ? st.t('loadingMore')
@@ -367,7 +462,7 @@ class _HistoryPageState extends State<HistoryPage> {
   /// 每页 10 场说明 + 按钮; 到顶 (100 场) 后按钮消失, 只留笔数与说明.
   Widget _loadMoreFooterOverride(BuildContext context) {
     final st = widget.state;
-    final loaded = widget.matchesOverride?.length ?? 0;
+    final loaded = widget.matchesOverride?.matches.length ?? 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
@@ -384,12 +479,12 @@ class _HistoryPageState extends State<HistoryPage> {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
-          if (widget.hasMoreOverride)
+          if (widget.matchesOverride!.hasMore)
             OutlinedButton(
-              onPressed: widget.loadingMoreOverride
+              onPressed: widget.matchesOverride!.loadingMore
                   ? null
                   : () => widget.onLoadMoreOverride?.call(),
-              child: Text(widget.loadingMoreOverride
+              child: Text(widget.matchesOverride!.loadingMore
                   ? st.t('loadingMore')
                   : st.t('loadMore')),
             ),
