@@ -61,12 +61,12 @@ class _WinRateRingState extends State<WinRateRing>
                   rate == null
                       ? '—'
                       : '${(rate * 100 * _c.value).toStringAsFixed(0)}%',
-                  style: AppTheme.num(26),
+                  style: AppTheme.num(18),
                 ),
                 Text(
                   rate == null ? widget.noDataLabel : 'WIN RATE',
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     color: AppTheme.textSecondary,
                     letterSpacing: 1.2,
                   ),
@@ -96,7 +96,7 @@ class _RingPainter extends CustomPainter {
     canvas.drawCircle(center, radius, bg);
     if (progress > 0) {
       final fg = Paint()
-        ..color = AppTheme.valorantRed
+        ..color = AppTheme.primaryYellow
         ..style = PaintingStyle.stroke
         ..strokeWidth = 10
         ..strokeCap = StrokeCap.round;
@@ -128,7 +128,7 @@ class TrendChart extends StatefulWidget {
     required this.title,
     required this.unit,
     required this.noDataLabel,
-    this.lineColor = AppTheme.valorantRed,
+    this.lineColor = AppTheme.primaryYellow,
   });
 
   @override
@@ -187,7 +187,7 @@ class _TrendChartState extends State<TrendChart>
             Text(widget.title,
                 style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w400,
                     color: AppTheme.textPrimary)),
             Text(
               _hoverIndex != null
@@ -226,9 +226,9 @@ class _TrendChartState extends State<TrendChart>
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(maxV.toStringAsFixed(1),
-                style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
             Text(minV.toStringAsFixed(1),
-                style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
           ],
         ),
       ],
@@ -407,7 +407,7 @@ class HorizontalBars extends StatelessWidget {
                       minHeight: 10,
                       backgroundColor: AppTheme.border,
                       valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppTheme.valorantRed),
+                          AppTheme.primaryYellow),
                     ),
                   ),
                 ),
@@ -466,7 +466,7 @@ class HitDistribution extends StatelessWidget {
       return _ChartEmpty(title: '', label: noDataLabel);
     }
     final rows = [
-      (headLabel, headPct ?? 0, AppTheme.valorantRed, headCount),
+      (headLabel, headPct ?? 0, AppTheme.primaryYellow, headCount),
       (bodyLabel, bodyPct ?? 0, AppTheme.defenseGreen, bodyCount),
       (legsLabel, legPct ?? 0, AppTheme.textSecondary, legCount),
     ];
