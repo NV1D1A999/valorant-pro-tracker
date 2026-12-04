@@ -37,7 +37,9 @@ class HistoryFilters {
         case WinLossFilter.loss:
           if (m.won != false) return false;
         case WinLossFilter.draw:
-          if (m.won != null) return false;
+          // v2.0.1: 平局只认 isDraw; 回合数未知 (won null, isDraw false)
+          // 绝不是平局, 不进平局筛选.
+          if (!m.isDraw) return false;
         case WinLossFilter.all:
           break;
       }
