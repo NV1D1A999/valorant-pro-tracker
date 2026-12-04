@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../l10n/localization.dart';
@@ -14,13 +17,51 @@ import '../services/history_filters.dart';
 import '../services/models.dart';
 import '../services/proxy_client.dart';
 import '../services/proxy_probe.dart';
-import '../services/rr_history.dart';
 import '../services/season_table.dart';
 import '../services/system_proxy.dart';
 import '../services/tactics_api.dart';
 import '../services/tactics_assets.dart';
 import '../services/update_checker.dart';
 import '../services/valorant_assets.dart';
+
+/// 从图片字节识别 MIME (v2.0.1 云端头像): 仅 JPEG / PNG; 其他返回 null.
+/// 识别依据文件头魔数, 不信扩展名.
+String? detectAvatarMime(List<int> bytes) {
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A) {
+    return 'image/png';
+  }
+  return null;
+}
+
+/// 从 data URL 取出图片字节 (v2.0.1 云端头像): 仅接受
+/// data:image/jpeg|png;base64,... 格式不对返回 null (不抛错).
+List<int>? bytesFromAvatarDataUrl(String url) {
+  final prefix = url.startsWith('data:image/jpeg;base64,')
+      ? 'data:image/jpeg;base64,'
+      : url.startsWith('data:image/png;base64,')
+          ? 'data:image/png;base64,'
+          : null;
+  if (prefix == null) return null;
+  try {
+    return base64Decode(url.substring(prefix.length));
+  } catch (_) {
+    return null;
+  }
+}
 
 /// 全局应用状态: 语言 / 地区 / 后端地址与登录 Token (仅本机) /
 /// 最近查询 (仅本机) / 查询结果.
@@ -39,7 +80,6 @@ class AppState extends ChangeNotifier {
   static const String _kBackendUserId = 'backend_user_id';
   static const String _kRecent = 'recent_searches';
   static const String _kSaveRecent = 'save_recent';
-  static const String _kRrHistory = 'rr_history_v1';
 
   /// 历史对局「加载更多」上限 (Phase 3): Henrik v3 未证实支持 offset,
   /// 用加大 size 实现, 后端代理把 size 钳制在 50 以内; 到 50 即为
@@ -58,13 +98,6 @@ class AppState extends ChangeNotifier {
 
   /// 加载更多进行中 (按钮禁用, 防重复提交).
   bool matchesLoadingMore = false;
-
-  /// RR 历史累积 (Phase 3): 每次完整查询成功后记一条, 本机保存.
-  List<RrHistoryEntry> rrHistory = [];
-
-  /// 某玩家的 RR 历史 (按时间正序, 最多 200 条内).
-  List<RrHistoryEntry> rrHistoryFor(String puuid) =>
-      rrHistory.where((e) => e.puuid == puuid).toList();
 
   String locale = 'zh-Hans';
   bool localeManual = false;
@@ -108,6 +141,29 @@ class AppState extends ChangeNotifier {
   /// 当前登录账号的用户 id (仅存本机, 登录返回的 user.id; 我的页
   /// UID 只显示前 8 位, 复制时复制完整 id. 未登录时为 null).
   String? currentUserId;
+
+  /// 云端头像 (v2.0.1 / 后端 1.3.1): 服务端存的头像 data URL; 登录 /
+  /// 我的页加载时从后端取, 本机再缓存一份文件供离线用. 无头像时为 null,
+  /// 界面显示红底首字母.
+  String? avatarDataUrl;
+
+  /// 本机缓存的头像文件 (离线显示用; 与 avatarDataUrl 同步).
+  File? avatarFile;
+
+  /// 头像正在上传 (我的页显示上传中状态, 防重复提交).
+  bool avatarUploading = false;
+
+  /// 最近一次头像操作失败的原因 key (页面据此显示文案; 成功时清空).
+  String? avatarError;
+
+  /// v2.0.1: 头像上传上限, 与后端 1.3.1 一致 (300 KB 解码后大小).
+  static const int avatarMaxBytes = 307200;
+
+  /// 单元测试注入: 头像本机缓存目录 (生产代码恒为 null, 正式用
+  /// getApplicationDocumentsDirectory()).
+  final Directory? avatarCacheDirOverride;
+
+  AppState({this.avatarCacheDirOverride});
 
   /// 设备头缓存 (首次解析后复用; 登录/注册前 await ensureDeviceHeaders).
   Map<String, String>? _deviceHeadersCache;
@@ -356,7 +412,6 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(FriendsStore.loadFavorites(prefs)
           .map((e) => e.toLowerCase()));
-    rrHistory = RrHistoryEntry.decodeList(prefs.getString(_kRrHistory));
     // 特工/地图图片预热 (读本地缓存, 不阻塞; 联网失败静默回退占位).
     unawaited(valorantAssets.warmUp(prefs));
     // 赛季表预热 (内置已核对快照打底, 联网失败也不阻塞).
@@ -380,6 +435,10 @@ class AppState extends ChangeNotifier {
     // ProxyHttpClient.send 會 await 它 (見 ensureProxyDetected),
     // 保證第一個請求發出前偵測已完成, 殺死登錄頁競態.
     _startProxyDetection(prefs);
+    // 云端头像 (v2.0.1): 先恢复本机缓存 (离线能显示), 登录后后台再从
+    // 服务端校准 (换手机后取到新头像).
+    unawaited(_restoreAvatarCacheFile());
+    if (backendToken != null) unawaited(fetchMyAvatar());
     notifyListeners();
   }
 
@@ -640,7 +699,195 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       // 登录后同步关注 (后端为准; 失败静默保留本机缓存).
       unawaited(syncFollows());
+      // 登录后同步云端头像 (v2.0.1): 登录响应自带 avatarDataUrl,
+      // 更新本机缓存; 失败静默 (我的页加载时再取).
+      unawaited(_applyAvatarFromLogin(result));
       return result;
+    } finally {
+      api.dispose();
+    }
+  }
+
+  static const String _kAvatarCacheFile = 'avatar_cache.bin';
+
+  Future<File> _avatarCacheFile() async {
+    final dir =
+        avatarCacheDirOverride ?? await getApplicationDocumentsDirectory();
+    return File('${dir.path}/$_kAvatarCacheFile');
+  }
+
+  Future<File?> _writeAvatarCacheFile(List<int> bytes) async {
+    try {
+      final f = await _avatarCacheFile();
+      await f.writeAsBytes(bytes, flush: true);
+      return f;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _clearAvatarCacheFile() async {
+    try {
+      final f = await _avatarCacheFile();
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  /// 启动时恢复本机缓存头像 (离线也能显示; 登录后 fetchMyAvatar 再校准).
+  Future<void> _restoreAvatarCacheFile() async {
+    try {
+      final f = await _avatarCacheFile();
+      if (await f.exists()) avatarFile = f;
+    } catch (_) {}
+  }
+
+  /// 登录响应自带的头像同步到本机 (v2.0.1): 有新头像写缓存, 无头像清缓存.
+  /// 失败静默 (我的页加载时再取).
+  Future<void> _applyAvatarFromLogin(LoginResult result) async {
+    final url = result.avatarDataUrl;
+    if (url == null || url.isEmpty) {
+      if (avatarDataUrl != null || avatarFile != null) {
+        avatarDataUrl = null;
+        await _clearAvatarCacheFile();
+        avatarFile = null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (url == avatarDataUrl && avatarFile != null) return;
+    avatarDataUrl = url;
+    final bytes = bytesFromAvatarDataUrl(url);
+    avatarFile = bytes == null ? null : await _writeAvatarCacheFile(bytes);
+    notifyListeners();
+  }
+
+  /// 进行中的一次头像拉取 (并发调用共用同一 Future, 不重复发请求;
+  /// 也避免先到的旧响应把后到的新头像清掉).
+  Future<void>? _avatarFetchInFlight;
+
+  /// 从后端取我的头像 (v2.0.1): 登录后 / 我的页加载时调; 失败不抛错,
+  /// 离线时用本机缓存文件. 有新头像时更新本机缓存文件.
+  Future<void> fetchMyAvatar() async {
+    final inFlight = _avatarFetchInFlight;
+    if (inFlight != null) return inFlight;
+    final fut = _fetchMyAvatarInner();
+    _avatarFetchInFlight = fut;
+    try {
+      await fut;
+    } finally {
+      _avatarFetchInFlight = null;
+    }
+  }
+
+  Future<void> _fetchMyAvatarInner() async {
+    if (!useBackend || backendToken == null) return;
+    final api = authApi;
+    try {
+      final profile = await api.fetchMyProfile(backendToken!);
+      if (profile == null) return;
+      final url = profile['avatarDataUrl'] as String?;
+      if (url == avatarDataUrl) return;
+      avatarDataUrl = url;
+      if (url == null || url.isEmpty) {
+        await _clearAvatarCacheFile();
+        avatarFile = null;
+      } else {
+        final bytes = bytesFromAvatarDataUrl(url);
+        avatarFile = bytes == null ? null : await _writeAvatarCacheFile(bytes);
+      }
+      notifyListeners();
+    } catch (_) {
+      // 取不到用缓存, 不阻塞页面.
+    } finally {
+      api.dispose();
+    }
+  }
+
+  /// 选图 + 上传云端头像 (v2.0.1): 相册选图, 压到 512px / JPEG 85
+  /// (ImagePicker 原生缩放), 上传后更新云端 + 本机缓存.
+  /// 成功返回 true; 用户取消返回 false (不记错); 失败时 avatarError
+  /// 记原因 key, 返回 false.
+  Future<bool> pickAndUploadAvatar() async {
+    if (avatarUploading) return false;
+    avatarError = null;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 85,
+      );
+      if (picked == null) return false; // 用户取消, 不是失败.
+      final bytes = await picked.readAsBytes();
+      return await uploadAvatarBytes(bytes);
+    } catch (_) {
+      avatarError = 'avatarPickFailed';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// 上传给定的图片字节为云端头像 (v2.0.1): 仅 JPEG/PNG, 解码后超
+  /// 300KB 拒绝 (与后端 1.3.1 上限一致, 不发无效请求).
+  /// 成功更新 avatarDataUrl + 本机缓存, 返回 true.
+  Future<bool> uploadAvatarBytes(List<int> bytes) async {
+    if (!useBackend || backendToken == null) {
+      avatarError = 'avatarUploadFailed';
+      notifyListeners();
+      return false;
+    }
+    final mime = detectAvatarMime(bytes);
+    if (mime == null) {
+      avatarError = 'avatarPickFailed';
+      notifyListeners();
+      return false;
+    }
+    if (bytes.length > avatarMaxBytes) {
+      avatarError = 'avatarTooLarge';
+      notifyListeners();
+      return false;
+    }
+    if (avatarUploading) return false;
+    avatarUploading = true;
+    avatarError = null;
+    notifyListeners();
+    final api = authApi;
+    try {
+      final url =
+          await api.uploadAvatar(backendToken!, base64Encode(bytes), mime);
+      avatarDataUrl = url;
+      avatarFile = await _writeAvatarCacheFile(bytes);
+      return true;
+    } on AuthException catch (e) {
+      avatarError =
+          e.code == 'AVATAR_TOO_LARGE' ? 'avatarTooLarge' : 'avatarUploadFailed';
+      return false;
+    } catch (_) {
+      avatarError = 'avatarUploadFailed';
+      return false;
+    } finally {
+      avatarUploading = false;
+      api.dispose();
+      notifyListeners();
+    }
+  }
+
+  /// 删除云端头像 (v2.0.1): 成功后清云端 + 本机缓存, 恢复默认红底首字母.
+  Future<bool> deleteAvatar() async {
+    if (!useBackend || backendToken == null) return false;
+    final api = authApi;
+    try {
+      await api.deleteAvatar(backendToken!);
+      avatarDataUrl = null;
+      await _clearAvatarCacheFile();
+      avatarFile = null;
+      avatarError = null;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      avatarError = 'avatarUploadFailed';
+      notifyListeners();
+      return false;
     } finally {
       api.dispose();
     }
@@ -911,27 +1158,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 记录一次 RR 快照 (Phase 3): 只在完整查询成功后调用;
-  /// RR 与 mmrChange 均缺失时不记 (无数据可记, 不记空条目).
-  /// 同一玩家同一天多次查询只保留最新一条 (见 RrHistoryEntry.append).
-  Future<void> _recordRrSnapshot(
-      PlayerProfile prof, SharedPreferences prefs) async {
-    if (prof.rankingInTier == null && prof.mmrChangeToLastGame == null) {
-      return;
-    }
-    rrHistory = RrHistoryEntry.append(
-      rrHistory,
-      RrHistoryEntry(
-        puuid: prof.puuid,
-        riotId: prof.riotId,
-        recordedAt: DateTime.now(),
-        rr: prof.rankingInTier,
-        mmrChange: prof.mmrChangeToLastGame,
-      ),
-    );
-    await prefs.setString(_kRrHistory, RrHistoryEntry.encodeList(rrHistory));
-  }
-
   /// 历史对局「加载更多」 (v1.4.11, v4 分页): 从已载入场次数起取
   /// 下一页 (每页 10 场), 按 matchId 去重合并; 本页不足 10 场、
   /// 无新增、或已到累计上限 100 场时即视为到顶.
@@ -1048,6 +1274,51 @@ class AppState extends ChangeNotifier {
       recentSearches = recentSearches.sublist(0, 10);
     }
     prefs.setStringList(_kRecent, recentSearches);
+  }
+
+  /// 最近查询卡面后台补全 (v2.0.1): 1.4.12 之前存的最近条目没有卡面
+  /// UUID, 列表只显示字母 tile. 这里后台走轻量档案 (附属调用, 不扣
+  /// 完整查询次数) 补卡面, 补到后原位更新条目, 不改顺序, 不阻塞列表;
+  /// 补不到 (拉取失败 / 对方无卡面) 就继续显示字母 tile, 不编造.
+  final Set<String> _recentCardFetching = {};
+
+  Future<void> fetchRecentCard(String riotId, SharedPreferences prefs) async {
+    final key = riotId.trim().toLowerCase();
+    if (_recentCardFetching.contains(key)) return;
+    final entry = recentSearches.firstWhere(
+      (e) => recentRiotId(e).toLowerCase() == key,
+      orElse: () => '',
+    );
+    if (entry.isEmpty || recentCardId(entry) != null) return;
+    if (!useBackend || !backendLoggedIn) return;
+    _recentCardFetching.add(key);
+    try {
+      final cardId = (await fetchLightProfile(riotId))?.profile.cardId;
+      if (cardId != null && cardId.isNotEmpty) {
+        _updateRecentCard(riotId, cardId, prefs);
+      }
+    } finally {
+      _recentCardFetching.remove(key);
+    }
+  }
+
+  /// 原位更新最近条目的卡面 (v2.0.1): 只换卡面, 不改顺序, 不顶到最前.
+  @visibleForTesting
+  void updateRecentCardForTest(String riotId, String cardId,
+          SharedPreferences prefs) =>
+      _updateRecentCard(riotId, cardId, prefs);
+
+  void _updateRecentCard(
+      String riotId, String cardId, SharedPreferences prefs) {
+    final key = riotId.trim().toLowerCase();
+    final idx = recentSearches
+        .indexWhere((e) => recentRiotId(e).toLowerCase() == key);
+    if (idx < 0) return;
+    final list = List<String>.from(recentSearches);
+    list[idx] = '${recentRiotId(list[idx])}|${cardId.trim()}';
+    recentSearches = list;
+    unawaited(prefs.setStringList(_kRecent, list));
+    notifyListeners();
   }
 
   /// 关注: 添加 (格式不对返回 false, 不抛错).
@@ -1209,6 +1480,11 @@ class AppState extends ChangeNotifier {
   /// 失败不缓存 (下次刷新可重试). key 为小写 Riot ID.
   static const Duration lightProfileCacheTtl = Duration(minutes: 10);
 
+  /// 轻量档案单次拉取总超时 (v2.0.1): getLightProfile 内部是 3 次附属
+  /// 调用, 每调用 60 秒超时, 最坏 180 秒才返回 — 行会一直显示载入中.
+  /// 这里把整次拉取封顶在 45 秒, 超时按失败记 (行显示失败 + 重试).
+  static const Duration lightProfileTimeout = Duration(seconds: 45);
+
   /// 关注逐个刷新时间隔 (v1.4.5): 只有真实发了网络请求才停顿,
   /// 缓存命中不等待; 避免 10 人并行突发冲爆限流.
   static const Duration friendsRefreshGap = Duration(milliseconds: 400);
@@ -1216,6 +1492,14 @@ class AppState extends ChangeNotifier {
   final Map<String, LightProfileResult> _lightProfileCache = {};
   final Map<String, DateTime> _lightProfileCachedAt = {};
   final Map<String, Future<LightProfileResult?>> _lightProfileInFlight = {};
+
+  /// 某关注轻量档案最近一次拉取失败的原因 key (v2.0.1): 行显示失败
+  /// 文案 + 重试按钮用; 成功后清除. 无失败时返回 null.
+  final Map<String, String> _lightProfileErrors = {};
+
+  /// 某关注轻量档案最近一次拉取失败的原因 key, 无失败时返回 null.
+  String? lightProfileError(String riotId) =>
+      _lightProfileErrors[_lightCacheKey(riotId)];
 
   /// 关注逐个刷新进行中 (行逐个填入, 刷新按钮期间禁用).
   bool friendsRefreshing = false;
@@ -1265,6 +1549,11 @@ class AppState extends ChangeNotifier {
       if (result != null) {
         _lightProfileCache[key] = result;
         _lightProfileCachedAt[key] = DateTime.now();
+        _lightProfileErrors.remove(key);
+      } else {
+        // v2.0.1: 拉取失败记一条行级错误 — 行显示失败文案 + 重试,
+        // 不再永远停在载入中.
+        _lightProfileErrors[key] = 'followLoadFailed';
       }
       return result;
     } finally {
@@ -1272,11 +1561,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 单行重试 (v2.0.1, 关注行失败文案上的重试按钮): 清掉旧错误,
+  /// 重新拉一次, 完成后通知界面刷新.
+  Future<void> retryLightProfile(String riotId, {String? affinity}) async {
+    _lightProfileErrors.remove(_lightCacheKey(riotId));
+    notifyListeners();
+    await fetchLightProfile(riotId, affinity: affinity);
+    notifyListeners();
+  }
+
   Future<LightProfileResult?> _fetchLightProfileNetwork(
       String name, String tag, String affinity) async {
     final client = api;
     try {
-      final result = await client.getLightProfile(name, tag, affinity);
+      // v2.0.1: 整次拉取封顶 45 秒 (见 lightProfileTimeout).
+      final result = await client
+          .getLightProfile(name, tag, affinity)
+          .timeout(lightProfileTimeout);
       lastNetDiag = client.lastDiag;
       return result;
     } catch (_) {
@@ -1347,8 +1648,6 @@ class AppState extends ChangeNotifier {
   PlayerPageData _toPageData(LightProfileResult r, String riotId,
       SharedPreferences prefs) {
     _addRecent(riotId, prefs, cardId: r.profile.cardId);
-    // Phase 3: 轻量档案同样含当前 RR, 成功取到即记一条 RR 快照.
-    unawaited(_recordRrSnapshot(r.profile, prefs));
     return PlayerPageData(
       profile: r.profile,
       matches: r.matches,
@@ -1385,7 +1684,6 @@ class AppState extends ChangeNotifier {
             refresh: true);
         _applyQuota(stored.quota);
         lastNetDiag = client.lastDiag;
-        await _recordRrSnapshot(stored.profile, prefs);
         return PlayerPageData(
           profile: stored.profile,
           matches: stored.matches,
@@ -1393,6 +1691,7 @@ class AppState extends ChangeNotifier {
           dataUpdatedAt: stored.updatedAt,
           cacheStale: stored.cacheStale,
           lifetime: await _fetchLifetimeBestEffort(client, stored.profile.puuid),
+          fromComplete: true,
         );
       } on HenrikException catch (e) {
         if (e.kind != HenrikErrorKind.notFound) rethrow;
@@ -1421,7 +1720,6 @@ class AppState extends ChangeNotifier {
             identity.name, identity.tag, regionCode);
         _applyQuota(result.quota);
         lastNetDiag = client.lastDiag;
-        await _recordRrSnapshot(result.profile, prefs);
         return PlayerPageData(
           profile: result.profile,
           matches: result.matches,
@@ -1429,6 +1727,7 @@ class AppState extends ChangeNotifier {
           dataUpdatedAt: result.updatedAt,
           cacheStale: result.cacheStale,
           lifetime: await _fetchLifetimeBestEffort(client, result.profile.puuid),
+          fromComplete: true,
         );
       }
     } finally {
@@ -1455,7 +1754,6 @@ class AppState extends ChangeNotifier {
           refresh: true);
       _applyQuota(result.quota);
       lastNetDiag = client.lastDiag;
-      await _recordRrSnapshot(result.profile, prefs);
       return PlayerPageData(
         profile: result.profile,
         matches: result.matches,
@@ -1463,6 +1761,7 @@ class AppState extends ChangeNotifier {
         dataUpdatedAt: result.updatedAt,
         cacheStale: result.cacheStale,
         lifetime: await _fetchLifetimeBestEffort(client, result.profile.puuid),
+        fromComplete: true,
       );
     } on HenrikException catch (e) {
       // 404 (后端无已完成结果) 时回退为一次新查询; 其余错误直接抛出.
@@ -1476,6 +1775,38 @@ class AppState extends ChangeNotifier {
         lastNetDiag = client.lastDiag;
         client.dispose();
       }
+    }
+  }
+
+  /// 完整查询一次 (v2.0.1, 玩家页后台补全数据用): 直接做一次新的完整
+  /// 查询, 成功扣 1 次 (免费账号每天 5 次, PRO 不限次); 失败不扣次,
+  /// 抛 HenrikException 由调用方显示原因 + 重试.
+  Future<PlayerPageData> completePlayerPage(PlayerIdentity identity,
+      String regionCode, SharedPreferences prefs) async {
+    if (!useBackend || !backendLoggedIn) {
+      throw const HenrikException(
+          HenrikErrorKind.unauthorized, 'Backend login required');
+    }
+    await ensureProxyDetected();
+    final client = api;
+    try {
+      final result = await client.lookupComplete(
+          identity.name, identity.tag, regionCode);
+      _applyQuota(result.quota);
+      lastNetDiag = client.lastDiag;
+      return PlayerPageData(
+        profile: result.profile,
+        matches: result.matches,
+        stats: _aggregate(result.matches),
+        dataUpdatedAt: result.updatedAt,
+        cacheStale: result.cacheStale,
+        lifetime:
+            await _fetchLifetimeBestEffort(client, result.profile.puuid),
+        fromComplete: true,
+      );
+    } finally {
+      lastNetDiag = client.lastDiag;
+      client.dispose();
     }
   }
 
@@ -1537,7 +1868,6 @@ class AppState extends ChangeNotifier {
       dataCacheStale = result.cacheStale;
       lifetimeSummary = await _fetchLifetimeBestEffort(client, result.profile.puuid);
       _resetMatchesPaging();
-      await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1601,7 +1931,6 @@ class AppState extends ChangeNotifier {
       dataCacheStale = result.cacheStale;
       lifetimeSummary = await _fetchLifetimeBestEffort(client, result.profile.puuid);
       _resetMatchesPaging();
-      await _recordRrSnapshot(result.profile, prefs);
       if (result.quota != null) {
         quotaRemaining = result.quota!.remaining;
         quotaTotal = result.quota!.total;
@@ -1667,13 +1996,11 @@ class AppState extends ChangeNotifier {
     var legTotal = 0;
     var hsMatchCount = 0;
     for (final m in list) {
-      // v1.4.6: 平局 (won == null) 既不算胜也不算负, 单独记 draws.
-      // Phase 5 (截图问题 8): 非队伍模式 (死斗/升级) 本来就没有胜负,
-      // won 为 null 但 isTeamMode 为 false — 不能算平局, 也不能算败场,
-      // 直接跳过 (胜/负/平三项都不计, 总场次仍计).
+      // v2.0.1: 只有 isDraw 才是平局. 回合数未知时 won 为 null
+      // 但 isDraw 为 false — 未知结果绝不计入平局, 也不计入胜/负.
       if (m.won == true) wins++;
       if (m.won == false && m.isTeamMode) losses++;
-      if (m.won == null && m.isTeamMode) draws++;
+      if (m.isDraw) draws++;
       if (m.won != null) form.add(m.won!);
       kills += m.kills ?? 0;
       deaths += m.deaths ?? 0;
