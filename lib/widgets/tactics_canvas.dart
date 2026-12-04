@@ -314,7 +314,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.black54,
-            border: Border.all(color: selected ? AppTheme.primaryYellow : Colors.white70, width: selected ? 2 : 1),
+            border: Border.all(color: selected ? AppTheme.ctaRed : Colors.white70, width: selected ? 2 : 1),
             borderRadius: BorderRadius.circular(6),
           ),
           child: icon == null
@@ -372,7 +372,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
               height: 36,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: selected ? AppTheme.primaryYellow : ringColor, width: selected ? 3 : 2),
+                border: Border.all(color: selected ? AppTheme.ctaRed : ringColor, width: selected ? 3 : 2),
                 color: Colors.black54,
               ),
               child: ClipOval(
@@ -412,7 +412,7 @@ class _TacticsPainter extends CustomPainter {
       if (r.points.length < 2) continue;
       final color = _parseColor(r.color);
       final paint = Paint()
-        ..color = r.id == selectedRouteId ? AppTheme.primaryYellow : color
+        ..color = r.id == selectedRouteId ? AppTheme.ctaRed : color
         ..strokeWidth = 3
         ..style = PaintingStyle.stroke;
       final path = Path();
@@ -431,7 +431,7 @@ class _TacticsPainter extends CustomPainter {
     final drawings = [...data.drawings, if (preview != null) preview!];
     for (final d in drawings) {
       final selected = d.id == selectedDrawingId;
-      final color = selected ? AppTheme.primaryYellow : _parseColor(d.color);
+      final color = selected ? AppTheme.ctaRed : _parseColor(d.color);
       final paint = Paint()
         ..color = color
         ..strokeWidth = d.width
