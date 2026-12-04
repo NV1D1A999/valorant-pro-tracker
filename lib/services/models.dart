@@ -1,6 +1,7 @@
 // 数据模型 — 全部字段按 HenrikDev API v4.6.0 (Swagger) 的实际返回解析.
 // 任何字段缺失 -> null -> 界面显示「暂无数据」, 绝不用假数据填充.
 // 字段级验证待 Key: 爆头率/ACS/经济等是否真实返回, 拿到 Key 后真调用一次才能定.
+import 'dart:math' as math;
 
 /// 玩家身份 (v1.4.5): PlayerPage 的路由参数, 与共享 AppState 解耦.
 /// puuid 是身份稳定键 (对局详情自带, 不受改名影响); 无 puuid 时
@@ -534,6 +535,13 @@ class KillEvent {
   final int? timeInRoundMs; // time_in_round (毫秒, 回合内相对时间)
   final int? timeInMatchMs; // kill_time_in_match (毫秒, 全场相对时间, 若返回)
   final List<String> assistants; // 助攻者 puuid
+  // 击杀位置 (v1.4.10, 回合事件击杀距离): 击杀者与受害者的地图坐标
+  // (Henrik kills[] 的 player_locations_on_kill[] / death_location,
+  // 单位为游戏内坐标, 100 单位 ≈ 1 米); 任一缺失时距离为 null, 不编造.
+  final int? killerX;
+  final int? killerY;
+  final int? victimX;
+  final int? victimY;
   const KillEvent({
     required this.roundNumber,
     this.killerName,
@@ -548,7 +556,25 @@ class KillEvent {
     this.timeInRoundMs,
     this.timeInMatchMs,
     this.assistants = const [],
+    this.killerX,
+    this.killerY,
+    this.victimX,
+    this.victimY,
   });
+
+  /// 击杀距离 (米) = 击杀者与受害者坐标的欧氏距离 / 100.
+  /// 任一坐标缺失时为 null. 真实对局里多为 1-30 米 (见测试断言).
+  double? get killDistanceM {
+    if (killerX == null ||
+        killerY == null ||
+        victimX == null ||
+        victimY == null) {
+      return null;
+    }
+    final dx = (killerX! - victimX!).toDouble();
+    final dy = (killerY! - victimY!).toDouble();
+    return math.sqrt(dx * dx + dy * dy) / 100;
+  }
 }
 
 /// 首杀 / 首死事件 (Henrik 无原生字段, 由 kills[] 最早 time_in_round 推导).
