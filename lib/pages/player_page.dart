@@ -32,19 +32,22 @@ import 'match_detail_page.dart';
 /// (各 6 Act). 校验: 2026-12-04 当前赛季是 V26 ACT VI, 截图里的
 /// e11a6 正好是第 11 组第 6 个 Act, 对得上; 不是 EPISODE 11 (官方表
 /// 里没有 EPISODE 11).
-/// 传入 UUID 时直接按 uuid 查表; 映射不上 (未知 id / 越界) 时返回原 id,
-/// 不编造. 纯函数, 可单测.
-String seasonDisplayName(String seasonId, List<SeasonAct> acts) {
+/// 传入 UUID 时直接按 uuid 查表; 映射不上 (未知 id / 越界, 如
+/// "e12aV27" — act 部分不是数字, 不符合 e{ep}a{act} 形态) 时返回
+/// unknownLabel (默认 "未知赛季"), 绝不把原始 id 显示给用户.
+/// 纯函数, 可单测.
+String seasonDisplayName(String seasonId, List<SeasonAct> acts,
+    {String unknownLabel = '未知赛季'}) {
   final id = seasonId.trim();
   for (final a in acts) {
     if (a.uuid.toLowerCase() == id.toLowerCase()) return a.label;
   }
   final m =
       RegExp(r'^e(\d+)a(\d+)$', caseSensitive: false).firstMatch(id);
-  if (m == null) return seasonId;
+  if (m == null) return unknownLabel;
   final ep = int.tryParse(m.group(1)!);
   final act = int.tryParse(m.group(2)!);
-  if (ep == null || act == null || ep < 1 || act < 1) return seasonId;
+  if (ep == null || act == null || ep < 1 || act < 1) return unknownLabel;
   // 按首次出现顺序给 Episode 分组 (acts 保证按时间升序).
   final groups = <String, List<SeasonAct>>{};
   final order = <String>[];
@@ -55,10 +58,21 @@ String seasonDisplayName(String seasonId, List<SeasonAct> acts) {
     }
     groups[a.episode]!.add(a);
   }
-  if (ep > order.length) return seasonId;
+  if (ep > order.length) return unknownLabel;
   final group = groups[order[ep - 1]]!;
-  if (act > group.length) return seasonId;
+  if (act > group.length) return unknownLabel;
   return group[act - 1].label;
+}
+
+/// 历史赛季表现里值得显示的行 (v2.0.2): 只留至少有一项真实数据的赛季
+/// (场次 > 0, 或有最终段位, 或胜场 > 0); 全空的行 (如 Henrik 返回的
+/// "e12aV27" 占位条目: 场次 —、段位/胜率全是暂无数据) 和 0 场 0 胜的
+/// 行直接隐藏, 不占一行. 纯函数, 可单测.
+List<SeasonStats> visibleSeasonRows(List<SeasonStats> seasons) {
+  return seasons
+      .where((s) =>
+          (s.games ?? 0) > 0 || s.finalRankName != null || (s.wins ?? 0) > 0)
+      .toList();
 }
 
 class PlayerPage extends StatefulWidget {
@@ -274,8 +288,20 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 时自动做一次完整查询, 顶部显示「正在补全数据…」横幅, 不清空页面.
   /// 免费账号会扣 1 次 (横幅里写明), 次数用完时不触发; PRO 不限次.
   /// 失败时横幅显示真实原因 + 重试按钮. 每次打开页面最多自动触发一次.
-  Future<void> _maybeComplete(PlayerPageData data) async {
-    if (!mounted || _completeAttempted || !data.needsCompletion) return;
+  /// 正在跑的补全任务 (v2.0.2): 点对局时若补全在跑, 先等它跑完再进详情页,
+  /// 避免撞守卫 403.
+  Future<void>? _completionFuture;
+
+  /// 后台补全 (v2.0.1): 轻量路径来的数据缺 ACS / 胜率 / 场均 ADR
+  /// 时自动做一次完整查询, 顶部显示「正在补全数据…」横幅, 不清空页面.
+  /// 免费账号会扣 1 次 (横幅里写明), 次数用完时不触发; PRO 不限次.
+  /// 失败时横幅显示真实原因 + 重试按钮. 每次打开页面最多自动触发一次.
+  /// v2.0.2: 返回本次补全的 Future (已触发过/不需补全时返回已完成的
+  /// Future), 供点对局时等待; 真正的跑动逻辑在 _runComplete.
+  Future<void> _maybeComplete(PlayerPageData data) {
+    if (!mounted || _completeAttempted || !data.needsCompletion) {
+      return Future.value();
+    }
     _completeAttempted = true;
     final st = widget.state;
     if (st.quotaPlan != 'pro' &&
@@ -287,13 +313,22 @@ class _PlayerPageState extends State<PlayerPage> {
           _completeBlocked = true;
         });
       }
-      return;
+      return Future.value();
     }
-    setState(() {
-      _completing = true;
-      _completeError = null;
-      _completeBlocked = false;
-    });
+    final fut = _runComplete();
+    _completionFuture = fut;
+    return fut;
+  }
+
+  Future<void> _runComplete() async {
+    final st = widget.state;
+    if (mounted) {
+      setState(() {
+        _completing = true;
+        _completeError = null;
+        _completeBlocked = false;
+      });
+    }
     try {
       final fresh = await st
           .completePlayerPage(widget.identity, _region, widget.prefs)
@@ -343,6 +378,50 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     _completeAttempted = false;
     _maybeComplete(data);
+  }
+
+  /// v2.0.2: 点对局前先保证已有完整查询 (详情页守卫要求已存完整结果).
+  /// - 补全在跑: 等它跑完, 不要直接进详情页撞 403.
+  /// - 还没补全 (自动补全失败/未触发): 现在补一次, 成功才进详情页.
+  /// - 补全失败: 显示真实原因 + 重试, 不进详情页, 绝不给用户看
+  ///   "HTTP 403 (COMPLETED_LOOKUP_REQUIRED)" 这种原始报错.
+  Future<void> _openMatch(MatchSummary m) async {
+    if (_completing && _completionFuture != null) {
+      await _completionFuture;
+      if (!mounted) return;
+    }
+    final data = _lastData;
+    if (data != null && data.needsCompletion && !_completing) {
+      _completeAttempted = false;
+      await _maybeComplete(data);
+      if (!mounted) return;
+    }
+    if (_completeError != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_completeError!),
+          action: _completeBlocked
+              ? null
+              : SnackBarAction(
+                  label: widget.state.t('retry'),
+                  onPressed: _retryComplete,
+                ),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MatchDetailPage(
+            state: widget.state,
+            prefs: widget.prefs,
+            matchId: m.matchId,
+            currentName: widget.identity.name,
+            currentTag: widget.identity.tag),
+      ),
+    );
   }
 
   /// v2.0.1: 补全/刷新状态横幅 — 正在补全时显示进度 + 扣次说明
@@ -550,25 +629,45 @@ class _PlayerPageState extends State<PlayerPage> {
               : stats.acsTrend;
           final width = MediaQuery.of(context).size.width;
           final isDesktop = width > 1024;
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-              vertical: 16,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1100),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // v2.0.1: 刷新进度条 + 补全/刷新状态横幅 (有旧数据时
-                    // 刷新和补全都不清空页面, 状态只显示在这里).
-                    if (_refreshing)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 12),
-                        child: LinearProgressIndicator(),
-                      ),
-                    _statusBanner(st),
+          // v2.0.2: 补全/刷新状态横幅钉在顶部, 不随滚动消失 (之前在滚动区
+          // 顶部, 往下翻就看不到补全失败的原因和重试按钮).
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1100),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isDesktop ? 48 : AppTheme.pagePadding,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_refreshing)
+                          const Padding(
+                            padding:
+                                EdgeInsets.only(top: 16, bottom: 12),
+                            child: LinearProgressIndicator(),
+                          ),
+                        _statusBanner(st),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 48 : AppTheme.pagePadding,
+                    vertical: 16,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1100),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                     // 头像 + 昵称突出
                     VCard(
                       accentTop: true,
@@ -736,7 +835,9 @@ class _PlayerPageState extends State<PlayerPage> {
                                   const SizedBox(height: 8),
                                   Text(
                                     seasonDisplayName(profile.peakSeasonId!,
-                                        widget.state.seasonTable.acts),
+                                        widget.state.seasonTable.acts,
+                                        unknownLabel:
+                                            st.t('unknownSeason')),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppTheme.textSecondary,
@@ -792,7 +893,9 @@ class _PlayerPageState extends State<PlayerPage> {
                     // Phase 3: 历史赛季表现 — by_season 全表 (按场次降序),
                     // 每行: 赛季 id + 当季最终段位 + 胜率 + 场次;
                     // 上游未返回赛季数据时不显示本卡, 不编造.
-                    if (profile.seasons.isNotEmpty)
+                    // v2.0.2: 只显示有真实数据的行 (visibleSeasonRows),
+                    // 全空的行 (如 e12aV27 占位条目) 直接隐藏.
+                    if (visibleSeasonRows(profile.seasons).isNotEmpty)
                       VCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -805,7 +908,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            ...profile.seasons.map((s) {
+                            ...visibleSeasonRows(profile.seasons).map((s) {
                               final isCurrent =
                                   s.seasonId == profile.currentSeasonId;
                               return Padding(
@@ -815,7 +918,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        '${st.t('season')} ${seasonDisplayName(s.seasonId, widget.state.seasonTable.acts)}'
+                                        '${st.t('season')} ${seasonDisplayName(s.seasonId, widget.state.seasonTable.acts, unknownLabel: st.t('unknownSeason'))}'
                                         '${isCurrent ? ' · ${st.t('seasonRank')}' : ''}',
                                         style: const TextStyle(fontSize: 13),
                                         maxLines: 1,
@@ -1244,7 +1347,10 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
               ),
             ),
-          );
+          ),
+        ),
+      ],
+    );
         },
       ),
     );
@@ -1418,7 +1524,8 @@ class _PlayerPageState extends State<PlayerPage> {
         if (seasonId != null)
           Flexible(
             child: Text(
-              seasonDisplayName(seasonId, widget.state.seasonTable.acts),
+              seasonDisplayName(seasonId, widget.state.seasonTable.acts,
+                  unknownLabel: widget.state.t('unknownSeason')),
               style:
                   const TextStyle(fontSize: 11, color: AppTheme.textMuted),
               maxLines: 1,
@@ -1467,18 +1574,9 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _matchCard(BuildContext context, MatchSummary m) {
     final st = widget.state;
     return VCard(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => MatchDetailPage(
-                state: st,
-                prefs: widget.prefs,
-                matchId: m.matchId,
-                currentName: widget.identity.name,
-                currentTag: widget.identity.tag),
-          ),
-        );
-      },
+      // v2.0.2: 点对局先保证完整查询 (在跑就等, 没跑就补), 成功才进详情页;
+      // 绝不直接进详情页撞守卫 403.
+      onTap: () => _openMatch(m),
       child: Row(
         children: [
           Container(
