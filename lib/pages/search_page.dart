@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
+import 'leaderboard_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
 
@@ -204,14 +205,7 @@ class _SearchPageState extends State<SearchPage> {
       builder: (context, _) {
         return Scaffold(
           body: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF16222E), AppTheme.bg, AppTheme.bg],
-                stops: [0.0, 0.45, 1.0],
-              ),
-            ),
+            color: AppTheme.bg,
             child: SafeArea(
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(
@@ -247,8 +241,8 @@ class _SearchPageState extends State<SearchPage> {
                           st.t('searchPlayer'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w400,
                             color: AppTheme.textPrimary,
                           ),
                         ),
@@ -259,7 +253,7 @@ class _SearchPageState extends State<SearchPage> {
                             borderRadius: BorderRadius.circular(12),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.valorantRed.withOpacity(
+                                color: AppTheme.primaryYellow.withOpacity(
                                     _focus.hasFocus ? 0.45 : 0.22),
                                 blurRadius: _focus.hasFocus ? 28 : 18,
                                 spreadRadius: 1,
@@ -281,7 +275,7 @@ class _SearchPageState extends State<SearchPage> {
                             decoration: InputDecoration(
                               hintText: st.t('searchHint'),
                               prefixIcon: const Icon(Icons.search,
-                                  color: AppTheme.valorantRed),
+                                  color: AppTheme.primaryYellow),
                               suffixIcon: _controller.text.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(Icons.clear,
@@ -301,7 +295,7 @@ class _SearchPageState extends State<SearchPage> {
                             child: Text(
                               _inlineError!,
                               style: const TextStyle(
-                                  color: AppTheme.valorantRed, fontSize: 13),
+                                  color: AppTheme.primaryYellow, fontSize: 13),
                             ),
                           ),
                         const SizedBox(height: 12),
@@ -350,7 +344,7 @@ class _SearchPageState extends State<SearchPage> {
                                     : st.t('searchButton'),
                                 style: const TextStyle(
                                     fontSize: 16,
-                                    fontWeight: FontWeight.w800),
+                                    fontWeight: FontWeight.w400),
                               ),
                             ),
                           ),
@@ -388,6 +382,39 @@ class _SearchPageState extends State<SearchPage> {
                           _errorCard(),
                         if (!st.isLoading && st.lastError == null) ...[
                           const SizedBox(height: 32),
+                          // v2.0.0 A 阶段: 排行榜不再是底导 Tab, 入口移到查询页;
+                          // 点开就是现有的 LeaderboardPage, 功能一个不少.
+                          VCard(
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => LeaderboardPage(
+                                    state: widget.state,
+                                    prefs: widget.prefs,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Row(
+                              children: [
+                                const Icon(Icons.leaderboard,
+                                    color: AppTheme.primaryYellow),
+                                const SizedBox(width: 12),
+                                Text(
+                                  st.t('leaderboard'),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w400,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                const Spacer(),
+                                const Icon(Icons.chevron_right,
+                                    color: AppTheme.textSecondary),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 32),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -395,7 +422,7 @@ class _SearchPageState extends State<SearchPage> {
                                 st.t('recentSearches'),
                                 style: const TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w400,
                                   color: AppTheme.textPrimary,
                                 ),
                               ),
@@ -522,7 +549,7 @@ class _SearchPageState extends State<SearchPage> {
               const Icon(
                 Icons.cloud_off,
                 size: 14,
-                color: AppTheme.valorantRed,
+                color: AppTheme.primaryYellow,
               ),
               const SizedBox(width: 6),
               Text(
@@ -573,11 +600,11 @@ class _SearchPageState extends State<SearchPage> {
       onSelected: (_) async {
         await st.setRegion(value, widget.prefs);
       },
-      selectedColor: AppTheme.valorantRed,
+      selectedColor: AppTheme.primaryYellow,
       backgroundColor: AppTheme.card,
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : AppTheme.textSecondary,
-        fontWeight: isSelected ? FontWeight.w800 : FontWeight.normal,
+        fontWeight: FontWeight.w400,
       ),
       side: const BorderSide(color: AppTheme.border),
     );
