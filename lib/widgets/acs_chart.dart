@@ -84,7 +84,7 @@ class AcsChart extends StatelessWidget {
             Text(title,
                 style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w400,
                     color: AppTheme.textPrimary)),
             Text('ACS ${spots.last.y.toStringAsFixed(0)}',
                 style: AppTheme.num(13)),
@@ -118,7 +118,7 @@ class AcsChart extends StatelessWidget {
                       child: Text(
                         v.toStringAsFixed(0),
                         style: const TextStyle(
-                            fontSize: 10, color: AppTheme.textMuted),
+                            fontSize: 11, color: AppTheme.textMuted),
                       ),
                     ),
                   ),
@@ -142,7 +142,7 @@ class AcsChart extends StatelessWidget {
                             'ACS ${s.y.toStringAsFixed(0)}',
                             const TextStyle(
                                 color: AppTheme.textPrimary,
-                                fontWeight: FontWeight.w700),
+                                fontWeight: FontWeight.w400),
                           ))
                       .toList(),
                 ),
@@ -151,13 +151,13 @@ class AcsChart extends StatelessWidget {
                 LineChartBarData(
                   spots: spots,
                   isCurved: true,
-                  color: AppTheme.valorantRed,
+                  color: AppTheme.primaryYellow,
                   barWidth: 2.5,
                   isStrokeCapRound: true,
                   dotData: const FlDotData(show: true),
                   belowBarData: BarAreaData(
                     show: true,
-                    color: AppTheme.valorantRed.withOpacity(0.15),
+                    color: AppTheme.primaryYellow.withOpacity(0.15),
                   ),
                 ),
               ],
