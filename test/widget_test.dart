@@ -30,7 +30,34 @@ void main() {
       expect(tr(code, 'noData').isNotEmpty, true);
       expect(tr(code, 'attack').isNotEmpty, true);
       expect(tr(code, 'defense').isNotEmpty, true);
+      // v2.0.0 A 阶段新底导文案: 11 种语言都要有.
+      expect(tr(code, 'tactics').isNotEmpty, true);
+      expect(tr(code, 'profile').isNotEmpty, true);
+      // v2.0.0 H2 阶段新文案 (反馈表单 / 缓存过期 / 生涯累积):
+      // 11 种语言都要有, 且不能回退成 key 本身.
+      for (final key in [
+        'feedbackTitle', 'feedbackTitleHint', 'feedbackTitleRequired',
+        'feedbackBody', 'feedbackBodyHint', 'feedbackBodyRequired',
+        'feedbackContact', 'feedbackContactHint', 'feedbackScreenshotAdd',
+        'feedbackScreenshotRemove', 'feedbackScreenshotTooBig',
+        'feedbackScreenshotFailed', 'feedbackSubmit', 'feedbackSubmitting',
+        'feedbackSubmitted', 'feedbackSubmitFailed', 'dataMayBeStale',
+        'lifetimeTitle', 'lifetimeSince', 'lifetimeMatches',
+        'lifetimeLastSync', 'lifetimeEmpty',
+      ]) {
+        expect(tr(code, key).isNotEmpty, true, reason: '$code missing $key');
+        expect(tr(code, key), isNot(key), reason: '$code untranslated $key');
+      }
     }
+    // v2.0.0 B 阶段: 查询 / 分析 / 战术地图 / 关注 / 我的.
+    expect(tr('zh-Hans', 'home'), '查询');
+    expect(tr('zh-Hans', 'stats'), '分析');
+    expect(tr('zh-Hans', 'friends'), '关注');
+    expect(tr('zh-Hans', 'tactics'), '战术地图');
+    expect(tr('zh-Hans', 'profile'), '我的');
+    expect(tr('en', 'home'), 'Search');
+    expect(tr('en', 'friends'), 'Following');
+    expect(tr('en', 'tactics'), 'Tactics');
     // 三种中文互相不同文件、互不转换: 台湾用「牌階」/「特務」, 简体用「段位」/「特工」.
     expect(tr('zh-TW', 'rank'), '牌階');
     expect(tr('zh-Hans', 'rank'), '段位');
@@ -73,8 +100,19 @@ void main() {
         ValorantProTrackerApp(state: state, prefs: prefs));
     await tester.pumpAndSettle();
     // 首页搜索框与品牌名可见, 无 Key 时不崩溃、不造数据.
-    expect(find.text('VALORANT'), findsWidgets);
+    expect(find.text('V-TACTICS'), findsWidgets);
     expect(find.byIcon(Icons.search), findsWidgets);
     expect(find.text('KiasaaToT#impig'), findsNothing);
+    // v2.0.0 B 阶段底导: 查询 / 分析 / 战术地图 / 关注 / 我的;
+    // 排行榜、设置不再是底导 Tab (排行榜入口在查询页内, 设置页保留在代码里).
+    expect(find.text('查询'), findsWidgets);
+    expect(find.text('分析'), findsWidgets);
+    expect(find.text('战术地图'), findsWidgets);
+    expect(find.text('关注'), findsWidgets);
+    expect(find.text('我的'), findsWidgets);
+    expect(find.text('战绩'), findsNothing);
+    expect(find.text('好友'), findsNothing);
+    expect(find.text('数据'), findsNothing);
+    expect(find.text('设置'), findsNothing);
   });
 }
