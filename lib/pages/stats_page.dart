@@ -246,6 +246,8 @@ class _StatsPageState extends State<StatsPage> {
                             values: stats.mapWinRate,
                             counts: stats.mapMatches,
                             noDataLabel: st.t('noChartData'),
+                            // v2.0.2: 胜率未知的地图也显示, 标暂无数据.
+                            unknownLabel: st.t('noData'),
                           ),
                         ],
                       ),
