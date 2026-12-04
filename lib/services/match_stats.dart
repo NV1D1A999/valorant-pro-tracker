@@ -321,6 +321,14 @@ String? formatTimeInRound(int? ms) {
   return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
 }
 
+/// 回合内时间短格式 (v1.4.10, 回合事件行): 毫秒 -> "0m3s" / "1m5s"
+/// (对照国服参考 App 的 0m3s 样式). ms 为 null 或负数时返回 null.
+String? formatTimeInRoundShort(int? ms) {
+  if (ms == null || ms < 0) return null;
+  final totalSeconds = ms ~/ 1000;
+  return '${totalSeconds ~/ 60}m${totalSeconds % 60}s';
+}
+
 /// 玩家筛选键: 有 puuid 用 puuid, 否则用小写 name#tag.
 /// 击杀者与受害者用同一规则取键, 保证筛选能命中两侧.
 String killPlayerKey({String? puuid, String? name, String? tag}) {
