@@ -696,11 +696,12 @@ void main() {
           'V26 ACT VI');
     });
 
-    test('映射不上时原样返回, 不编造', () {
-      expect(seasonDisplayName('xyz', kBundledSeasonActs), 'xyz');
-      expect(seasonDisplayName('e99a1', kBundledSeasonActs), 'e99a1');
-      expect(seasonDisplayName('e11a9', kBundledSeasonActs), 'e11a9');
-      expect(seasonDisplayName('e0a1', kBundledSeasonActs), 'e0a1');
+    test('映射不上时显示未知赛季, 绝不把原始 id 给用户看 (v2.0.2)', () {
+      expect(seasonDisplayName('xyz', kBundledSeasonActs), '未知赛季');
+      expect(seasonDisplayName('e99a1', kBundledSeasonActs), '未知赛季');
+      expect(seasonDisplayName('e11a9', kBundledSeasonActs), '未知赛季');
+      expect(seasonDisplayName('e0a1', kBundledSeasonActs), '未知赛季');
+      expect(seasonDisplayName('e12aV27', kBundledSeasonActs), '未知赛季');
     });
   });
 
