@@ -55,10 +55,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 VCard(
                   child: ExpansionTile(
                     leading: const Icon(Icons.language,
-                        size: 18, color: AppTheme.valorantRed),
+                        size: 18, color: AppTheme.primaryYellow),
                     title: Text(st.t('language'),
                         style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w800)),
+                            fontSize: 15, fontWeight: FontWeight.w400)),
                     subtitle: Text(
                       _currentLocaleLabel(st),
                       style: const TextStyle(
@@ -67,7 +67,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
                     children: SupportedLocales.all.map((loc) {
-                      final selected = st.locale == loc.$1;
                       return RadioListTile<String>(
                         value: loc.$1,
                         groupValue: st.locale,
@@ -78,17 +77,15 @@ class _SettingsPageState extends State<SettingsPage> {
                         },
                         title: Text(
                           loc.$3,
-                          style: TextStyle(
-                            fontWeight: selected
-                                ? FontWeight.w800
-                                : FontWeight.normal,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                         subtitle: Text(loc.$2,
                             style: const TextStyle(
                                 color: AppTheme.textSecondary,
                                 fontSize: 12)),
-                        activeColor: AppTheme.valorantRed,
+                        activeColor: AppTheme.primaryYellow,
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                       );
@@ -114,13 +111,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         height: 40,
                         decoration: BoxDecoration(
                           color:
-                              AppTheme.valorantRed.withOpacity(0.15),
+                              AppTheme.primaryYellow.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                              color: AppTheme.valorantRed.withOpacity(0.5)),
+                              color: AppTheme.primaryYellow.withOpacity(0.5)),
                         ),
                         child: const Icon(Icons.diamond_outlined,
-                            color: AppTheme.valorantRed),
+                            color: AppTheme.primaryYellow),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -130,7 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             Text(st.t('vipTitle'),
                                 style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w800)),
+                                    fontWeight: FontWeight.w400)),
                             const SizedBox(height: 4),
                             Text(
                               st.quotaPlan == 'pro'
@@ -166,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             onSelected: (_) async {
                               await st.setRegion(r, widget.prefs);
                             },
-                            selectedColor: AppTheme.valorantRed,
+                            selectedColor: AppTheme.primaryYellow,
                             backgroundColor: AppTheme.bgSecondary,
                             labelStyle: TextStyle(
                               color: selected
@@ -287,7 +284,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           children: [
                             Text(st.t('clearCache'),
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
+                                    fontWeight: FontWeight.w400)),
                             const SizedBox(height: 4),
                             Text(
                               st.t('recentSearches'),
@@ -320,7 +317,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       await st.setSaveRecent(v, widget.prefs);
                     },
                     title: Text(st.t('recentSearches')),
-                    activeColor: AppTheme.valorantRed,
+                    activeColor: AppTheme.primaryYellow,
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
@@ -333,13 +330,13 @@ class _SettingsPageState extends State<SettingsPage> {
                       _sectionTitle(Icons.info_outline, st.t('about')),
                       const SizedBox(height: 8),
                       Text(
-                        '${st.t('appName')} · ${st.t('version')} 1.4.12',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        '${st.t('appName')} · ${st.t('version')} 1.4.13',
+                        style: const TextStyle(fontWeight: FontWeight.w400),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         st.t('privacyTitle'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: const TextStyle(fontWeight: FontWeight.w400),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -378,11 +375,11 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _sectionTitle(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: AppTheme.valorantRed),
+        Icon(icon, size: 18, color: AppTheme.primaryYellow),
         const SizedBox(width: 8),
         Text(
           text,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
         ),
       ],
     );
