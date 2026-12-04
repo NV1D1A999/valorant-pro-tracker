@@ -261,6 +261,46 @@ class AuthApi {
     });
   }
 
+  /// GET /api/v1/me (需登录, v2.0.1 / 后端 1.3.1).
+  /// 返回软件账号档案 {id, email, riotName, riotTag, affinity,
+  /// emailVerified, avatarDataUrl}; 无头像时 avatarDataUrl 为 null.
+  /// 401 时自动刷新 Token 重试一次 (见 _withRefresh).
+  Future<Map<String, dynamic>?> fetchMyProfile(String token) async {
+    return _withRefresh(token, (t) async {
+      final res = await _get('/api/v1/me', token: t);
+      if (res.statusCode != 200) throw _asError(res);
+      return _decode(res.body);
+    });
+  }
+
+  /// POST /api/v1/me/avatar {imageBase64, mimeType} (需登录, v2.0.1 / 1.3.1).
+  /// imageBase64 为不带 data: 前缀的原始 base64; mimeType 仅 image/jpeg /
+  /// image/png. 成功 200 返回 {avatarDataUrl}. 失败按服务端错误码抛
+  /// AuthException (AVATAR_INVALID_TYPE / AVATAR_TOO_LARGE 等).
+  Future<String?> uploadAvatar(
+      String token, String imageBase64, String mimeType) async {
+    return _withRefresh(token, (t) async {
+      final res = await _post('/api/v1/me/avatar',
+          {'imageBase64': imageBase64, 'mimeType': mimeType},
+          extraHeaders: _authHeaders(t));
+      if (res.statusCode != 200) throw _asError(res);
+      final d = _decode(res.body);
+      return d?['avatarDataUrl'] as String?;
+    });
+  }
+
+  /// DELETE /api/v1/me/avatar (需登录, v2.0.1 / 后端 1.3.1).
+  /// 清除云端头像, 恢复默认红底首字母; 成功 200 返回 {avatarDataUrl: null}.
+  Future<void> deleteAvatar(String token) async {
+    return _withRefresh(token, (t) async {
+      final uri = Uri.parse('$_base/api/v1/me/avatar');
+      final res = await _client
+          .delete(uri, headers: _authHeaders(t))
+          .timeout(requestTimeout);
+      if (res.statusCode != 200) throw _asError(res);
+    });
+  }
+
   /// DELETE /api/v1/users/me/sessions/:id (需登录).
   /// 撤销当前会话 = 退出登录, 调用方据此清本地态.
   /// 返回 true 表示被撤销的是当前会话.
