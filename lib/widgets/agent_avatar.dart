@@ -74,8 +74,8 @@ class AgentAvatar extends StatelessWidget {
                   ? (agentName ?? '?')[0].toUpperCase()
                   : '?',
               style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.valorantRed),
+                  fontWeight: FontWeight.w400,
+                  color: AppTheme.primaryYellow),
             ),
     );
   }
@@ -122,7 +122,7 @@ class CardAvatar extends StatelessWidget {
       child: Text(
         name.isNotEmpty ? name[0].toUpperCase() : '?',
         style: const TextStyle(
-            fontWeight: FontWeight.w900, color: AppTheme.valorantRed),
+            fontWeight: FontWeight.w400, color: AppTheme.primaryYellow),
       ),
     );
   }
