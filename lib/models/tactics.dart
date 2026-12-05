@@ -5,6 +5,8 @@
 // 技能标记的特工必须已在本步放置; 坐标须在 0..1 内.
 import 'dart:math' as math;
 
+import '../l10n/localization.dart';
+
 class TacticsPlayer {
   final String id;
   final String side; // ally | enemy
@@ -270,33 +272,34 @@ class TacticsPageData {
     );
   }
 
-  /// 与服务端一致的校验, 返回第一条错误原因, 通过返回 null.
+  /// 与服务端一致的校验, 返回第一条错误码 (2.0.8: 不再直接返回中文,
+  /// 调用方用 state.t(tacticsErrorKey(code)) 显示本地化文案), 通过返回 null.
   String? validate() {
     final ally = players.where((p) => p.side == 'ally').length;
     final enemy = players.where((p) => p.side == 'enemy').length;
-    if (ally > 5 || enemy > 5) return '每队最多 5 人';
-    if (players.where((p) => p.hasSpike).length > 1) return '最多 1 人携带爆能器';
+    if (ally > 5 || enemy > 5) return 'tooManyPlayers';
+    if (players.where((p) => p.hasSpike).length > 1) return 'tooManySpikes';
     final ids = players.map((p) => p.id).toSet();
-    if (ids.length != players.length) return '玩家 id 重复';
+    if (ids.length != players.length) return 'duplicatePlayerId';
     final placedAgents = players.map((p) => p.agentUuid).toSet();
     for (final p in players) {
-      if (p.agentUuid.isEmpty || p.agentName.isEmpty) return '玩家缺少特工';
-      if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return '玩家位置超出地图';
+      if (p.agentUuid.isEmpty || p.agentName.isEmpty) return 'playerMissingAgent';
+      if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return 'playerOutOfBounds';
     }
     for (final r in routes) {
-      if (r.points.length < 2) return '路线至少需要 2 个点';
-      if (r.playerId != null && r.playerId!.isNotEmpty && !ids.contains(r.playerId)) return '路线关联了不存在的玩家';
+      if (r.points.length < 2) return 'routeTooShort';
+      if (r.playerId != null && r.playerId!.isNotEmpty && !ids.contains(r.playerId)) return 'routeUnknownPlayer';
       for (final pt in r.points) {
-        if (pt.x < 0 || pt.x > 1 || pt.y < 0 || pt.y > 1) return '路线点超出地图';
+        if (pt.x < 0 || pt.x > 1 || pt.y < 0 || pt.y > 1) return 'routePointOutOfBounds';
       }
     }
     for (final a in abilities) {
-      if (!placedAgents.contains(a.agentUuid)) return '技能标记的特工未在本步放置';
-      if (a.abilitySlot < 0 || a.abilitySlot > 3) return '技能槽位无效';
-      if (a.x < 0 || a.x > 1 || a.y < 0 || a.y > 1) return '技能标记超出地图';
+      if (!placedAgents.contains(a.agentUuid)) return 'abilityAgentNotPlaced';
+      if (a.abilitySlot < 0 || a.abilitySlot > 3) return 'abilitySlotInvalid';
+      if (a.x < 0 || a.x > 1 || a.y < 0 || a.y > 1) return 'abilityOutOfBounds';
     }
     for (final d in drawings) {
-      if (d.kind == 'text' && (d.text == null || d.text!.trim().isEmpty)) return '文字标记不能为空';
+      if (d.kind == 'text' && (d.text == null || d.text!.trim().isEmpty)) return 'textEmpty';
     }
     return null;
   }
@@ -397,16 +400,23 @@ class TacticsPlan {
     this.updatedAt = '',
   });
 
-  static const Map<String, String> categoryNames = {
-    'a': 'A 点',
-    'b': 'B 点',
-    'fake': '假打',
-    'clutch': '残局',
-    'custom': '自定义',
+  static const List<String> categoryCodes = ['a', 'b', 'fake', 'clutch', 'custom'];
+
+  static const Map<String, String> _categoryKeys = {
+    'a': 'tacticsCatA',
+    'b': 'tacticsCatB',
+    'fake': 'tacticsCatFake',
+    'clutch': 'tacticsCatClutch',
+    'custom': 'tacticsCatCustom',
   };
 
-  String get categoryName => categoryNames[category] ?? '自定义';
-  String get sideName => side == 'attack' ? '进攻' : '防守';
+  /// 分类名本地化 (2.0.8): 旧 categoryNames/sideName 只返回中文, 改走 tr().
+  static String categoryNameForCode(String code, String locale) =>
+      tr(locale, _categoryKeys[code] ?? 'tacticsCatCustom');
+
+  String categoryNameFor(String locale) => categoryNameForCode(category, locale);
+  String sideNameFor(String locale) =>
+      tr(locale, side == 'attack' ? 'tacticsAttack' : 'tacticsDefense');
   bool get canEdit => access == 'owner' || access == 'edit';
 
   static TacticsPlan fromJson(Map<String, dynamic> json) {
@@ -472,9 +482,10 @@ class TacticsLimits {
     );
   }
 
-  String get remainingText {
-    if (!enabled || limit == null) return '今日新建次数不限';
-    return '今日还可创建 ${remaining ?? 0} 次';
+  /// 今日剩余新建次数 (2.0.8: 按 locale 本地化; 旧 getter 只返回中文).
+  String remainingText(String locale) {
+    if (!enabled || limit == null) return tr(locale, 'tacticsRemainingUnlimited');
+    return tr(locale, 'tacticsRemaining', params: {'n': '${remaining ?? 0}'});
   }
 }
 
@@ -485,3 +496,26 @@ String newIdempotencyKey() {
   String hex(int n) => List.generate(n, (_) => r.nextInt(16).toRadixString(16)).join();
   return '${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}';
 }
+
+/// 战术校验 / 编辑器错误码 -> i18n key (2.0.8).
+/// TacticsPageData.validate() 与 TacticsEditorState 的 addPlayer /
+/// toggleSpike / addAbility 返回错误码, 调用方用
+/// state.t(tacticsErrorKey(code)) 显示本地化文案.
+const Map<String, String> tacticsValidationErrorKeys = {
+  'tooManyPlayers': 'tacticsErrTooManyPlayers',
+  'tooManySpikes': 'tacticsErrTooManySpikes',
+  'duplicatePlayerId': 'tacticsErrDuplicatePlayerId',
+  'playerMissingAgent': 'tacticsErrPlayerMissingAgent',
+  'playerOutOfBounds': 'tacticsErrPlayerOutOfBounds',
+  'routeTooShort': 'tacticsErrRouteTooShort',
+  'routeUnknownPlayer': 'tacticsErrRouteUnknownPlayer',
+  'routePointOutOfBounds': 'tacticsErrRoutePointOutOfBounds',
+  'abilityAgentNotPlaced': 'tacticsErrAbilityAgentNotPlaced',
+  'abilitySlotInvalid': 'tacticsErrAbilitySlotInvalid',
+  'abilityOutOfBounds': 'tacticsErrAbilityOutOfBounds',
+  'textEmpty': 'tacticsErrTextEmpty',
+  'playerNotFound': 'tacticsErrPlayerNotFound',
+};
+
+String tacticsErrorKey(String code) =>
+    tacticsValidationErrorKeys[code] ?? 'tacticsErrUnknown';
