@@ -33,7 +33,7 @@ void main() {
 
     test('每队最多 5 人', () {
       final players = List.generate(6, (i) => _player('p$i', 'ally', 'agent-$i'));
-      expect(TacticsPageData(players: players).validate(), '每队最多 5 人');
+      expect(TacticsPageData(players: players).validate(), 'tooManyPlayers');
       final ok = List.generate(5, (i) => _player('p$i', 'ally', 'agent-$i'));
       expect(TacticsPageData(players: ok).validate(), isNull);
     });
@@ -43,7 +43,7 @@ void main() {
         _player('p1', 'ally', 'a1').copyWith(hasSpike: true),
         _player('p2', 'ally', 'a2').copyWith(hasSpike: true),
       ];
-      expect(TacticsPageData(players: players).validate(), '最多 1 人携带爆能器');
+      expect(TacticsPageData(players: players).validate(), 'tooManySpikes');
     });
 
     test('技能标记的特工必须已放置', () {
@@ -51,23 +51,23 @@ void main() {
         players: [],
         abilities: [TacticsAbility(id: 'a1', agentUuid: 'ghost', abilitySlot: 0, x: 0.5, y: 0.5)],
       );
-      expect(data.validate(), '技能标记的特工未在本步放置');
+      expect(data.validate(), 'abilityAgentNotPlaced');
     });
 
     test('路线至少 2 个点, 点须在地图内', () {
       const bad = TacticsPageData(routes: [TacticsRoute(id: 'r1', points: [TacticsPoint(0.5, 0.5)])]);
-      expect(bad.validate(), '路线至少需要 2 个点');
+      expect(bad.validate(), 'routeTooShort');
       const out = TacticsPageData(routes: [
         TacticsRoute(id: 'r1', points: [TacticsPoint(0.5, 0.5), TacticsPoint(1.5, 0.5)]),
       ]);
-      expect(out.validate(), '路线点超出地图');
+      expect(out.validate(), 'routePointOutOfBounds');
     });
 
     test('空文字标记不通过', () {
       const data = TacticsPageData(
         drawings: [TacticsDrawing(id: 'd1', kind: 'text', x: 0.5, y: 0.5, text: '  ')],
       );
-      expect(data.validate(), '文字标记不能为空');
+      expect(data.validate(), 'textEmpty');
     });
   });
 
@@ -106,7 +106,7 @@ void main() {
       for (var i = 0; i < 5; i++) {
         expect(st.addPlayer(_agent('agent-$i', 'A$i'), 0.1 * i, 0.5), isNull);
       }
-      expect(st.addPlayer(_agent('agent-5', 'A5'), 0.5, 0.5), '每队最多 5 人');
+      expect(st.addPlayer(_agent('agent-5', 'A5'), 0.5, 0.5), 'tooManyPlayers');
       expect(st.currentData.players.length, 5);
     });
 
@@ -117,7 +117,7 @@ void main() {
       final p1 = st.currentData.players[0].id;
       final p2 = st.currentData.players[1].id;
       expect(st.toggleSpike(p1), isNull);
-      expect(st.toggleSpike(p2), '同一步最多 1 人携带爆能器');
+      expect(st.toggleSpike(p2), 'tooManySpikes');
       expect(st.currentData.players.where((p) => p.hasSpike).length, 1);
     });
 
@@ -139,7 +139,7 @@ void main() {
     test('技能标记须先放置该特工; 更换特工清除其技能标记', () {
       final st = TacticsEditorState();
       final jett = _agent('jett', 'Jett');
-      expect(st.addAbility(jett, 0, 0.5, 0.5), '该特工未在本步放置');
+      expect(st.addAbility(jett, 0, 0.5, 0.5), 'abilityAgentNotPlaced');
       st.addPlayer(jett, 0.3, 0.5);
       expect(st.addAbility(jett, 0, 0.5, 0.5), isNull);
       expect(st.currentData.abilities.length, 1);
@@ -184,9 +184,11 @@ void main() {
   group('TacticsLimits / 幂等键', () {
     test('remainingText 按限额显示', () {
       const limits = TacticsLimits(plan: 'free', limit: 5, used: 2, remaining: 3, day: '2026-12-04', resetAt: '', enabled: true);
-      expect(limits.remainingText, '今日还可创建 3 次');
+      expect(limits.remainingText('zh-Hans'), '今日还可创建 3 次');
+      expect(limits.remainingText('en'), '3 creations left today');
       const unlimited = TacticsLimits(plan: 'pro', limit: null, used: 0, remaining: null, day: '', resetAt: '', enabled: false);
-      expect(unlimited.remainingText, '今日新建次数不限');
+      expect(unlimited.remainingText('zh-Hans'), '今日新建次数不限');
+      expect(unlimited.remainingText('en'), 'Unlimited creations today');
     });
 
     test('幂等键是 UUID 格式', () {
@@ -206,8 +208,10 @@ void main() {
         category: 'fake',
         version: 1,
       );
-      expect(plan.categoryName, '假打');
-      expect(plan.sideName, '进攻');
+      expect(plan.categoryNameFor('zh-Hans'), '假打');
+      expect(plan.sideNameFor('zh-Hans'), '进攻');
+      expect(plan.categoryNameFor('en'), 'Fake');
+      expect(plan.sideNameFor('en'), 'Attack');
       expect(plan.canEdit, isTrue);
     });
   });
