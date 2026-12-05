@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/auth_api.dart';
 import '../services/henrik_api.dart';
 import '../services/history_filters.dart';
@@ -206,13 +207,19 @@ class _HistoryPageState extends State<HistoryPage> {
                   child: Row(
                     children: [
                       _filterChip(st, st.t('allModes'), _modeFilter,
-                          modes.toList(), (v) => setState(() => _modeFilter = v)),
+                          modes.toList(), (v) => setState(() => _modeFilter = v),
+                          displayLabel: (v) =>
+                              GameTerms.localizeMode(v, st.locale)),
                       const SizedBox(width: 8),
                       _filterChip(st, st.t('allMaps'), _mapFilter,
-                          maps.toList(), (v) => setState(() => _mapFilter = v)),
+                          maps.toList(), (v) => setState(() => _mapFilter = v),
+                          displayLabel: (v) =>
+                              GameTerms.localizeMap(v, st.locale)),
                       const SizedBox(width: 8),
                       _filterChip(st, st.t('allAgents'), _agentFilter,
-                          agents.toList(), (v) => setState(() => _agentFilter = v)),
+                          agents.toList(), (v) => setState(() => _agentFilter = v),
+                          displayLabel: (v) =>
+                              GameTerms.localizeAgent(v, st.locale)),
                     ],
                   ),
                 ),
@@ -524,8 +531,12 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
+  /// 筛选下拉: value 永远是英文原名 (过滤按英文 key 比对),
+  /// 显示文本可经 displayLabel 本地化 (2.0.6: 模式/地图/特工名按
+  /// 当前语言显示, 不传时显示原名).
   Widget _filterChip(AppState st, String allLabel, String? current,
-      List<String> options, ValueChanged<String?> onChanged) {
+      List<String> options, ValueChanged<String?> onChanged,
+      {String Function(String)? displayLabel}) {
     return DropdownButtonHideUnderline(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -545,8 +556,9 @@ class _HistoryPageState extends State<HistoryPage> {
           items: [
             DropdownMenuItem<String?>(
                 value: null, child: Text(allLabel)),
-            ...options.map((o) =>
-                DropdownMenuItem<String?>(value: o, child: Text(o))),
+            ...options.map((o) => DropdownMenuItem<String?>(
+                value: o,
+                child: Text(displayLabel?.call(o) ?? o))),
           ],
           onChanged: onChanged,
         ),
@@ -620,7 +632,10 @@ class _HistoryPageState extends State<HistoryPage> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      m.mapName ?? st.t('noData'),
+                                      m.mapName == null
+                                          ? st.t('noData')
+                                          : GameTerms.localizeMap(
+                                              m.mapName!, st.locale),
                                       style: const TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w400,
@@ -640,7 +655,7 @@ class _HistoryPageState extends State<HistoryPage> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${m.agentName ?? st.t('noData')} · ${m.mode ?? ''} · ${_fmtDate(m.startedAt)} · ${_fmtDuration(m.durationMs)}',
+                                '${m.agentName == null ? st.t('noData') : GameTerms.localizeAgent(m.agentName!, st.locale)} · ${m.mode == null ? '' : GameTerms.localizeMode(m.mode!, st.locale)} · ${_fmtDate(m.startedAt)} · ${_fmtDuration(m.durationMs)}',
                                 style: const TextStyle(
                                     fontSize: 12,
                                     color: AppTheme.textSecondary),

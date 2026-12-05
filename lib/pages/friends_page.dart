@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/models.dart';
 import '../services/time_format.dart';
 import '../state/app_state.dart';
@@ -327,7 +328,7 @@ class _FriendsPageState extends State<FriendsPage> {
                       Text(
                         profile == null
                             ? st.t('noData')
-                            : '${profile.currentTierName ?? st.t('noData')}'
+                            : '${GameTerms.localizeRank(tier: profile.currentTier, englishName: profile.currentTierName, locale: st.locale) ?? st.t('noData')}'
                                 '${profile.rankingInTier != null ? ' · ${profile.rankingInTier} RR' : ''}'
                                 '${profile.accountLevel != null ? ' · Lv ${profile.accountLevel}' : ''}',
                         style: const TextStyle(

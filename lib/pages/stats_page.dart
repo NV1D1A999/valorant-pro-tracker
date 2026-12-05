@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/game_terms.dart';
 import '../services/ai_review.dart';
 import '../services/models.dart';
 import '../services/time_format.dart';
@@ -55,8 +56,12 @@ class _StatsPageState extends State<StatsPage> {
   void _showShareDialog() {
     final st = widget.state;
     final stats = st.stats;
-    final tierName =
-        st.profile?.currentTierName ?? st.t('unranked');
+    // 2.0.6: 分享卡片上的段位名按当前语言本地化 (港服名).
+    final tierName = GameTerms.localizeRank(
+            tier: st.profile?.currentTier,
+            englishName: st.profile?.currentTierName,
+            locale: st.locale) ??
+        st.t('unranked');
     final updatedAt = st.dataUpdatedAt == null
         ? st.t('noData')
         : _fmtTime(st.dataUpdatedAt);
@@ -124,7 +129,7 @@ class _StatsPageState extends State<StatsPage> {
         final width = MediaQuery.of(context).size.width;
         final isDesktop = width > 1024;
         final rolling = _rollingWinRate(stats.recentForm);
-        final review = buildAiReview(stats, st.matches);
+        final review = buildAiReview(stats, st.matches, locale: st.locale);
         return Scaffold(
           appBar: AppBar(
             title: Text(st.t('stats')),
@@ -248,6 +253,8 @@ class _StatsPageState extends State<StatsPage> {
                             noDataLabel: st.t('noChartData'),
                             // v2.0.2: 胜率未知的地图也显示, 标暂无数据.
                             unknownLabel: st.t('noData'),
+                            labelBuilder: (name) =>
+                                GameTerms.localizeMap(name, st.locale),
                           ),
                         ],
                       ),
@@ -285,6 +292,8 @@ class _StatsPageState extends State<StatsPage> {
                             values: stats.agentUsage,
                             counts: stats.agentMatches,
                             noDataLabel: st.t('noChartData'),
+                            labelBuilder: (name) =>
+                                GameTerms.localizeAgent(name, st.locale),
                           ),
                         ],
                       ),
@@ -371,7 +380,7 @@ class _StatsPageState extends State<StatsPage> {
       final rate = stats.mapWinRate[map];
       final kd = stats.mapKd[map];
       return [
-        map,
+        GameTerms.localizeMap(map, st.locale),
         '$n',
         rate == null
             ? st.t('noData')
@@ -393,7 +402,7 @@ class _StatsPageState extends State<StatsPage> {
       final kd = stats.agentKd[agent];
       final usage = stats.agentUsage[agent];
       return [
-        agent,
+        GameTerms.localizeAgent(agent, st.locale),
         '$n',
         rate == null
             ? st.t('noData')

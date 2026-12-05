@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/henrik_api.dart';
 import '../services/match_stats.dart';
 import '../services/models.dart';
@@ -113,12 +114,18 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           child: RepaintBoundary(
             key: _shareBoundaryKey,
             child: MatchShareCard(
-              mapName: d.mapName ?? st.t('noData'),
-              mode: d.mode ?? st.t('noData'),
+              mapName: d.mapName == null
+                  ? st.t('noData')
+                  : GameTerms.localizeMap(d.mapName!, st.locale),
+              mode: d.mode == null
+                  ? st.t('noData')
+                  : GameTerms.localizeMode(d.mode!, st.locale),
               teamScore: teamScore,
               enemyScore: enemyScore,
               playerName: p.riotId,
-              agentName: p.agentName ?? st.t('noData'),
+              agentName: p.agentName == null
+                  ? st.t('noData')
+                  : GameTerms.localizeAgent(p.agentName!, st.locale),
               kills: p.kills,
               deaths: p.deaths,
               assists: p.assists,
@@ -237,6 +244,14 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     if (ms == null) return '—';
     final totalSeconds = ms ~/ 1000;
     return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// 记分板段位后缀 (2.0.6): 段位名按当前语言本地化 (港服名);
+  /// tier 与名字都没有时返回空串 (界面不显示段位, 不猜).
+  String _tierSuffix(int? tier, String? englishName, AppState st) {
+    final t = GameTerms.localizeRank(
+        tier: tier, englishName: englishName, locale: st.locale);
+    return t == null ? '' : ' · $t';
   }
 
   /// 游戏时间 yyyy-MM-dd HH:mm (startedAt 为比赛开始的本地时间;
@@ -418,8 +433,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       }
     }
     final infoParts = [
-      d.mode,
-      d.mapName,
+      d.mode == null ? null : GameTerms.localizeMode(d.mode!, st.locale),
+      d.mapName == null ? null : GameTerms.localizeMap(d.mapName!, st.locale),
       d.durationMs == null ? null : _fmtDuration(d.durationMs),
     ].whereType<String>().where((s) => s.isNotEmpty).toList();
     return VCard(
@@ -650,8 +665,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              '#${p.tag} · ${p.agentName ?? st.t('noData')}'
-                              '${p.currentTierName != null ? ' · ${p.currentTierName}' : ''}',
+                              '#${p.tag} · ${p.agentName == null ? st.t('noData') : GameTerms.localizeAgent(p.agentName!, st.locale)}'
+                              '${_tierSuffix(p.currentTier, p.currentTierName, st)}',
                               style: const TextStyle(
                                   fontSize: 11,
                                   color: AppTheme.textSecondary),
@@ -1000,8 +1015,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${selected.agentName ?? st.t('noData')}'
-                            '${selected.currentTierName != null ? ' · ${selected.currentTierName}' : ''}',
+                            '${selected.agentName == null ? st.t('noData') : GameTerms.localizeAgent(selected.agentName!, st.locale)}'
+                            '${_tierSuffix(selected.currentTier, selected.currentTierName, st)}',
                             style: const TextStyle(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary),
@@ -1269,7 +1284,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              w.weaponName,
+              GameTerms.localizeWeapon(w.weaponName, st.locale),
               style:
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
               maxLines: 1,
@@ -1510,7 +1525,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      s.weapon ?? '—',
+                      s.weapon == null
+                          ? '—'
+                          : GameTerms.localizeWeapon(s.weapon!, st.locale),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.right,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/auth_api.dart';
 import '../services/henrik_api.dart';
 import '../services/match_stats.dart';
@@ -649,12 +650,18 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// 段位显示名 (Phase 5, 截图问题 8): MMR 已确认无记录 (mmrLoaded 且
-  /// tier 为 0) 显示「未定级」; 其它取不到段位的情况仍显示「暂无数据」.
+  /// tier 为 0) 显示港服段位名「牌阶未定」; 其它取不到段位的情况仍
+  /// 显示「暂无数据」. 2.0.6: 段位名按当前语言本地化 (港服名).
   String _rankDisplayName(PlayerProfile profile, AppState st) {
     if (profile.mmrLoaded && profile.currentTier == 0) {
-      return st.t('unranked');
+      return GameTerms.localizeRank(tier: 0, locale: st.locale) ??
+          st.t('unranked');
     }
-    return profile.currentTierName ?? st.t('noData');
+    return GameTerms.localizeRank(
+            tier: profile.currentTier,
+            englishName: profile.currentTierName,
+            locale: st.locale) ??
+        st.t('noData');
   }
 
   String _fmtDate(DateTime? d, String locale) {
@@ -898,7 +905,11 @@ class _PlayerPageState extends State<PlayerPage> {
                                             fit: BoxFit.scaleDown,
                                             alignment: Alignment.centerLeft,
                                             child: Text(
-                                              profile.peakTierName ??
+                                              GameTerms.localizeRank(
+                                                      tier: profile.peakTier,
+                                                      englishName: profile
+                                                          .peakTierName,
+                                                      locale: st.locale) ??
                                                   st.t('noData'),
                                               style: const TextStyle(
                                                 fontSize: 20,
@@ -949,7 +960,11 @@ class _PlayerPageState extends State<PlayerPage> {
                             _seasonRow(
                               Icons.calendar_month,
                               st.t('seasonRank'),
-                              profile.currentSeason?.finalRankName ??
+                              GameTerms.localizeRank(
+                                      tier: profile.currentSeason?.finalRank,
+                                      englishName: profile
+                                          .currentSeason?.finalRankName,
+                                      locale: st.locale) ??
                                   st.t('noData'),
                               profile.currentSeasonId,
                             ),
@@ -968,7 +983,11 @@ class _PlayerPageState extends State<PlayerPage> {
                               _seasonRow(
                                 Icons.military_tech,
                                 st.t('peakRank'),
-                                profile.peakTierName!,
+                                GameTerms.localizeRank(
+                                        tier: profile.peakTier,
+                                        englishName: profile.peakTierName,
+                                        locale: st.locale) ??
+                                    st.t('noData'),
                                 profile.peakSeasonId,
                               ),
                             ],
@@ -1014,7 +1033,11 @@ class _PlayerPageState extends State<PlayerPage> {
                                       ),
                                     ),
                                     Text(
-                                      s.finalRankName ?? st.t('noData'),
+                                      GameTerms.localizeRank(
+                                              tier: s.finalRank,
+                                              englishName: s.finalRankName,
+                                              locale: st.locale) ??
+                                          st.t('noData'),
                                       style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w400),
@@ -1276,7 +1299,8 @@ class _PlayerPageState extends State<PlayerPage> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
-                                        a.agent,
+                                        GameTerms.localizeAgent(
+                                            a.agent, st.locale),
                                         style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w400),
@@ -1630,7 +1654,9 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      m.mapName ?? st.t('noData'),
+                      m.mapName == null
+                          ? st.t('noData')
+                          : GameTerms.localizeMap(m.mapName!, st.locale),
                       style: const TextStyle(fontWeight: FontWeight.w400),
                     ),
                     const SizedBox(width: 8),
@@ -1644,7 +1670,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${m.agentName ?? st.t('noData')} · ${m.mode ?? ''} · ${_fmtDuration(m.durationMs, st)}',
+                  '${m.agentName == null ? st.t('noData') : GameTerms.localizeAgent(m.agentName!, st.locale)} · ${m.mode == null ? '' : GameTerms.localizeMode(m.mode!, st.locale)} · ${_fmtDuration(m.durationMs, st)}',
                   style: const TextStyle(
                       fontSize: 12, color: AppTheme.textSecondary),
                 ),

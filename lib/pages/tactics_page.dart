@@ -6,6 +6,7 @@
 // 首次保存扣 1 次 (服务端), 页面顶部显示「今日还可创建 N 次」.
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/game_terms.dart';
 import '../models/tactics.dart';
 import '../services/tactics_api.dart';
 import '../services/tactics_assets.dart';
@@ -165,7 +166,7 @@ class _TacticsPageState extends State<TacticsPage> {
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(m.displayName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                        child: Text(GameTerms.localizeMap(m.displayName, widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                       ),
                     ],
                   ),
@@ -186,7 +187,7 @@ class _TacticsPageState extends State<TacticsPage> {
     final side = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('${map.displayName} · 选择阵营', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · 选择阵营', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: const Text('进攻方与防守方的站位颜色不同, 保存后仍可在编辑器里改。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
           TextButton(
@@ -409,7 +410,7 @@ class _TacticsPageState extends State<TacticsPage> {
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           children: [
                             for (final m in _assets.maps)
-                              _filterChip(m.displayName, _filterMapUuid == m.uuid, () => _setFilter(() => _filterMapUuid = _filterMapUuid == m.uuid ? null : m.uuid)),
+                              _filterChip(GameTerms.localizeMap(m.displayName, widget.state.locale), _filterMapUuid == m.uuid, () => _setFilter(() => _filterMapUuid = _filterMapUuid == m.uuid ? null : m.uuid)),
                           ],
                         ),
                       ),
@@ -482,7 +483,7 @@ class _TacticsPageState extends State<TacticsPage> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: map == null || map.minimapUrl.isEmpty
-                    ? Container(width: 64, height: 64, color: AppTheme.bgSecondary, alignment: Alignment.center, child: Text(plan.mapName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)))
+                    ? Container(width: 64, height: 64, color: AppTheme.bgSecondary, alignment: Alignment.center, child: Text(GameTerms.localizeMap(plan.mapName, widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)))
                     : Image.network(map.minimapUrl, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox(width: 64, height: 64)),
               ),
               const SizedBox(width: 12),
@@ -504,7 +505,7 @@ class _TacticsPageState extends State<TacticsPage> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('${plan.mapName} · ${plan.sideName} · ${plan.categoryName} · ${plan.pageCount} 步', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    Text('${GameTerms.localizeMap(plan.mapName, widget.state.locale)} · ${plan.sideName} · ${plan.categoryName} · ${plan.pageCount} 步', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                   ],
                 ),
               ),

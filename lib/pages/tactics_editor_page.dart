@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/game_terms.dart';
 import '../models/tactics.dart';
 import '../services/tactics_api.dart';
 import '../services/tactics_assets.dart';
@@ -346,7 +347,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${player.agentName} · ${player.side == 'ally' ? '我方' : '敌方'}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text('${GameTerms.localizeAgent(player.agentName, widget.state.locale)} · ${player.side == 'ally' ? '我方' : '敌方'}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
             const SizedBox(height: 12),
             TextField(
               controller: nameController,
@@ -416,7 +417,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 child: Column(
                   children: [
                     ClipOval(child: Image.network(agent.iconUrl, width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())),
-                    Text(agent.displayName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
+                    Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
                   ],
                 ),
               );
@@ -443,7 +444,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${agent.displayName} 的技能', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text('${GameTerms.localizeAgent(agent.displayName, widget.state.locale)} 的技能', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
             const SizedBox(height: 8),
             const Text('点一个技能, 再点地图放置 (技能图标与特工匹配)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
             const SizedBox(height: 12),
@@ -516,7 +517,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   children: [
-                    Text('${map.displayName} · ${_editor.side == 'attack' ? '进攻' : '防守'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                    Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${_editor.side == 'attack' ? '进攻' : '防守'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                     const Spacer(),
                     Text(
                       _editor.dirty ? '未保存' : '已保存',
@@ -676,7 +677,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                                       _pendingAbilitySlot = null;
                                       _editor.setTool(TacticsTool.select);
                                     });
-                                    if (!pending) _snack('已选 ${agent.displayName}, 点地图放置 (长按看技能)');
+                                    if (!pending) _snack('已选 ${GameTerms.localizeAgent(agent.displayName, widget.state.locale)}, 点地图放置 (长按看技能)');
                                   }
                                 : null,
                             onLongPress: canEdit ? () => _showAgentSkills(agent) : null,
@@ -694,7 +695,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                                     ),
                                     child: ClipOval(child: Image.network(agent.iconUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())),
                                   ),
-                                  Text(agent.displayName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
+                                  Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
                                 ],
                               ),
                             ),

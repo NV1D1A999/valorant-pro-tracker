@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
 import '../services/time_format.dart';
@@ -36,25 +37,9 @@ class LeaderboardPage extends StatefulWidget {
 
 const _kRegions = ['ap', 'na', 'eu', 'kr', 'br', 'latam'];
 
-/// 段位 id -> 名称 (与 models.dart PlayerProfile._tierName 同表;
-/// 榜单前 500 名原则上全是 Radiant, 但以实际 tier 值为准, 不硬写).
-String _tierName(int? id) {
-  const tiers = [
-    'Unranked', 'Unranked', 'Unranked', // 0-2
-    'Iron 1', 'Iron 2', 'Iron 3',
-    'Bronze 1', 'Bronze 2', 'Bronze 3',
-    'Silver 1', 'Silver 2', 'Silver 3',
-    'Gold 1', 'Gold 2', 'Gold 3',
-    'Platinum 1', 'Platinum 2', 'Platinum 3',
-    'Diamond 1', 'Diamond 2', 'Diamond 3',
-    'Ascendant 1', 'Ascendant 2', 'Ascendant 3',
-    'Immortal 1', 'Immortal 2', 'Immortal 3',
-    'Radiant',
-  ];
-  if (id == null) return 'Unranked';
-  if (id >= 0 && id < tiers.length) return tiers[id];
-  return 'Unranked';
-}
+// 2.0.6: 段位名按当前语言本地化 (港服名), 不再用本文件英文表.
+// 榜单前 500 名原则上全是 Radiant, 但以实际 tier 值为准, 不硬写.
+// 旧 _tierName 英文表已删除, 统一走 GameTerms.localizeRank.
 
 class _LeaderboardPageState extends State<LeaderboardPage> {
   late String _region;
@@ -376,7 +361,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${_tierName(e.tier)} · ${st.t('leaderboardWins')} ${e.wins ?? '—'}',
+                    '${GameTerms.localizeRank(tier: e.tier, locale: st.locale) ?? st.t('unranked')} · ${st.t('leaderboardWins')} ${e.wins ?? '—'}',
                     style: const TextStyle(
                         fontSize: 12, color: AppTheme.textSecondary),
                     overflow: TextOverflow.ellipsis,

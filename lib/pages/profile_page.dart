@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/game_terms.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
 import '../services/time_format.dart';
@@ -599,23 +600,29 @@ class _ProfilePageState extends State<ProfilePage> {
                   style: const TextStyle(
                       fontSize: 12, color: AppTheme.textSecondary))
             else if (binding != null)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // 已绑定: Riot ID + 赛区放左边一列, 「解绑账号」放同一行
+              // 右侧垂直居中, 不再让按钮独占一行留大片空白 (2.0.6).
+              Row(
                 children: [
-                  Text(binding.riotId,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400)),
-                  const SizedBox(height: 4),
-                  Text(binding.affinity.toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary)),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton(
-                      onPressed: _unbind,
-                      child: Text(st.t('unbindAccount')),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(binding.riotId,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w400)),
+                        const SizedBox(height: 4),
+                        Text(binding.affinity.toUpperCase(),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary)),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton(
+                    onPressed: _unbind,
+                    child: Text(st.t('unbindAccount')),
                   ),
                 ],
               )
@@ -644,9 +651,15 @@ class _ProfilePageState extends State<ProfilePage> {
     final profile = data?.profile;
     final stats = data?.stats;
     final tierId = profile?.currentTier;
-    final tierName = (tierId == null || tierId == 0)
+    // 2.0.6: 段位名按当前语言本地化 (港服名); tierId 为 null (没拉到
+    // 数据) 时沿用原来的「未定级」文案, tierId 为 0 时显示牌阶未定.
+    final tierName = tierId == null
         ? st.t('unranked')
-        : (profile?.currentTierName ?? tierNameFromId(tierId));
+        : (GameTerms.localizeRank(
+                tier: tierId,
+                englishName: profile?.currentTierName,
+                locale: st.locale) ??
+            st.t('unranked'));
     final rr = profile?.rankingInTier;
     return VCard(
       child: Column(
