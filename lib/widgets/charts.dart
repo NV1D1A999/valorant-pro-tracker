@@ -367,6 +367,9 @@ class HorizontalBars extends StatelessWidget {
   final bool showPercent;
   /// v2.0.2: values 里缺失 (胜率未知) 的条目显示的文案; 不传时用 noDataLabel.
   final String? unknownLabel;
+  /// 2.0.6: 条目标签本地化 (如地图/特工名按当前语言显示);
+  /// 不传时显示原名. 内部排序与 counts 查找仍用英文原 key.
+  final String Function(String)? labelBuilder;
   const HorizontalBars({
     super.key,
     required this.values,
@@ -374,6 +377,7 @@ class HorizontalBars extends StatelessWidget {
     required this.noDataLabel,
     this.showPercent = true,
     this.unknownLabel,
+    this.labelBuilder,
   });
 
   @override
@@ -404,7 +408,7 @@ class HorizontalBars extends StatelessWidget {
               SizedBox(
                 width: 86,
                 child: Text(
-                  e.key,
+                  labelBuilder?.call(e.key) ?? e.key,
                   style: const TextStyle(
                       fontSize: 12, color: AppTheme.textSecondary),
                   maxLines: 1,
