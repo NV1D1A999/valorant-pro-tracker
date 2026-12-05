@@ -161,6 +161,14 @@ class _SearchPageState extends State<SearchPage> {
         title = st.t('networkError');
         desc = st.t('networkError');
         break;
+      case HenrikErrorKind.serviceDown:
+        // 2.1.0 (后端 1.3.5): Henrik 数据服务故障 — 友好提示是主
+        // 文案; 技术码 (如 HTTP 502 (HENRIK_DOWN)) 保留在 desc
+        // 里作诊断小字, 重试按钮与行为不变.
+        icon = Icons.cloud_off_outlined;
+        title = st.t('henrikDown');
+        desc = e.message;
+        break;
       case HenrikErrorKind.server:
         icon = Icons.error_outline;
         title = st.t('errorTitle');
