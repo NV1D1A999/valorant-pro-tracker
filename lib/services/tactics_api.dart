@@ -1,11 +1,14 @@
 // 战术地图 API 客户端 (后端 /api/v1/tactics).
 // 失败时抛 TacticsException (带后端 error 码, 界面按码显示真实文案,
 // 不编造); 401 时调 onRefreshToken 换新 Token 重试一次.
+// 服务端返回格式错误 (BAD_RESPONSE) 的文案按 localeProvider 的语言
+// 本地化; 服务端返回的原始错误信息原样显示, 不翻译.
 // 新建方案每次生成一个 UUID 幂等键 (idempotencyKey) 随请求带上,
 // 服务端唯一索引保证双击 / 卡顿重发只扣一次.
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../l10n/localization.dart';
 import '../models/tactics.dart';
 import 'auth_api.dart' show TokenRefreshCallback;
 import 'proxy_client.dart';
@@ -35,14 +38,18 @@ class TacticsApi {
   final String backendBaseUrl;
   final String? Function() tokenProvider;
   final TokenRefreshCallback? onRefreshToken;
+  final String Function() localeProvider;
   final http.Client _client;
 
   static const Duration requestTimeout = Duration(seconds: 60);
+
+  static String _defaultLocale() => 'en';
 
   TacticsApi({
     required this.backendBaseUrl,
     required this.tokenProvider,
     this.onRefreshToken,
+    this.localeProvider = _defaultLocale,
     http.Client? client,
   }) : _client = client ?? ProxyHttpClient();
 
@@ -91,7 +98,9 @@ class TacticsApi {
     final res = await _send((token) => _client.get(uri, headers: _headers(token)));
     if (res.statusCode < 200 || res.statusCode >= 300) _throwFor(res);
     final body = jsonDecode(res.body);
-    if (body is! Map<String, dynamic>) throw const TacticsException('BAD_RESPONSE', '服务端返回格式错误');
+    if (body is! Map<String, dynamic>) {
+      throw TacticsException('BAD_RESPONSE', tr(localeProvider(), 'tacticsErrBadResponse'));
+    }
     return body;
   }
 
@@ -111,7 +120,9 @@ class TacticsApi {
     final res = await _send(call);
     if (res.statusCode < 200 || res.statusCode >= 300) _throwFor(res);
     final decoded = jsonDecode(res.body);
-    if (decoded is! Map<String, dynamic>) throw const TacticsException('BAD_RESPONSE', '服务端返回格式错误');
+    if (decoded is! Map<String, dynamic>) {
+      throw TacticsException('BAD_RESPONSE', tr(localeProvider(), 'tacticsErrBadResponse'));
+    }
     return decoded;
   }
 
