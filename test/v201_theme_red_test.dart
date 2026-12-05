@@ -145,11 +145,11 @@ const _allowedYellow = <(String, String)>{
   ('lib/pages/search_page.dart', 'color: AppTheme.primaryYellow,'),
   (
     'lib/pages/tactics_editor_page.dart',
-    'Text(_limits.remainingText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
+    'Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
   ),
   (
     'lib/pages/tactics_page.dart',
-    'child: Text(_limits.remainingText, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
+    'child: Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
   ),
   (
     'lib/pages/tactics_page.dart',
