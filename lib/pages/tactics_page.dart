@@ -94,7 +94,7 @@ class _TacticsPageState extends State<TacticsPage> {
     } on TacticsException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = '网络异常, 请稍后重试');
+      if (mounted) setState(() => _error = widget.state.t('tacticsNetworkRetry'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -126,21 +126,21 @@ class _TacticsPageState extends State<TacticsPage> {
       if (!mounted) return;
       _openEditor(existing: detail);
     } on TacticsException catch (e) {
-      _snack('打开失败: ${e.message}');
+      _snack(widget.state.t('tacticsOpenFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('打开失败: 网络异常');
+      _snack(widget.state.t('tacticsOpenFailedNetwork'));
     }
   }
 
   Future<void> _createFlow() async {
     if (_assets.maps.isEmpty) {
-      _snack('地图资源暂不可用, 请检查网络后重试');
+      _snack(widget.state.t('tacticsMapUnavailableRetry'));
       return;
     }
     final map = await showDialog<TacticsMapInfo>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('选择地图', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsSelectMap'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: SizedBox(
           width: double.maxFinite,
           height: 360,
@@ -178,7 +178,7 @@ class _TacticsPageState extends State<TacticsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -187,16 +187,16 @@ class _TacticsPageState extends State<TacticsPage> {
     final side = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · 选择阵营', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: const Text('进攻方与防守方的站位颜色不同, 保存后仍可在编辑器里改。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${widget.state.t('tacticsSelectSide')}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsSideColorNote'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop('attack'),
-            child: const Text('进攻', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsAttack'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop('defense'),
-            child: const Text('防守', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsDefense'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -210,23 +210,23 @@ class _TacticsPageState extends State<TacticsPage> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('重命名', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsRename'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: TextField(controller: controller, maxLength: 100, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-          TextButton(onPressed: () => Navigator.of(context).pop(controller.text.trim()), child: const Text('确定', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(controller.text.trim()), child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
         ],
       ),
     );
     if (name == null || name.isEmpty || name == plan.name) return;
     try {
       await _api.updatePlan(plan.id, name: name, version: plan.version);
-      _snack('已重命名');
+      _snack(widget.state.t('tacticsRenamed'));
       _reload();
     } on TacticsException catch (e) {
-      _snack(e.versionConflict ? '方案已被修改, 请重新加载后再试' : '重命名失败: ${e.message}');
+      _snack(e.versionConflict ? widget.state.t('tacticsRenameConflict') : widget.state.t('tacticsRenameFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('重命名失败: 网络异常');
+      _snack(widget.state.t('tacticsRenameFailedNetwork'));
     }
   }
 
@@ -234,23 +234,23 @@ class _TacticsPageState extends State<TacticsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('复制方案', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: const Text('复制会产生一个新方案, 扣 1 次今日新建次数。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsDuplicate'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsDuplicateNote'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('复制', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(widget.state.t('tacticsDuplicateAction'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
         ],
       ),
     );
     if (ok != true) return;
     try {
       await _api.duplicatePlan(plan.id);
-      _snack('已复制');
+      _snack(widget.state.t('tacticsDuplicated'));
       _reload();
     } on TacticsException catch (e) {
-      _snack(e.limitReached ? '今日次数已用完, 明日恢复' : '复制失败: ${e.message}');
+      _snack(e.limitReached ? widget.state.t('tacticsLimitUsedUp') : widget.state.t('tacticsDuplicateFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('复制失败: 网络异常, 未扣次数');
+      _snack(widget.state.t('tacticsDuplicateFailedNetwork'));
     }
   }
 
@@ -258,23 +258,23 @@ class _TacticsPageState extends State<TacticsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除方案', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: Text('确定删除「${plan.name}」吗?', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsDeletePlan'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsDeleteConfirm', params: {'name': plan.name}), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('删除', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.lossRed))),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(widget.state.t('delete'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.lossRed))),
         ],
       ),
     );
     if (ok != true) return;
     try {
       await _api.deletePlan(plan.id);
-      _snack('已删除');
+      _snack(widget.state.t('tacticsDeleted'));
       _reload();
     } on TacticsException catch (e) {
-      _snack('删除失败: ${e.message}');
+      _snack(widget.state.t('tacticsDeleteFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('删除失败: 网络异常');
+      _snack(widget.state.t('tacticsDeleteFailedNetwork'));
     }
   }
 
@@ -282,11 +282,11 @@ class _TacticsPageState extends State<TacticsPage> {
     try {
       final share = await _api.sharePlan(plan.id);
       if (!mounted) return;
-      await SharePlus.instance.share(ShareParams(text: '战术方案: ${plan.name}\n${share.shareUrl}\n(需登录后查看)'));
+      await SharePlus.instance.share(ShareParams(text: widget.state.t('tacticsShareText', params: {'name': plan.name, 'url': share.shareUrl})));
     } on TacticsException catch (e) {
-      _snack('分享失败: ${e.message}');
+      _snack(widget.state.t('tacticsShareFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('分享失败: 网络异常');
+      _snack(widget.state.t('tacticsShareFailedNetwork'));
     }
   }
 
@@ -295,9 +295,9 @@ class _TacticsPageState extends State<TacticsPage> {
       await _api.updatePlan(plan.id, isFavorite: !plan.isFavorite, version: plan.version);
       _reload();
     } on TacticsException catch (e) {
-      _snack('操作失败: ${e.message}');
+      _snack(widget.state.t('tacticsOpFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('操作失败: 网络异常');
+      _snack(widget.state.t('tacticsOpFailedNetwork'));
     }
   }
 
@@ -306,11 +306,11 @@ class _TacticsPageState extends State<TacticsPage> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('新建文件夹', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsNewFolder'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: TextField(controller: controller, maxLength: 50, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-          TextButton(onPressed: () => Navigator.of(context).pop(controller.text.trim()), child: const Text('确定', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+          TextButton(onPressed: () => Navigator.of(context).pop(controller.text.trim()), child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
         ],
       ),
     );
@@ -319,9 +319,9 @@ class _TacticsPageState extends State<TacticsPage> {
       await _api.createFolder(name);
       _reload();
     } on TacticsException catch (e) {
-      _snack('新建失败: ${e.message}');
+      _snack(widget.state.t('tacticsCreateFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('新建失败: 网络异常');
+      _snack(widget.state.t('tacticsCreateFailedNetwork'));
     }
   }
 
@@ -334,20 +334,20 @@ class _TacticsPageState extends State<TacticsPage> {
           appBar: AppBar(
             title: Text(widget.state.t('tactics'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
             actions: [
-              IconButton(tooltip: '新建文件夹', onPressed: widget.state.backendLoggedIn ? _createFolder : null, icon: const Icon(Icons.create_new_folder_outlined)),
-              IconButton(tooltip: '刷新', onPressed: widget.state.backendLoggedIn ? _reload : null, icon: const Icon(Icons.refresh)),
+              IconButton(tooltip: widget.state.t('tacticsNewFolder'), onPressed: widget.state.backendLoggedIn ? _createFolder : null, icon: const Icon(Icons.create_new_folder_outlined)),
+              IconButton(tooltip: widget.state.t('refresh'), onPressed: widget.state.backendLoggedIn ? _reload : null, icon: const Icon(Icons.refresh)),
             ],
           ),
           body: !widget.state.backendLoggedIn
-              ? const Center(
+              ? Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('请先登录后端账号', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+                        Text(widget.state.t('tacticsLoginFirst'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
                         SizedBox(height: 8),
-                        Text('战术方案绑定软件账号, 登录后才能创建和查看。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary), textAlign: TextAlign.center),
+                        Text(widget.state.t('tacticsLoginFirstDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary), textAlign: TextAlign.center),
                       ],
                     ),
                   ),
@@ -359,7 +359,7 @@ class _TacticsPageState extends State<TacticsPage> {
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       color: AppTheme.card,
-                      child: Text(_limits.remainingText, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
+                      child: Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
                     ),
                     // 搜索.
                     Padding(
@@ -371,7 +371,7 @@ class _TacticsPageState extends State<TacticsPage> {
                           _reload();
                         },
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-                        decoration: const InputDecoration(hintText: '搜索方案', prefixIcon: Icon(Icons.search)),
+                        decoration: InputDecoration(hintText: widget.state.t('tacticsSearchHint'), prefixIcon: const Icon(Icons.search)),
                       ),
                     ),
                     // 筛选 chips.
@@ -381,7 +381,7 @@ class _TacticsPageState extends State<TacticsPage> {
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         children: [
-                          _filterChip('全部', _filterMapUuid == null && _filterSide == null && _filterCategory == null && !_filterFavorite && !_filterShared, () {
+                          _filterChip(widget.state.t('tacticsFilterAll'), _filterMapUuid == null && _filterSide == null && _filterCategory == null && !_filterFavorite && !_filterShared, () {
                             _setFilter(() {
                               _filterMapUuid = null;
                               _filterSide = null;
@@ -390,12 +390,12 @@ class _TacticsPageState extends State<TacticsPage> {
                               _filterShared = false;
                             });
                           }),
-                          _filterChip('收藏', _filterFavorite, () => _setFilter(() => _filterFavorite = !_filterFavorite)),
-                          _filterChip('分享给我的', _filterShared, () => _setFilter(() => _filterShared = !_filterShared)),
-                          _filterChip('进攻', _filterSide == 'attack', () => _setFilter(() => _filterSide = _filterSide == 'attack' ? null : 'attack')),
-                          _filterChip('防守', _filterSide == 'defense', () => _setFilter(() => _filterSide = _filterSide == 'defense' ? null : 'defense')),
-                          for (final entry in TacticsPlan.categoryNames.entries)
-                            _filterChip(entry.value, _filterCategory == entry.key, () => _setFilter(() => _filterCategory = _filterCategory == entry.key ? null : entry.key)),
+                          _filterChip(widget.state.t('tacticsFilterFavorite'), _filterFavorite, () => _setFilter(() => _filterFavorite = !_filterFavorite)),
+                          _filterChip(widget.state.t('tacticsFilterShared'), _filterShared, () => _setFilter(() => _filterShared = !_filterShared)),
+                          _filterChip(widget.state.t('tacticsAttack'), _filterSide == 'attack', () => _setFilter(() => _filterSide = _filterSide == 'attack' ? null : 'attack')),
+                          _filterChip(widget.state.t('tacticsDefense'), _filterSide == 'defense', () => _setFilter(() => _filterSide = _filterSide == 'defense' ? null : 'defense')),
+                          for (final code in TacticsPlan.categoryCodes)
+                            _filterChip(TacticsPlan.categoryNameForCode(code, widget.state.locale), _filterCategory == code, () => _setFilter(() => _filterCategory = _filterCategory == code ? null : code)),
                           for (final folder in _folders)
                             _filterChip('${folder['name']}', _filterFolderId == folder['id'], () => _setFilter(() => _filterFolderId = _filterFolderId == folder['id'] ? null : folder['id'] as String?)),
                         ],
@@ -424,13 +424,13 @@ class _TacticsPageState extends State<TacticsPage> {
                                       child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Text('暂无战术方案', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+                                          Text(widget.state.t('tacticsEmpty'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
                                           const SizedBox(height: 8),
-                                          const Text('新建一个战术方案, 开始布置站位和路线。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                                          Text(widget.state.t('tacticsEmptyDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                                           const SizedBox(height: 16),
                                           ElevatedButton(
                                             onPressed: _createFlow,
-                                            child: const Text('新建战术方案', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                                            child: Text(widget.state.t('tacticsNewPlan'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                                           ),
                                         ],
                                       ),
@@ -449,7 +449,7 @@ class _TacticsPageState extends State<TacticsPage> {
           floatingActionButton: widget.state.backendLoggedIn
               ? FloatingActionButton(
                   onPressed: _createFlow,
-                  tooltip: '新建战术方案',
+                  tooltip: widget.state.t('tacticsNewPlan'),
                   child: const Icon(Icons.add),
                 )
               : null,
@@ -500,12 +500,12 @@ class _TacticsPageState extends State<TacticsPage> {
                             margin: const EdgeInsets.only(left: 4),
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(color: AppTheme.bgSecondary, borderRadius: BorderRadius.circular(4)),
-                            child: const Text('分享给我', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                            child: Text(widget.state.t('tacticsSharedWithMe'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                           ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('${GameTerms.localizeMap(plan.mapName, widget.state.locale)} · ${plan.sideName} · ${plan.categoryName} · ${plan.pageCount} 步', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    Text('${GameTerms.localizeMap(plan.mapName, widget.state.locale)} · ${plan.sideNameFor(widget.state.locale)} · ${plan.categoryNameFor(widget.state.locale)} · ${widget.state.t('tacticsSteps', params: {'n': '${plan.pageCount}'})}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                   ],
                 ),
               ),
@@ -525,11 +525,11 @@ class _TacticsPageState extends State<TacticsPage> {
                   }
                 },
                 itemBuilder: (context) => [
-                  if (plan.canEdit) const PopupMenuItem(value: 'rename', child: Text('重命名', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-                  const PopupMenuItem(value: 'duplicate', child: Text('复制', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-                  if (plan.access == 'owner') const PopupMenuItem(value: 'favorite', child: Text('收藏 / 取消收藏', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-                  if (plan.access == 'owner') const PopupMenuItem(value: 'share', child: Text('分享链接', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
-                  if (plan.access == 'owner') const PopupMenuItem(value: 'delete', child: Text('删除', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                  if (plan.canEdit) PopupMenuItem(value: 'rename', child: Text(widget.state.t('tacticsRename'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                  PopupMenuItem(value: 'duplicate', child: Text(widget.state.t('tacticsDuplicateAction'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                  if (plan.access == 'owner') PopupMenuItem(value: 'favorite', child: Text(widget.state.t('tacticsFavToggle'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                  if (plan.access == 'owner') PopupMenuItem(value: 'share', child: Text(widget.state.t('tacticsShareLink'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                  if (plan.access == 'owner') PopupMenuItem(value: 'delete', child: Text(widget.state.t('delete'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
                 ],
               ),
             ],
