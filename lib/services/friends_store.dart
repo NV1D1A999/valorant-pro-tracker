@@ -3,7 +3,7 @@
 // SharedPreferences 只做离线缓存 (未登录或同步失败时照常用).
 // 不含任何在线状态: Henrik 与 Riot 官方 API 均无 presence 端点,
 // 关注行只显示轻量档案能查到的真实数据 (段位/RR/最近一场比赛时间),
-// 状态一律「未知」并附说明 (见 friends_page.dart 与 l10n friendsNote).
+// 状态一律「未知」 (v2.0.5: 页顶说明卡已去掉, 徽章保留).
 // Riot ID 格式校验: 名字#标签, 两段均非空.
 import 'package:shared_preferences/shared_preferences.dart';
 
