@@ -1,4 +1,8 @@
 // H2 测试 (2.0.0): 反馈提交表单 / 缓存过期标记 / 生涯累积口径显示.
+// v2.0.5: 玩家页的生涯累积卡片已去掉 (用户要求), 下面两个 PlayerPage
+// 测试只保留缓存过期标记的断言, 生涯卡片改断言为"不出现". 模型层
+// (LifetimeSummary.fromJson) 与接口层 (getLifetime) 不受影响,
+// 后端仍照常累积.
 // MockClient 拦截全部请求, 不发真实请求.
 import 'dart:convert';
 
@@ -187,12 +191,12 @@ void main() {
     });
   });
 
-  group('PlayerPage 缓存过期标记 + 生涯卡片 (H2)', () {
+  group('PlayerPage 缓存过期标记 (H2; v2.0.5 生涯卡片已去掉)', () {
     PlayerProfile profile(String name, String tag, String puuid) =>
         PlayerProfile(
             name: name, tag: tag, puuid: puuid, accountLevel: 100);
 
-    testWidgets('过期时显示"数据可能过期"; 生涯卡片写累积口径, 不写"最近 50 场"',
+    testWidgets('过期时显示"数据可能过期"; 生涯卡片已去掉, 不写累积口径',
         (tester) async {
       SharedPreferences.setMockInitialValues({'locale': 'zh-Hans'});
       final prefs = await SharedPreferences.getInstance();
@@ -227,15 +231,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('数据可能过期'), findsOneWidget);
-      expect(find.text('生涯累积'), findsOneWidget);
-      // 累积口径: 自某日起 + 共 N 场 + 最近同步; 绝不出现"最近 50 场".
-      expect(find.textContaining('2025-11-24'), findsOneWidget);
-      expect(find.textContaining('共 42 场'), findsOneWidget);
-      expect(find.textContaining('最近同步'), findsOneWidget);
+      // v2.0.5: 生涯卡片已去掉 — 即使快照里有 42 场累积数据,
+      // 标题/日期/场次/最近同步都不再显示.
+      expect(find.text('生涯累积'), findsNothing);
+      expect(find.textContaining('2025-11-24'), findsNothing);
+      expect(find.textContaining('共 42 场'), findsNothing);
+      expect(find.textContaining('最近同步'), findsNothing);
       expect(find.textContaining('最近 50 场'), findsNothing);
     });
 
-    testWidgets('新鲜数据不显示过期标记; 无累积时显示暂无数据', (tester) async {
+    testWidgets('新鲜数据不显示过期标记; 生涯卡片已去掉', (tester) async {
       SharedPreferences.setMockInitialValues({'locale': 'zh-Hans'});
       final prefs = await SharedPreferences.getInstance();
       final state = AppState();
@@ -261,8 +266,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('数据可能过期'), findsNothing);
-      expect(find.text('生涯累积'), findsOneWidget);
-      expect(find.text('暂无累积数据，完整查询后会从这里开始累积'), findsOneWidget);
+      // v2.0.5: 生涯卡片已去掉 — 无累积时也不再显示空态卡片.
+      expect(find.text('生涯累积'), findsNothing);
+      expect(find.text('暂无累积数据，完整查询后会从这里开始累积'), findsNothing);
     });
   });
 }

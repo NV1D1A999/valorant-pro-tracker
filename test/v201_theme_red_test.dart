@@ -1,8 +1,11 @@
 // 2.0.1 主按钮改红色测试 (用户 2026-12-05 决定, 覆盖之前的亮黄主按钮规则).
 // 规则: 黄色 primaryYellow 只允许出现在非可点白名单位置 (品牌 Logo、
 // 图表、状态提示、错误文案等); 所有可点控件必须用亮红 ctaRed #E63329.
-// 白名单以 (文件, 归一化行内容) 记, 总数 69 处; 新增黄色引用会让测试失败,
+// 白名单以 (文件, 归一化行内容) 记, 总数 68 处; 新增黄色引用会让测试失败,
 // 改白名单须同步说明理由.
+// v2.0.5 改动: BrandLogo 的亮黄 tile 已去掉 (用户要求改用 App 图标图片),
+// ('lib/widgets/common.dart', 'color: AppTheme.primaryYellow,') 这一处
+// 从白名单删除, 总数 69 -> 68.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +33,6 @@ const _allowedYellow = <(String, String)>{
     'lib/widgets/charts.dart',
     '(headLabel, headPct ?? 0, AppTheme.primaryYellow, headCount),'
   ),
-  ('lib/widgets/common.dart', 'color: AppTheme.primaryYellow,'),
   (
     'lib/widgets/common.dart',
     'Container(height: 2, color: AppTheme.primaryYellow),'
@@ -204,7 +206,7 @@ const _allowedYellow = <(String, String)>{
 
 void main() {
   group('2.0.1 可点元素改红色: 黄色只留在非可点白名单', () {
-    test('lib/ 源码里 primaryYellow 只出现在白名单位置, 总数 69', () {
+    test('lib/ 源码里 primaryYellow 只出现在白名单位置, 总数 68', () {
       final libDir = Directory('lib');
       expect(libDir.existsSync(), isTrue, reason: '须在项目根目录运行 flutter test');
       final offenders = <String>[];
@@ -224,8 +226,8 @@ void main() {
       expect(offenders, isEmpty,
           reason:
               '以下位置用了黄色, 但不在非可点白名单里 — 可点控件必须用亮红 ctaRed:\n${offenders.join('\n')}');
-      expect(total, 69,
-          reason: '黄色引用总数变了 ($total != 69): 新增/删除黄色引用须同步更新白名单');
+      expect(total, 68,
+          reason: '黄色引用总数变了 ($total != 68): 新增/删除黄色引用须同步更新白名单');
     });
 
     test('可点控件用亮红 ctaRed (主题 + 关键页面)', () {
