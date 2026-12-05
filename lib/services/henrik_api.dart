@@ -46,7 +46,19 @@ enum HenrikErrorKind {
   tls, // 连接被拒 / TLS 握手失败
   network, // 其它连接失败
   server, // 5xx / 其它 HTTP 错误
+  serviceDown, // Henrik 数据服务故障 (后端 HENRIK_DOWN 等)
 }
+
+/// 后端错误码 -> 是否属于「Henrik 数据服务故障」 (2.1.0, 后端 1.3.5):
+/// HENRIK_DOWN (新码, 后端 502)、HENRIK_UNREACHABLE (旧后端 502)、
+/// UPSTREAM_ERROR (绑定路径的 502, 同样是 Henrik 5xx) 以及
+/// HENRIK_ERROR 且 HTTP 状态 >= 500 (旧后端原样透传的 Henrik 500).
+/// 404 玩家不存在 / 429 限流等其它错误一律不算, 保持原有提示不变.
+bool isHenrikDown(String? code, int status) =>
+    code == 'HENRIK_DOWN' ||
+    code == 'HENRIK_UNREACHABLE' ||
+    code == 'UPSTREAM_ERROR' ||
+    (code == 'HENRIK_ERROR' && status >= 500);
 
 /// 每种错误在界面上对应的本地化标题 key (见 l10n/strings.dart).
 extension HenrikErrorKindLabel on HenrikErrorKind {
@@ -72,6 +84,8 @@ extension HenrikErrorKindLabel on HenrikErrorKind {
         return 'networkError';
       case HenrikErrorKind.server:
         return 'errorTitle';
+      case HenrikErrorKind.serviceDown:
+        return 'henrikDown';
     }
   }
 }
@@ -855,7 +869,11 @@ class HenrikApi {
           kind = HenrikErrorKind.rateLimited;
           retryAfter = _parseRetryAfter(res.headers);
         default:
-          kind = HenrikErrorKind.server;
+          // 2.1.0: Henrik 数据服务故障 (后端 HENRIK_DOWN 等) 单独
+          // 归类, 界面显示友好提示; 其它 5xx/未知状态仍归 server.
+          kind = isHenrikDown(code, res.statusCode)
+              ? HenrikErrorKind.serviceDown
+              : HenrikErrorKind.server;
           retryAfter = null;
       }
       if (res.statusCode >= 500 && attempts < maxAttempts) continue;
@@ -1656,7 +1674,11 @@ Future<bool> deleteNotification(String id) async {
           kind = HenrikErrorKind.rateLimited;
           retryAfter = _parseRetryAfter(res.headers);
         default:
-          kind = HenrikErrorKind.server;
+          // 2.1.0: Henrik 数据服务故障 (后端 HENRIK_DOWN 等) 单独
+          // 归类, 界面显示友好提示; 其它 5xx/未知状态仍归 server.
+          kind = isHenrikDown(code, res.statusCode)
+              ? HenrikErrorKind.serviceDown
+              : HenrikErrorKind.server;
           retryAfter = null;
       }
       if (res.statusCode >= 500 && attempts < maxAttempts) continue;
