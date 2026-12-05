@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// V-TACTICS 品牌 Logo: 亮黄扁平 tile + 黑色 V 字.
-/// (原创设计, 不复制 Riot/VALORANT 或任何现有产品的 Logo、专属素材).
+/// V-TACTICS 品牌 Logo: 与启动器图标同一张图 + V-TACTICS 字样.
+/// (v2.0.5: 亮黄 tile + 手绘 V 已去掉, 改用 assets/icons/app_icon.png,
+/// 即黑底圆角红 V 启动器图标; 之前那个黄块跟 App 图标长得不一样).
 class BrandLogo extends StatelessWidget {
   final double size;
   const BrandLogo({super.key, this.size = 36});
@@ -12,14 +13,14 @@ class BrandLogo extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryYellow,
-            borderRadius: BorderRadius.circular(8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.asset(
+            'assets/icons/app_icon.png',
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
           ),
-          child: CustomPaint(painter: _VMarkPainter()),
         ),
         const SizedBox(width: 10),
         Text(
@@ -35,26 +36,6 @@ class BrandLogo extends StatelessWidget {
       ],
     );
   }
-}
-
-class _VMarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF0A0A0A)
-      ..style = PaintingStyle.fill
-      ..strokeWidth = size.width * 0.14
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(size.width * 0.2, size.height * 0.22)
-      ..lineTo(size.width * 0.5, size.height * 0.78)
-      ..lineTo(size.width * 0.8, size.height * 0.22);
-    canvas.drawPath(path, paint..style = PaintingStyle.stroke);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 精致卡片: 12px 圆角 + 细边框 + 微弱阴影, 顶部可选 1px 红线点缀.
