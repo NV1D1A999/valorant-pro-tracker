@@ -257,6 +257,7 @@ class AppState extends ChangeNotifier {
         backendBaseUrl: effectiveBackendBaseUrl ?? '',
         tokenProvider: () => backendToken,
         onRefreshToken: _refreshAccessToken,
+        localeProvider: () => locale,
         client: testHttpClient,
       );
 
