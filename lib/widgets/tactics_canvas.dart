@@ -5,6 +5,7 @@
 // 标记触摸目标不小于 44x44; 小地图用 valorant-api.com displayIcon 原图.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../l10n/localization.dart';
 import '../models/tactics.dart';
 import '../services/tactics_assets.dart';
 import '../state/tactics_editor_state.dart';
@@ -21,6 +22,7 @@ Color _parseColor(String hex, {Color fallback = Colors.white}) {
 
 class TacticsCanvas extends StatefulWidget {
   final TacticsEditorState state;
+  final String locale;
   final TacticsAssets assets;
   final TacticsMapInfo map;
   final GlobalKey boundaryKey;
@@ -35,6 +37,7 @@ class TacticsCanvas extends StatefulWidget {
   const TacticsCanvas({
     super.key,
     required this.state,
+    required this.locale,
     required this.assets,
     required this.map,
     required this.boundaryKey,
@@ -242,7 +245,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
                             errorBuilder: (context, _, __) => Container(
                               color: AppTheme.card,
                               alignment: Alignment.center,
-                              child: const Text('地图资源暂不可用', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                              child: Text(tr(widget.locale, 'tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                             ),
                           ),
                         ),
@@ -385,7 +388,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(color: AppTheme.primaryYellow, borderRadius: BorderRadius.circular(4)),
-                child: const Text('爆能器', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.black)),
+                child: Text(tr(widget.locale, 'tacticsSpike'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.black)),
               )
             else if (p.label.isNotEmpty)
               Text(p.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.white)),
