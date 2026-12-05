@@ -56,6 +56,10 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
   TacticsLimits _limits = TacticsLimits.empty();
   bool _loadingLimits = false;
 
+  // 说明框控制器: State 持有, 不随 build 重建 (旧 bug: build 里新建导致光标回 0、焦点丢失).
+  late final TextEditingController _notesController;
+  int _notesPageIndex = 0;
+
   TacticsMapInfo get _map {
     final uuid = _editor.mapUuid;
     return widget.assets.mapByUuid(uuid) ?? TacticsMapInfo(uuid: uuid, displayName: _editor.mapName, minimapUrl: '', splashUrl: '');
@@ -64,7 +68,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
   @override
   void initState() {
     super.initState();
-    _editor = TacticsEditorState();
+    _editor = TacticsEditorState(locale: widget.state.locale);
     _limits = widget.limits;
     final existing = widget.existing;
     if (existing != null) {
@@ -85,6 +89,9 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
         side: widget.newSide,
       );
     }
+    _notesController = TextEditingController(text: _editor.currentPage.notes);
+    _notesPageIndex = _editor.currentPageIndex;
+    _editor.addListener(_syncNotesController);
     _playController = AnimationController(vsync: this);
     _playController.addListener(() => _editor.setPlayProgress(_playController.value));
     _playController.addStatusListener((status) {
@@ -102,10 +109,24 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
 
   @override
   void dispose() {
+    _editor.removeListener(_syncNotesController);
+    _notesController.dispose();
     _playController.dispose();
     _transformationController.dispose();
     _editor.dispose();
     super.dispose();
+  }
+
+  // 步骤切换/撤销/重做可能改变当前步骤: 只有步骤变了才同步说明框文本.
+  // 打字时只改文字不改步骤, 控制器不动, 光标和焦点保持.
+  void _syncNotesController() {
+    if (_notesPageIndex == _editor.currentPageIndex) return;
+    _notesPageIndex = _editor.currentPageIndex;
+    final notes = _editor.currentPage.notes;
+    _notesController.value = TextEditingValue(
+      text: notes,
+      selection: TextSelection.collapsed(offset: notes.length),
+    );
   }
 
   Future<void> _refreshLimits() async {
@@ -148,13 +169,13 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     if (_editor.saving) return;
     final err = _editor.currentData.validate();
     if (err != null) {
-      _snack(err);
+      _snack(widget.state.t(tacticsErrorKey(err)));
       return;
     }
     setState(() => _editor.saving = true);
     try {
       if (_editor.isNewPlan) {
-        final name = _editor.planName.trim().isEmpty ? '未命名战术' : _editor.planName.trim();
+        final name = _editor.planName.trim().isEmpty ? widget.state.t('tacticsUnnamed') : _editor.planName.trim();
         final result = await widget.api.createPlan(
           name: name,
           mapUuid: _editor.mapUuid,
@@ -168,11 +189,11 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
         _editor.planName = result.plan.name;
         _editor.markSaved(newVersion: result.plan.version);
         await _refreshLimits();
-        _snack('已保存');
+        _snack(widget.state.t('tacticsSaved'));
       } else {
         final result = await widget.api.savePages(_editor.planId!, _editor.toSavePages(), version: _editor.planVersion);
         _editor.markSaved(newVersion: result.plan.version);
-        _snack('已保存');
+        _snack(widget.state.t('tacticsSaved'));
       }
     } on TacticsException catch (e) {
       if (e.limitReached) {
@@ -180,10 +201,10 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
       } else if (e.versionConflict) {
         _showConflictDialog();
       } else {
-        _snack('保存失败: ${e.message}');
+        _snack(widget.state.t('tacticsSaveFailed', params: {'msg': e.message}));
       }
     } catch (e) {
-      _snack('保存失败: 网络异常, 未扣次数, 草稿已保留');
+      _snack(widget.state.t('tacticsSaveFailedNetwork'));
     } finally {
       if (mounted) setState(() => _editor.saving = false);
     }
@@ -193,12 +214,12 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('今日次数已用完', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: const Text('今日新建战术方案次数已用完, 明日恢复。查看和编辑已有方案不扣次数。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsLimitTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsLimitDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -209,12 +230,12 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('方案已被修改', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: const Text('这份方案在别处被修改过, 请返回列表重新打开, 不要直接覆盖。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsConflictTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsConflictDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -227,13 +248,13 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
       await Future.delayed(const Duration(milliseconds: 120));
       final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
-        _snack('导出失败: 画布未就绪');
+        _snack(widget.state.t('tacticsExportFailedCanvas'));
         return;
       }
       final image = await boundary.toImage(pixelRatio: 2);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) {
-        _snack('导出失败: 图片编码失败');
+        _snack(widget.state.t('tacticsExportFailedEncode'));
         return;
       }
       final dir = await getTemporaryDirectory();
@@ -242,24 +263,24 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
       await file.writeAsBytes(bytes.buffer.asUint8List());
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: safeName));
     } catch (e) {
-      _snack('导出失败: $e');
+      _snack(widget.state.t('tacticsExportFailed', params: {'msg': '$e'}));
     }
   }
 
   Future<void> _shareLink() async {
     final planId = _editor.planId;
     if (planId == null) {
-      _snack('请先保存方案, 再分享链接');
+      _snack(widget.state.t('tacticsSaveFirstShare'));
       return;
     }
     try {
       final share = await widget.api.sharePlan(planId);
       if (!mounted) return;
-      await SharePlus.instance.share(ShareParams(text: '战术方案: ${_editor.planName}\n${share.shareUrl}\n(需登录后查看)'));
+      await SharePlus.instance.share(ShareParams(text: widget.state.t('tacticsShareText', params: {'name': _editor.planName, 'url': share.shareUrl})));
     } on TacticsException catch (e) {
-      _snack('分享失败: ${e.message}');
+      _snack(widget.state.t('tacticsShareFailed', params: {'msg': e.message}));
     } catch (_) {
-      _snack('分享失败: 网络异常');
+      _snack(widget.state.t('tacticsShareFailedNetwork'));
     }
   }
 
@@ -268,25 +289,26 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final text = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('文字标记', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsTextMark'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: TextField(
           controller: controller,
           maxLength: 200,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-          decoration: const InputDecoration(hintText: '输入战术说明'),
+          decoration: InputDecoration(hintText: widget.state.t('tacticsTextHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('确定', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
     );
+    controller.dispose();
     if (text != null && text.isNotEmpty) {
       _editor.addDrawing(TacticsDrawing(
         id: 'd-${DateTime.now().microsecondsSinceEpoch}',
@@ -304,25 +326,26 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('战术名称', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsPlanName'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: TextField(
           controller: controller,
           maxLength: 100,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-          decoration: const InputDecoration(hintText: '例如 B 点快攻'),
+          decoration: InputDecoration(hintText: widget.state.t('tacticsPlanNameHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('确定', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
     );
+    controller.dispose();
     if (name != null && name.isNotEmpty) {
       setState(() => _editor.planName = name);
       if (!_editor.isNewPlan && _editor.planId != null) {
@@ -330,7 +353,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           final plan = await widget.api.updatePlan(_editor.planId!, name: name, version: _editor.planVersion);
           _editor.planVersion = plan.version;
         } on TacticsException catch (e) {
-          _snack('改名失败: ${e.message}');
+          _snack(widget.state.t('tacticsRenamePlanFailed', params: {'msg': e.message}));
         }
       }
     }
@@ -347,24 +370,24 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${GameTerms.localizeAgent(player.agentName, widget.state.locale)} · ${player.side == 'ally' ? '我方' : '敌方'}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text('${GameTerms.localizeAgent(player.agentName, widget.state.locale)} · ${player.side == 'ally' ? widget.state.t('tacticsAlly') : widget.state.t('tacticsEnemy')}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
             const SizedBox(height: 12),
             TextField(
               controller: nameController,
               maxLength: 30,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-              decoration: const InputDecoration(hintText: '玩家名称 (可选)'),
+              decoration: InputDecoration(hintText: widget.state.t('tacticsPlayerNameHint')),
               onChanged: (v) => _editor.renamePlayer(player.id, v),
             ),
             Row(
               children: [
-                const Text('携带爆能器', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                Text(widget.state.t('tacticsCarrySpike'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                 const Spacer(),
                 Switch(
                   value: player.hasSpike,
                   onChanged: (_) {
                     final err = _editor.toggleSpike(player.id);
-                    if (err != null) _snack(err);
+                    if (err != null) _snack(widget.state.t(tacticsErrorKey(err)));
                     Navigator.of(context).pop();
                   },
                 ),
@@ -377,7 +400,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     Navigator.of(context).pop();
                     _showReplaceAgent(player);
                   },
-                  child: const Text('更换特工', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                  child: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                 ),
                 const Spacer(),
                 TextButton(
@@ -385,21 +408,21 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     _editor.removePlayer(player.id);
                     Navigator.of(context).pop();
                   },
-                  child: const Text('删除', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.lossRed)),
+                  child: Text(widget.state.t('delete'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.lossRed)),
                 ),
               ],
             ),
           ],
         ),
       ),
-    );
+    ).whenComplete(nameController.dispose);
   }
 
   void _showReplaceAgent(TacticsPlayer player) {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('更换特工', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
         content: SizedBox(
           width: double.maxFinite,
           height: 320,
@@ -412,7 +435,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 onTap: () {
                   _editor.replacePlayerAgent(player.id, agent);
                   Navigator.of(context).pop();
-                  _snack('已更换特工, 该特工的技能标记已清除');
+                  _snack(widget.state.t('tacticsAgentChanged'));
                 },
                 child: Column(
                   children: [
@@ -427,7 +450,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
@@ -444,9 +467,9 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${GameTerms.localizeAgent(agent.displayName, widget.state.locale)} 的技能', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text(widget.state.t('tacticsSkillsOf', params: {'name': GameTerms.localizeAgent(agent.displayName, widget.state.locale)}), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
             const SizedBox(height: 8),
-            const Text('点一个技能, 再点地图放置 (技能图标与特工匹配)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+            Text(widget.state.t('tacticsSkillsHint'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
             const SizedBox(height: 12),
             for (final ability in agent.abilities)
               ListTile(
@@ -465,7 +488,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     _editor.setTool(TacticsTool.ability);
                   });
                   Navigator.of(context).pop();
-                  _snack('已选 ${ability.displayName}, 点地图放置');
+                  _snack(widget.state.t('tacticsAbilityPicked', params: {'name': ability.displayName}));
                 },
               ),
           ],
@@ -486,25 +509,25 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
             title: GestureDetector(
               onTap: canEdit ? _askPlanName : null,
               child: Text(
-                _editor.planName.trim().isEmpty ? '未命名战术' : _editor.planName,
+                _editor.planName.trim().isEmpty ? widget.state.t('tacticsUnnamed') : _editor.planName,
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400),
               ),
             ),
             actions: [
               IconButton(
-                tooltip: '导出 PNG',
+                tooltip: widget.state.t('tacticsExportPng'),
                 onPressed: _exportPng,
                 icon: const Icon(Icons.image_outlined),
               ),
               IconButton(
-                tooltip: '分享链接',
+                tooltip: widget.state.t('tacticsShareLink'),
                 onPressed: _shareLink,
                 icon: const Icon(Icons.share_outlined),
               ),
               TextButton(
                 onPressed: _editor.saving ? null : _save,
                 child: Text(
-                  _editor.saving ? '保存中' : '保存',
+                  _editor.saving ? widget.state.t('tacticsSaving') : widget.state.t('save'),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.ctaRed),
                 ),
               ),
@@ -517,15 +540,15 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   children: [
-                    Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${_editor.side == 'attack' ? '进攻' : '防守'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                    Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${_editor.side == 'attack' ? widget.state.t('tacticsAttack') : widget.state.t('tacticsDefense')}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
                     const Spacer(),
                     Text(
-                      _editor.dirty ? '未保存' : '已保存',
+                      _editor.dirty ? widget.state.t('tacticsUnsaved') : widget.state.t('tacticsSaved'),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary),
                     ),
                     if (_editor.isNewPlan) ...[
                       const SizedBox(width: 8),
-                      Text(_limits.remainingText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
+                      Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
                     ],
                   ],
                 ),
@@ -533,9 +556,10 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
               // 画布.
               Expanded(
                 child: map.minimapUrl.isEmpty
-                    ? const Center(child: Text('地图资源暂不可用', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
+                    ? Center(child: Text(widget.state.t('tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
                     : TacticsCanvas(
                         state: _editor,
+                        locale: widget.state.locale,
                         assets: widget.assets,
                         map: map,
                         boundaryKey: _boundaryKey,
@@ -568,7 +592,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                         child: OutlinedButton(
                           onPressed: canEdit ? () => _editor.addPage() : null,
-                          child: const Text('+ 添加步骤', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                          child: Text(widget.state.t('tacticsAddStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
                         ),
                       );
                     }
@@ -577,7 +601,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                       child: ChoiceChip(
-                        label: Text('第 ${i + 1} 步 ${page.name}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                        label: Text(widget.state.t('tacticsStepLabel', params: {'n': '${i + 1}', 'name': page.name}), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
                         selected: selected,
                         onSelected: (_) => _editor.setPage(i),
                       ),
@@ -591,10 +615,10 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: TextField(
                     key: ValueKey('notes-${_editor.currentPageIndex}'),
-                    controller: TextEditingController(text: _editor.currentPage.notes),
+                    controller: _notesController,
                     onChanged: _editor.setCurrentNotes,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-                    decoration: const InputDecoration(hintText: '本步说明 (例如: 控中路, 等烟散)'),
+                    decoration: InputDecoration(hintText: widget.state.t('tacticsStepNotesHint')),
                   ),
                 ),
               // 工具条.
@@ -603,30 +627,30 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
                   children: [
-                    _toolButton(TacticsTool.select, Icons.near_me_outlined, '选择', canEdit),
-                    _toolButton(TacticsTool.pen, Icons.edit_outlined, '画笔', canEdit),
-                    _toolButton(TacticsTool.arrow, Icons.trending_flat, '箭头', canEdit),
-                    _toolButton(TacticsTool.circle, Icons.circle_outlined, '圆形', canEdit),
-                    _toolButton(TacticsTool.rect, Icons.crop_square, '矩形', canEdit),
-                    _toolButton(TacticsTool.text, Icons.text_fields, '文字', canEdit),
+                    _toolButton(TacticsTool.select, Icons.near_me_outlined, widget.state.t('tacticsToolSelect'), canEdit),
+                    _toolButton(TacticsTool.pen, Icons.edit_outlined, widget.state.t('tacticsToolPen'), canEdit),
+                    _toolButton(TacticsTool.arrow, Icons.trending_flat, widget.state.t('tacticsToolArrow'), canEdit),
+                    _toolButton(TacticsTool.circle, Icons.circle_outlined, widget.state.t('tacticsToolCircle'), canEdit),
+                    _toolButton(TacticsTool.rect, Icons.crop_square, widget.state.t('tacticsToolRect'), canEdit),
+                    _toolButton(TacticsTool.text, Icons.text_fields, widget.state.t('tacticsToolText'), canEdit),
                     IconButton(
-                      tooltip: '撤销',
+                      tooltip: widget.state.t('tacticsUndo'),
                       onPressed: _editor.canUndo && canEdit ? _editor.undo : null,
                       icon: const Icon(Icons.undo),
                     ),
                     IconButton(
-                      tooltip: '重做',
+                      tooltip: widget.state.t('tacticsRedo'),
                       onPressed: _editor.canRedo && canEdit ? _editor.redo : null,
                       icon: const Icon(Icons.redo),
                     ),
                     IconButton(
-                      tooltip: '删除选中',
+                      tooltip: widget.state.t('tacticsDeleteSelected'),
                       onPressed: canEdit ? _editor.removeSelected : null,
                       icon: const Icon(Icons.delete_outline),
                     ),
                     TextButton(
                       onPressed: canEdit ? _confirmClear : null,
-                      child: const Text('清空本步', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      child: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
                     ),
                   ],
                 ),
@@ -636,22 +660,22 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: Row(
                   children: [
-                    const Text('放置:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    Text(widget.state.t('tacticsPlace'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: const Text('我方', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      label: Text(widget.state.t('tacticsAlly'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
                       selected: _editor.placeSide == 'ally',
                       onSelected: (_) => _editor.setPlaceSide('ally'),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: const Text('敌方', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      label: Text(widget.state.t('tacticsEnemy'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
                       selected: _editor.placeSide == 'enemy',
                       onSelected: (_) => _editor.setPlaceSide('enemy'),
                     ),
                     const Spacer(),
                     Text(
-                      '我方 ${_editor.currentData.players.where((p) => p.side == 'ally').length}/5 · 敌方 ${_editor.currentData.players.where((p) => p.side == 'enemy').length}/5',
+                      widget.state.t('tacticsTeamCount', params: {'a': '${_editor.currentData.players.where((p) => p.side == 'ally').length}', 'e': '${_editor.currentData.players.where((p) => p.side == 'enemy').length}'}),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary),
                     ),
                   ],
@@ -660,7 +684,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
               SizedBox(
                 height: 72,
                 child: widget.assets.agents.isEmpty
-                    ? const Center(child: Text('特工数据暂不可用', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
+                    ? Center(child: Text(widget.state.t('tacticsAgentsUnavailable'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
                     : ListView.builder(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -677,7 +701,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                                       _pendingAbilitySlot = null;
                                       _editor.setTool(TacticsTool.select);
                                     });
-                                    if (!pending) _snack('已选 ${GameTerms.localizeAgent(agent.displayName, widget.state.locale)}, 点地图放置 (长按看技能)');
+                                    if (!pending) _snack(widget.state.t('tacticsAgentPicked', params: {'name': GameTerms.localizeAgent(agent.displayName, widget.state.locale)}));
                                   }
                                 : null,
                             onLongPress: canEdit ? () => _showAgentSkills(agent) : null,
@@ -709,7 +733,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: _editor.isPlaying ? '暂停' : '播放',
+                      tooltip: _editor.isPlaying ? widget.state.t('tacticsPause') : widget.state.t('tacticsPlay'),
                       onPressed: () {
                         if (_editor.isPlaying) {
                           _pausePlayback();
@@ -720,7 +744,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                       icon: Icon(_editor.isPlaying ? Icons.pause : Icons.play_arrow),
                     ),
                     IconButton(
-                      tooltip: '重播',
+                      tooltip: widget.state.t('tacticsReplay'),
                       onPressed: () {
                         _stopPlayback();
                         _startPlayback(fromStart: true);
@@ -788,16 +812,16 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('清空本步', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: const Text('确定清空当前步骤的全部玩家、路线、绘图和技能标记吗? 此操作可撤销。', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        content: Text(widget.state.t('tacticsClearStepConfirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsClear'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
           ),
         ],
       ),
