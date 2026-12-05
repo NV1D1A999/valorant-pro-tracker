@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
 import '../services/models.dart';
@@ -197,6 +198,21 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  /// 右上角分享 (v2.0.7): 调起系统分享, 文案为当前语言的 shareAppText
+  /// (含下载页链接 http://47.82.110.117/download/).
+  Future<void> _shareApp() async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: widget.state.t('shareAppText')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.state.t('shareFailed'))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final st = widget.state;
@@ -220,12 +236,26 @@ class _SearchPageState extends State<SearchPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // 顶部品牌 Logo + 导航
+                        // 顶部品牌 Logo + 分享 (v2.0.7: 右上角分享按钮).
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const BrandLogo(size: 34),
-                            _keyChip(st),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _keyChip(st),
+                                IconButton(
+                                  onPressed: _shareApp,
+                                  icon: const Icon(Icons.share_outlined,
+                                      color: AppTheme.ctaRed),
+                                  tooltip: st.t('shareCardShare'),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 40, minHeight: 40),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                         const SizedBox(height: 40),
