@@ -311,7 +311,8 @@ void main() {
       // 当前赛季的 60.0%, 不再重复总胜率.
       expect(find.text('80.0%'), findsOneWidget);
       expect(find.text('60.0%'), findsOneWidget);
-      expect(find.text('Ascent'), findsOneWidget);
+      // 2.0.6: 默认语言 zh-Hans, 地图名显示港服简体名 (Ascent -> 义境空岛).
+      expect(find.text('义境空岛'), findsOneWidget);
       expect(find.text('Bob'), findsNothing);
 
       // 再打开 B 页 (压在 A 之上).
@@ -332,9 +333,9 @@ void main() {
       // Bob 无当前赛季数据: 总胜率 20.0% 只出现一次, 赛季胜率卡为暂无数据.
       expect(find.text('Bob'), findsOneWidget);
       expect(find.text('20.0%'), findsOneWidget);
-      expect(find.text('Bind'), findsOneWidget);
+      expect(find.text('劫境之地'), findsOneWidget);
       expect(find.text('Alice'), findsNothing);
-      expect(find.text('Ascent'), findsNothing);
+      expect(find.text('义境空岛'), findsNothing);
 
       // 返回 A 页: 仍是 Alice 的数据 (旧实现会被 Bob 覆盖).
       await tester.pageBack();
@@ -342,7 +343,7 @@ void main() {
       expect(find.text('Alice'), findsOneWidget);
       expect(find.text('80.0%'), findsOneWidget);
       expect(find.text('60.0%'), findsOneWidget);
-      expect(find.text('Ascent'), findsOneWidget);
+      expect(find.text('义境空岛'), findsOneWidget);
       expect(find.text('Bob'), findsNothing);
 
       // 两页都只用快照, 共享 AppState 的档案始终未被写入.
