@@ -4,12 +4,23 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import '../l10n/localization.dart';
 import '../models/tactics.dart';
 import '../services/tactics_assets.dart';
 
 enum TacticsTool { select, pen, arrow, circle, rect, text, ability }
 
 class TacticsEditorState extends ChangeNotifier {
+  /// 界面语言 (2.0.8): 默认步骤名 (开局站位 / 第 N 步) 按此本地化;
+  /// 编辑器页创建时传入 widget.state.locale.
+  String locale;
+
+  TacticsEditorState({this.locale = 'zh-Hans'}) {
+    pages = [
+      TacticsPage(id: 'page-0', pageIndex: 0, name: tr(locale, 'tacticsFirstStep'), notes: '', data: const TacticsPageData()),
+    ];
+  }
+
   String? planId;
   int planVersion = 1;
   String planName = '';
@@ -19,9 +30,7 @@ class TacticsEditorState extends ChangeNotifier {
   String category = 'custom';
   bool isNewPlan = true;
 
-  List<TacticsPage> pages = [
-    const TacticsPage(id: 'page-0', pageIndex: 0, name: '开局站位', notes: '', data: TacticsPageData()),
-  ];
+  List<TacticsPage> pages = [];
   int currentPageIndex = 0;
 
   TacticsTool tool = TacticsTool.select;
@@ -130,7 +139,7 @@ class TacticsEditorState extends ChangeNotifier {
       TacticsPage(
         id: 'page-$index-${DateTime.now().microsecondsSinceEpoch}',
         pageIndex: index,
-        name: '第 ${index + 1} 步',
+        name: tr(locale, 'tacticsStepName', params: {'n': '${index + 1}'}),
         notes: '',
         data: currentData, // 新步继承上一步站位, 再按需调整.
       ),
@@ -178,10 +187,10 @@ class TacticsEditorState extends ChangeNotifier {
 
   String _newId(String prefix) => '$prefix-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1000)}';
 
-  /// 在地图上放置一名特工 (每队上限 5 人, 超了返回错误原因).
+  /// 在地图上放置一名特工 (每队上限 5 人, 超了返回错误码).
   String? addPlayer(TacticsAgentInfo agent, double x, double y) {
     final count = currentData.players.where((p) => p.side == placeSide).length;
-    if (count >= 5) return '每队最多 5 人';
+    if (count >= 5) return 'tooManyPlayers';
     _pushUndo();
     final player = TacticsPlayer(
       id: _newId('p'),
@@ -230,8 +239,8 @@ class TacticsEditorState extends ChangeNotifier {
   /// 爆能器开关 (同一步最多 1 人).
   String? toggleSpike(String playerId) {
     final player = currentData.players.where((p) => p.id == playerId).toList();
-    if (player.isEmpty) return '玩家不存在';
-    if (!player.first.hasSpike && currentData.players.any((p) => p.hasSpike)) return '同一步最多 1 人携带爆能器';
+    if (player.isEmpty) return 'playerNotFound';
+    if (!player.first.hasSpike && currentData.players.any((p) => p.hasSpike)) return 'tooManySpikes';
     _pushUndo();
     final players = currentData.players.map((p) => p.id == playerId ? p.copyWith(hasSpike: !p.hasSpike) : p).toList();
     _updateCurrentData(currentData.copyWith(players: players), pushUndo: false);
@@ -271,7 +280,7 @@ class TacticsEditorState extends ChangeNotifier {
 
   /// 放置技能标记 (技能图标只从该特工的 abilities[slot] 取).
   String? addAbility(TacticsAgentInfo agent, int slot, double x, double y) {
-    if (!currentData.players.any((p) => p.agentUuid == agent.uuid)) return '该特工未在本步放置';
+    if (!currentData.players.any((p) => p.agentUuid == agent.uuid)) return 'abilityAgentNotPlaced';
     _pushUndo();
     final ability = TacticsAbility(
       id: _newId('a'),
@@ -391,7 +400,7 @@ class TacticsEditorState extends ChangeNotifier {
     this.category = category;
     isNewPlan = false;
     pages = loadedPages.isEmpty
-        ? [const TacticsPage(id: 'page-0', pageIndex: 0, name: '开局站位', notes: '', data: TacticsPageData())]
+        ? [TacticsPage(id: 'page-0', pageIndex: 0, name: tr(locale, 'tacticsFirstStep'), notes: '', data: const TacticsPageData())]
         : loadedPages;
     currentPageIndex = 0;
     dirty = false;
@@ -411,7 +420,7 @@ class TacticsEditorState extends ChangeNotifier {
     this.side = side;
     category = 'custom';
     isNewPlan = true;
-    pages = [const TacticsPage(id: 'page-0', pageIndex: 0, name: '开局站位', notes: '', data: TacticsPageData())];
+    pages = [TacticsPage(id: 'page-0', pageIndex: 0, name: tr(locale, 'tacticsFirstStep'), notes: '', data: const TacticsPageData())];
     currentPageIndex = 0;
     dirty = false;
     _undoStack.clear();
