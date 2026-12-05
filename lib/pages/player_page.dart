@@ -118,6 +118,9 @@ class _PlayerPageState extends State<PlayerPage> {
   DateTime? _dataUpdatedAt;
   // H2 (2.0.0): 后端缓存是否超过 6 小时 TTL + 生涯累积摘要.
   bool _cacheStale = false;
+  // v2.0.5: 生涯卡片已去掉, 但快照里的 lifetime 仍照常接住 (不改后端 /
+  // 快照结构, 也不多发请求); 目前没有 UI 读它, 故忽略 unused_field.
+  // ignore: unused_field
   LifetimeSummary? _lifetime;
   bool _loading = true;
   HenrikException? _error;
@@ -1117,76 +1120,8 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    // H2 (2.0.0): 生涯累积卡片 — 后端自首次查询起累积的
-                    // 对局, 绝不把最近 50 场说成生涯; 尚未累积时显示
-                    // "暂无数据", 不编造场次.
-                    VCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            st.t('lifetimeTitle'),
-                            style: const TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w400),
-                          ),
-                          const SizedBox(height: 8),
-                          if (_lifetime == null)
-                            Text(
-                              st.t('lifetimeEmpty'),
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppTheme.textSecondary),
-                            )
-                          else if (_lifetime!.firstMatchAt == null)
-                            Text(
-                              st.t('lifetimeEmpty'),
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppTheme.textSecondary),
-                            )
-                          else
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  st.t('lifetimeSince').replaceAll(
-                                      '{date}',
-                                      _fmtDate(_lifetime!.firstMatchAt,
-                                          st.locale)),
-                                  style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w400),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  st.t('lifetimeMatches').replaceAll(
-                                      '{count}',
-                                      '${_lifetime!.matchCount}'),
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w400),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  st.t('lifetimeLastSync').replaceAll(
-                                      '{time}',
-                                      _lifetime!.lastSyncedAt != null
-                                          ? _fmtDate(_lifetime!.lastSyncedAt,
-                                              st.locale)
-                                          : st.t('noData')),
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w400,
-                                      color: AppTheme.textSecondary),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    // v2.0.5: 生涯累积卡片已去掉 (后端仍照常累积, 快照里
+                    // 仍带 lifetime, 只是页面不再显示).
                     // 独立统计模块
                     GridView.count(
                       crossAxisCount: isDesktop ? 3 : 2,

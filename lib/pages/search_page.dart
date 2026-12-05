@@ -507,7 +507,8 @@ class _SearchPageState extends State<SearchPage> {
   /// 右上角状态芯片 (v1.2): 显示后端登录状态, 不再显示本机 Key 状态.
   /// 正式版: "请设定后端"警告只在有效后端地址为空时显示. 内置默认
   /// 地址后该警告不再出现 (已配置未登录时也不显示芯片, 登录入口
-  /// 在搜索页与设置页); 已登录后端 -> 绿色对勾.
+  /// 在搜索页与设置页); v2.0.5: 已登录也不显示芯片
+  /// ("已登录后端代理"提示已去掉).
   Widget _keyChip(AppState st) {
     if (!st.useBackend) {
       return GestureDetector(
@@ -538,34 +539,7 @@ class _SearchPageState extends State<SearchPage> {
         ),
       );
     }
-    if (!st.backendLoggedIn) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: _openSettings,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.cloud_done,
-              size: 14,
-              color: AppTheme.defenseGreen,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              st.t('backendLoggedIn'),
-              style: const TextStyle(
-                  fontSize: 12, color: AppTheme.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
+    return const SizedBox.shrink();
   }
 
   Widget _regionChip(AppState st, String value, String label) {

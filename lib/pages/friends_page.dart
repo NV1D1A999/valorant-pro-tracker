@@ -22,8 +22,8 @@ import 'player_page.dart';
 ///   最近活跃 (= 最近一场比赛时间), 以及该行数据的更新时间
 ///   (轻量档案最后一次成功拉取的时间, 从未拉取显示暂无数据).
 /// - 实时在线状态: Henrik 与 Riot 官方 API 均无 presence 端点,
-///   无法查询任何人的在线状态, 因此状态一律显示「未知」, 并在页顶
-///   用 friendsNote 诚实说明, 绝不显示假的在线/游戏中/离线.
+///   无法查询任何人的在线状态, 因此状态一律显示「未知」,
+///   绝不显示假的在线/游戏中/离线 (v2.0.5: 页顶说明卡已去掉).
 /// - 手动刷新按钮重新拉取轻量档案; 未登录/无网络时各行显示暂无数据.
 ///
 /// v1.4.5 限流保护: 10 个关注 × 每次 3 次附属调用 ≈ 30 次请求,
@@ -188,23 +188,10 @@ class _FriendsPageState extends State<FriendsPage> {
     );
   }
 
-  /// 关注 Tab: 原列表不变 (说明卡 + 添加行 + 关注列表).
+  /// 关注 Tab: 原列表不变 (添加行 + 关注列表).
   Widget _followTab(AppState st) {
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppTheme.pagePadding, 12, AppTheme.pagePadding, 4),
-          child: VCard(
-            child: Text(
-              st.t('friendsNote'),
-              style: const TextStyle(
-                  fontSize: 12,
-                  height: 1.6,
-                  color: AppTheme.textSecondary),
-            ),
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.symmetric(
               horizontal: AppTheme.pagePadding, vertical: 8),
