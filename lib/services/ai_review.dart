@@ -1,3 +1,4 @@
+import '../l10n/game_terms.dart';
 import 'models.dart';
 
 /// AI 复盘 (2.0.0 G, 任务书 §六): 纯规则判断, 只用真实对局数据.
@@ -37,7 +38,11 @@ class AiReview {
 
 String _pct(double v, [int digits = 1]) => v.toStringAsFixed(digits);
 
-AiReview buildAiReview(PlayerStats stats, List<MatchSummary> matches) {
+/// locale: 调用方传入当前 App 语言 (2.0.6); 地图名按它本地化后
+/// 再放进 findings params, 调用方用 st.t 翻译模板时地图名已是
+/// 对应语言. 不传时默认英文.
+AiReview buildAiReview(PlayerStats stats, List<MatchSummary> matches,
+    {String locale = 'en'}) {
   if (!stats.hasData || matches.isEmpty) {
     return const AiReview(
       facts: [AiFinding('aiReviewNoData')],
@@ -167,16 +172,16 @@ AiReview buildAiReview(PlayerStats stats, List<MatchSummary> matches) {
   });
   if (worstMap != null && worstRate < 0.4) {
     facts.add(AiFinding('aiReviewMapLow', {
-      'map': worstMap!,
+      'map': GameTerms.localizeMap(worstMap!, locale),
       'n': '${stats.mapMatches[worstMap] ?? 0}',
       'pct': _pct(worstRate * 100),
     }));
     suggestions.add(AiFinding(
-        'aiReviewAdviceMap', {'map': worstMap!}));
+        'aiReviewAdviceMap', {'map': GameTerms.localizeMap(worstMap!, locale)}));
   }
   if (bestMap != null && bestRate >= 0.7 && bestMap != worstMap) {
     facts.add(AiFinding('aiReviewMapHigh', {
-      'map': bestMap!,
+      'map': GameTerms.localizeMap(bestMap!, locale),
       'n': '${stats.mapMatches[bestMap] ?? 0}',
       'pct': _pct(bestRate * 100),
     }));
