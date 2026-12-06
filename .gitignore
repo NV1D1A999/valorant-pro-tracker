@@ -15,3 +15,11 @@ local.properties
 .DS_Store
 .idea/
 *.iml
+
+# Secrets / signing material — never commit (added 2026-12-03 secret review).
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.pem
+*.key
