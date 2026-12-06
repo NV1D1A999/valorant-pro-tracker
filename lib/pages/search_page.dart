@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
+import 'compare_page.dart';
 import 'leaderboard_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
@@ -454,6 +455,38 @@ class _SearchPageState extends State<SearchPage> {
                               ],
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          // 2.1.2: 玩家数据对比入口 (排行榜卡片下方).
+                          VCard(
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ComparePage(
+                                    state: widget.state,
+                                    prefs: widget.prefs,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Row(
+                              children: [
+                                const Icon(Icons.compare_arrows,
+                                    color: AppTheme.ctaRed),
+                                const SizedBox(width: 12),
+                                Text(
+                                  st.t('cmpTitle'),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w400,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                const Spacer(),
+                                const Icon(Icons.chevron_right,
+                                    color: AppTheme.textSecondary),
+                              ],
+                            ),
+                          ),
                           const SizedBox(height: 32),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -508,7 +541,7 @@ class _SearchPageState extends State<SearchPage> {
                               desc: st.t('noRecent'),
                             )
                           else
-...st.recentSearches.map((entry) {
+                            ...st.recentSearches.map((entry) {
                                   final riotId =
                                       AppState.recentRiotId(entry);
                                   return _RecentPlayerRow(
