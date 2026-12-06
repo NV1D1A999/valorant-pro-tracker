@@ -8,6 +8,9 @@ import '../theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/share_card.dart';
+import 'ai_coach_page.dart';
+import 'map_detail_page.dart';
+import 'weapon_analysis_page.dart';
 
 /// 数据页 (2.0.0 G, 任务书 §五):
 /// 胜率 / K/D / ACS / ADR 趋势 (最近 20 / 50 场窗口切换)、地图胜率、
@@ -261,6 +264,7 @@ class _StatsPageState extends State<StatsPage> {
                     ),
                     const SizedBox(height: 12),
                     // 6. 每地图明细: 场次 / 胜率 / K-D (2.0.0 G 新增).
+                    // 2.1.2: 点行进入该地图详情页.
                     VCard(
                       child: _DetailTable(
                         title: st.t('statsMapDetail'),
@@ -272,6 +276,17 @@ class _StatsPageState extends State<StatsPage> {
                         ],
                         rows: _mapRows(stats),
                         noDataLabel: st.t('noChartData'),
+                        onRowTap: (i) {
+                          final maps = _sortedMaps(stats);
+                          if (i < maps.length) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => MapDetailPage(
+                                    state: st, mapName: maps[i]),
+                              ),
+                            );
+                          }
+                        },
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -315,6 +330,45 @@ class _StatsPageState extends State<StatsPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    // 8b. 武器数据分析 (2.1.2): 点卡片进入跨场武器统计页.
+                    VCard(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                WeaponAnalysisPage(state: st),
+                          ),
+                        );
+                      },
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  st.t('weaponAnalysis'),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  st.t('weaponViewReport'),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right,
+                              color: AppTheme.textSecondary),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     // 胜率环 + 近期表现
                     VCard(
                       child: Row(
@@ -348,7 +402,15 @@ class _StatsPageState extends State<StatsPage> {
                     ),
                     const SizedBox(height: 12),
                     // 9. AI 复盘 (2.0.0 G 新增): 事实与建议分开, 只用真实数据.
+                    // 2.1.2: 点卡片进入完整教练报告页.
                     VCard(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AiCoachPage(state: st),
+                          ),
+                        );
+                      },
                       child: _AiReviewSection(review: review, state: st),
                     ),
                     const SizedBox(height: 16),
@@ -370,11 +432,17 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   /// 每地图明细行: 按场次倒序. 胜率/K-D 缺失时显示暂无数据.
-  List<List<String>> _mapRows(PlayerStats stats) {
-    final st = widget.state;
+  /// 规范英文地图名 (与行顺序一致, 供点行跳转地图详情页用).
+  List<String> _sortedMaps(PlayerStats stats) {
     final maps = stats.mapMatches.keys.toList()
       ..sort((a, b) =>
           (stats.mapMatches[b] ?? 0).compareTo(stats.mapMatches[a] ?? 0));
+    return maps;
+  }
+
+  List<List<String>> _mapRows(PlayerStats stats) {
+    final st = widget.state;
+    final maps = _sortedMaps(stats);
     return maps.map((map) {
       final n = stats.mapMatches[map] ?? 0;
       final rate = stats.mapWinRate[map];
@@ -417,16 +485,19 @@ class _StatsPageState extends State<StatsPage> {
 }
 
 /// 明细表: 首行表头 + 每行数据, 无数据时显示空文案.
+/// [onRowTap] 不为空时每行可点 (2.1.2 地图明细点行进详情页).
 class _DetailTable extends StatelessWidget {
   final String title;
   final List<String> headers;
   final List<List<String>> rows;
   final String noDataLabel;
+  final void Function(int index)? onRowTap;
   const _DetailTable({
     required this.title,
     required this.headers,
     required this.rows,
     required this.noDataLabel,
+    this.onRowTap,
   });
 
   @override
@@ -464,17 +535,22 @@ class _DetailTable extends StatelessWidget {
                         ))
                     .toList(),
               ),
-              ...rows.map(
-                (r) => TableRow(
-                  children: r
-                      .map((c) => Padding(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              c,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400),
+              ...rows.asMap().entries.map(
+                (e) => TableRow(
+                  children: e.value
+                      .map((c) => GestureDetector(
+                            onTap: onRowTap == null
+                                ? null
+                                : () => onRowTap!(e.key),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                c,
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400),
+                              ),
                             ),
                           ))
                       .toList(),
@@ -502,6 +578,11 @@ class _AiReviewSection extends StatelessWidget {
         Text(
           st.t('aiReview'),
           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          st.t('weaponViewReport'),
+          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
         ),
         const SizedBox(height: 8),
         Text(
