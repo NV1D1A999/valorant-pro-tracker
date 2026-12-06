@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/rank_icon.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
 
@@ -373,12 +374,24 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  '${e.rr} RR',
-                  style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w400,
-                      color: AppTheme.textPrimary),
+                // 2.1.2: 右侧显示段位图标 + RR (图标取自后端榜单
+                // 每行的真实 tier, 不是由 RR 推算的; tier 未知时
+                // 只显示 RR, 不编造图标).
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (e.tier != null && e.tier! > 0) ...[
+                      RankTierIcon(tier: e.tier, size: 22),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(
+                      '${e.rr} RR',
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w400,
+                          color: AppTheme.textPrimary),
+                    ),
+                  ],
                 ),
                 _rankChangeChip(e),
               ],
@@ -526,62 +539,62 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                                 actionLabel: st.t('leaderboardRetry'),
                                 onAction: _load,
                               )
-                        : snap != null && snap.status == 'syncing'
-                            ? StateScreen(
-                                icon: Icons.leaderboard,
-                                title: st.t('leaderboardSyncing'),
-                                desc: st.t('leaderboardSourceNote'),
-                              )
-                            : searching && filtered.isEmpty
+                            : snap != null && snap.status == 'syncing'
                                 ? StateScreen(
-                                    icon: Icons.search_off,
-                                    title:
-                                        st.t('leaderboardSearchNoResult'),
-                                    desc: '',
+                                    icon: Icons.leaderboard,
+                                    title: st.t('leaderboardSyncing'),
+                                    desc: st.t('leaderboardSourceNote'),
                                   )
-                                : ListView.builder(
-                                    itemCount: shown.length +
-                                        (canLoadMore ? 1 : 0) +
-                                        1,
-                                    itemBuilder: (context, i) {
-                                      if (i < shown.length) {
-                                        return _row(shown[i], i);
-                                      }
-                                      if (canLoadMore && i == shown.length) {
-                                        return Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              vertical: 12),
-                                          child: Center(
-                                            child: OutlinedButton(
-                                              onPressed: () => setState(() {
-                                                _visibleCount += 100;
-                                              }),
-                                              child: Text(st.t(
-                                                  'leaderboardLoadMore')),
+                                : searching && filtered.isEmpty
+                                    ? StateScreen(
+                                        icon: Icons.search_off,
+                                        title:
+                                            st.t('leaderboardSearchNoResult'),
+                                        desc: '',
+                                      )
+                                    : ListView.builder(
+                                        itemCount: shown.length +
+                                            (canLoadMore ? 1 : 0) +
+                                            1,
+                                        itemBuilder: (context, i) {
+                                          if (i < shown.length) {
+                                            return _row(shown[i], i);
+                                          }
+                                          if (canLoadMore && i == shown.length) {
+                                            return Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                  vertical: 12),
+                                              child: Center(
+                                                child: OutlinedButton(
+                                                  onPressed: () => setState(() {
+                                                    _visibleCount += 100;
+                                                  }),
+                                                  child: Text(st.t(
+                                                      'leaderboardLoadMore')),
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                          // 页脚: 数据来源 + 排名变化说明 (诚实标注,
+                                          // 不是生涯终身数据, 只是当前赛季快照) +
+                                          // 匿名行说明 (灰色行为匿名玩家, 点按有提示).
+                                          return Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                AppTheme.pagePadding,
+                                                12,
+                                                AppTheme.pagePadding,
+                                                24),
+                                            child: Text(
+                                              '${st.t('leaderboardSourceNote')}\n${st.t('leaderboardRankChangeNote')}\n${st.t('leaderboardAnonymousNote')}',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                  fontSize: 11,
+                                                  height: 1.6,
+                                                  color: AppTheme.textMuted),
                                             ),
-                                          ),
-                                        );
-                                      }
-                                      // 页脚: 数据来源 + 排名变化说明 (诚实标注,
-                                      // 不是生涯终身数据, 只是当前赛季快照) +
-                                      // 匿名行说明 (灰色行为匿名玩家, 点按有提示).
-                                      return Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            AppTheme.pagePadding,
-                                            12,
-                                            AppTheme.pagePadding,
-                                            24),
-                                        child: Text(
-                                          '${st.t('leaderboardSourceNote')}\n${st.t('leaderboardRankChangeNote')}\n${st.t('leaderboardAnonymousNote')}',
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              height: 1.6,
-                                              color: AppTheme.textMuted),
-                                        ),
-                                      );
-                                    },
-                                  ),
+                                          );
+                                        },
+                                      ),
               ),
             ],
           ),
