@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/rank_icon.dart';
 import 'player_page.dart';
 
 /// 关注列表 (v1.4.8, 后端 1.2.8): 只做真实存在的东西.
@@ -325,17 +326,33 @@ class _FriendsPageState extends State<FriendsPage> {
                         ],
                       )
                     else
-                      Text(
-                        profile == null
-                            ? st.t('noData')
-                            : '${GameTerms.localizeRank(tier: profile.currentTier, englishName: profile.currentTierName, locale: st.locale) ?? st.t('noData')}'
-                                '${profile.rankingInTier != null ? ' · ${profile.rankingInTier} RR' : ''}'
-                                '${profile.accountLevel != null ? ' · Lv ${profile.accountLevel}' : ''}',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      // 2.1.2: 段位文字前加段位图标 (取自轻量档案的
+                      // 真实 currentTier; tier 未知时只显示文字,
+                      // 不编造图标).
+                      Row(
+                        children: [
+                          if (profile != null &&
+                              profile.currentTier != null &&
+                              profile.currentTier! > 0) ...[
+                            RankTierIcon(
+                                tier: profile.currentTier, size: 16),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              profile == null
+                                  ? st.t('noData')
+                                  : '${GameTerms.localizeRank(tier: profile.currentTier, englishName: profile.currentTierName, locale: st.locale) ?? st.t('noData')}'
+                                      '${profile.rankingInTier != null ? ' · ${profile.rankingInTier} RR' : ''}'
+                                      '${profile.accountLevel != null ? ' · Lv ${profile.accountLevel}' : ''}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     const SizedBox(height: 2),
                     Row(
