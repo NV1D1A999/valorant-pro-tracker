@@ -541,7 +541,7 @@ class _SearchPageState extends State<SearchPage> {
                               desc: st.t('noRecent'),
                             )
                           else
-                            ...st.recentSearches.map((entry) {
+...st.recentSearches.map((entry) {
                                   final riotId =
                                       AppState.recentRiotId(entry);
                                   return _RecentPlayerRow(
