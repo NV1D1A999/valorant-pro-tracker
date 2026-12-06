@@ -2,6 +2,7 @@
 // 攻守拆分 / 武器击杀聚合. 全部为纯函数, 不发请求、不读存储,
 // 缺失数据返回 null 或空列表, 绝不编造数字. 单元测试见
 // test/match_stats_test.dart.
+import '../l10n/game_terms.dart';
 import 'models.dart';
 
 /// ACS = 总战斗分 / 回合数, 四舍五入取整.
@@ -208,12 +209,17 @@ List<WeaponKillStat> playerWeaponKills(
 
 /// 按武器名聚合击杀 (只计 damage_weapon_name 已返回的击杀).
 /// 图标取该武器出现过的第一张 display_icon (响应里有才有, 没有为 null).
+/// 2.1.2: 聚合键一律是规范英文 id (GameTerms.canonicalWeaponId):
+/// 暴徒 / 狂徒 / Vandal / 武器 UUID 都归一到 Vandal, 同一把武器
+/// 绝不因名字写法不同拆成两行. WeaponKillStat.weaponName 即规范 id
+/// (调用方再用 GameTerms.localizeWeapon 按语言显示).
 List<WeaponKillStat> aggregateWeaponKills(List<KillEvent> kills) {
   final counts = <String, int>{};
   final icons = <String, String?>{};
   for (final k in kills) {
-    final name = k.weaponName;
-    if (name == null || name.isEmpty) continue;
+    final name = GameTerms.canonicalWeaponId(
+        k.weaponName ?? k.weaponId);
+    if (name.isEmpty) continue;
     counts[name] = (counts[name] ?? 0) + 1;
     icons.putIfAbsent(name, () => k.weaponIconUrl);
   }
@@ -221,6 +227,132 @@ List<WeaponKillStat> aggregateWeaponKills(List<KillEvent> kills) {
       .map((e) => WeaponKillStat(
           weaponName: e.key, kills: e.value, iconUrl: icons[e.key]))
       .toList();
+  out.sort((a, b) => b.kills.compareTo(a.kills));
+  return out;
+}
+
+/// 武器分类 (valorant-api.com /v1/weapons 的 category 字段,
+/// 2026-12-06 实测; 键为规范英文 id).
+/// Heavy = 机枪 (Odin / Ares); Sidearm = 手枪; Melee = 近战武器.
+enum WeaponCategory { rifle, sniper, smg, shotgun, heavy, sidearm, melee }
+
+WeaponCategory? weaponCategoryOf(String canonicalId) {
+  switch (canonicalId) {
+    case 'Vandal':
+    case 'Phantom':
+    case 'Bulldog':
+    case 'Guardian':
+    case 'Warden':
+      return WeaponCategory.rifle;
+    case 'Operator':
+    case 'Marshal':
+    case 'Outlaw':
+      return WeaponCategory.sniper;
+    case 'Spectre':
+    case 'Stinger':
+      return WeaponCategory.smg;
+    case 'Judge':
+    case 'Bucky':
+      return WeaponCategory.shotgun;
+    case 'Odin':
+    case 'Ares':
+      return WeaponCategory.heavy;
+    case 'Classic':
+    case 'Ghost':
+    case 'Sheriff':
+    case 'Frenzy':
+    case 'Shorty':
+    case 'Bandit':
+      return WeaponCategory.sidearm;
+    case 'Melee':
+      return WeaponCategory.melee;
+    default:
+      return null; // 未知武器不硬分 (不编造分类).
+  }
+}
+
+/// 跨场武器统计 (2.1.2, 武器数据分析页): 一把武器在多场比赛里的
+/// 汇总. [matchesUsed] = 用该武器拿到过击杀的场次数 (不是击杀数);
+/// [usageFrequency] = matchesUsed / 已聚合场次;
+/// [killShare] = 该武器击杀 / 全部武器击杀;
+/// [trend]: 最近一半已聚合场次 vs 之前一半的击杀数比较
+/// (多 >= 2 杀为上升, 少 >= 2 杀为下降, 否则平稳; 样本不足时平稳).
+/// 注意: Henrik 不提供每武器爆头数 / 伤害 / 命中率, 本类不含这三项.
+class CrossMatchWeaponStat {
+  final String canonicalId;
+  final int kills;
+  final int matchesUsed;
+  final int matchesAggregated;
+  final int totalKills;
+  final String trend; // 'up' / 'down' / 'stable'
+  final String? iconUrl;
+  const CrossMatchWeaponStat({
+    required this.canonicalId,
+    required this.kills,
+    required this.matchesUsed,
+    required this.matchesAggregated,
+    required this.totalKills,
+    required this.trend,
+    this.iconUrl,
+  });
+
+  double get usageFrequency =>
+      matchesAggregated > 0 ? matchesUsed / matchesAggregated : 0;
+  double get killShare => totalKills > 0 ? kills / totalKills : 0;
+  WeaponCategory? get category => weaponCategoryOf(canonicalId);
+}
+
+/// 跨场聚合: [perMatch] 为每场比赛该玩家的武器击杀表
+/// (playerWeaponKills 的结果), 顺序为最新在前 (与 AppState.matches
+/// 一致). 击杀数为 0 的比赛不计入 matchesUsed. 按击杀数降序.
+List<CrossMatchWeaponStat> aggregateCrossMatchWeapons(
+    List<List<WeaponKillStat>> perMatch) {
+  final killsByWeapon = <String, int>{};
+  final usedByWeapon = <String, int>{};
+  final icons = <String, String?>{};
+  var totalKills = 0;
+  for (final matchStats in perMatch) {
+    for (final w in matchStats) {
+      killsByWeapon[w.weaponName] =
+          (killsByWeapon[w.weaponName] ?? 0) + w.kills;
+      usedByWeapon[w.weaponName] =
+          (usedByWeapon[w.weaponName] ?? 0) + 1;
+      icons.putIfAbsent(w.weaponName, () => w.iconUrl);
+      totalKills += w.kills;
+    }
+  }
+  // 趋势: 最近一半场次 vs 之前一半 (perMatch 最新在前).
+  final half = perMatch.length ~/ 2;
+  final recentKills = <String, int>{};
+  final earlierKills = <String, int>{};
+  for (var i = 0; i < perMatch.length; i++) {
+    for (final w in perMatch[i]) {
+      if (i < half) {
+        recentKills[w.weaponName] =
+            (recentKills[w.weaponName] ?? 0) + w.kills;
+      } else {
+        earlierKills[w.weaponName] =
+            (earlierKills[w.weaponName] ?? 0) + w.kills;
+      }
+    }
+  }
+  final out = killsByWeapon.entries.map((e) {
+    final diff = (recentKills[e.key] ?? 0) - (earlierKills[e.key] ?? 0);
+    final trend = diff >= 2
+        ? 'up'
+        : diff <= -2
+            ? 'down'
+            : 'stable';
+    return CrossMatchWeaponStat(
+      canonicalId: e.key,
+      kills: e.value,
+      matchesUsed: usedByWeapon[e.key] ?? 0,
+      matchesAggregated: perMatch.length,
+      totalKills: totalKills,
+      trend: trend,
+      iconUrl: icons[e.key],
+    );
+  }).toList();
   out.sort((a, b) => b.kills.compareTo(a.kills));
   return out;
 }
