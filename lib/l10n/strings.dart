@@ -3266,7 +3266,7 @@ const Map<String, Map<String, String>> kStrings = {
     'cmpRecentForm': 'Last 10 matches',
     'cmpGrowthCurve': 'Growth curve (ACS, in match order)',
     'cmpShareImage': 'Generate comparison share image',
-    'cmpHistoryNotSynced': 'Comparison history hasn't synced to the server (not available yet) — this view only',
+    'cmpHistoryNotSynced': 'Comparison history hasn\'t synced to the server (not available yet) — this view only',
     'cmpDataScopeNote': 'Stats are aggregated from recent matches; win rate and others reflect recent matches, not your full career',
     'cmpLeading': 'Leading',
     'xhFavoriteLocalOnly': 'Favorites are saved on this device only (server support not available yet)',
