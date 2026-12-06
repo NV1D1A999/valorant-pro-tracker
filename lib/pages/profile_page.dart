@@ -15,6 +15,7 @@ import 'auth_page.dart';
 import 'binding_dialogs.dart';
 import 'help_feedback_page.dart';
 import 'notifications_page.dart';
+import 'player_card_page.dart';
 import 'player_page.dart';
 import 'privacy_settings_page.dart';
 import 'settings_page.dart';
@@ -861,6 +862,15 @@ class _ProfilePageState extends State<ProfilePage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
+          // 2.1.2: 我的电竞名片 (菜单第一行, 会员中心上方).
+          _menuRow(
+            st,
+            icon: Icons.badge_outlined,
+            title: st.t('cardTitle'),
+            onTap: () => _open(
+                PlayerCardPage(state: st, prefs: widget.prefs)),
+          ),
+          const Divider(height: 1),
           _menuRow(
             st,
             icon: Icons.diamond_outlined,
