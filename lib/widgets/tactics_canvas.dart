@@ -277,7 +277,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
                         // 技能标记.
                         for (final a in data.abilities)
                           _abilityMarker(a, size),
-                        // 特工标记 (可拖动, 44x44 触摸目标).
+                        // 特工标记 (可拖动, 32x32 触摸目标).
                         for (final p in data.players) _playerMarker(p, size),
                         // 画图/点按层 (标记在上层先拿到手势).
                         Positioned.fill(
@@ -305,24 +305,24 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
     final icon = widget.assets.abilityIcon(a.agentUuid, a.abilitySlot);
     final selected = _st.selectedAbilityId == a.id;
     return Positioned(
-      left: a.x * size - 16,
-      top: a.y * size - 16,
-      width: 44,
-      height: 44,
+      left: a.x * size - 12,
+      top: a.y * size - 12,
+      width: 32,
+      height: 32,
       child: GestureDetector(
         onTap: () => _st.selectAbility(a.id),
         child: Container(
-          width: 32,
-          height: 32,
+          width: 24,
+          height: 24,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.black54,
             border: Border.all(color: selected ? AppTheme.ctaRed : Colors.white70, width: selected ? 2 : 1),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(5),
           ),
           child: icon == null
-              ? const Text('!', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: Colors.white))
-              : Image.network(icon, width: 26, height: 26, errorBuilder: (context, _, __) => const SizedBox.shrink()),
+              ? const Text('!', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.white))
+              : Image.network(icon, width: 18, height: 18, errorBuilder: (context, _, __) => const SizedBox.shrink()),
         ),
       ),
     );
@@ -344,10 +344,10 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
         : AppTheme.textSecondary;
     final selected = _st.selectedPlayerId == p.id;
     return Positioned(
-      left: x * size - 22,
-      top: y * size - 22,
-      width: 44,
-      height: 44,
+      left: x * size - 16,
+      top: y * size - 16,
+      width: 32,
+      height: 32,
       child: GestureDetector(
         onTap: () => _st.selectPlayer(p.id),
         onLongPress: () => widget.onPlayerLongPress(p),
@@ -371,11 +371,11 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: selected ? AppTheme.ctaRed : ringColor, width: selected ? 3 : 2),
+                border: Border.all(color: selected ? AppTheme.ctaRed : ringColor, width: 2),
                 color: Colors.black54,
               ),
               child: ClipOval(
@@ -388,10 +388,10 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(color: AppTheme.primaryYellow, borderRadius: BorderRadius.circular(4)),
-                child: Text(tr(widget.locale, 'tacticsSpike'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.black)),
+                child: Text(tr(widget.locale, 'tacticsSpike'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w400, color: Colors.black)),
               )
             else if (p.label.isNotEmpty)
-              Text(p.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.white)),
+              Text(p.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w400, color: Colors.white)),
           ],
         ),
       ),
