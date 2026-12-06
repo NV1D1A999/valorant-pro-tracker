@@ -14,7 +14,15 @@ class UpdateDownloadException implements Exception {
   String toString() => message;
 }
 
-/// 流式下载 APK 到应用文档目录, 显示真实进度.
+/// 下载 APK 的目标路径: 必须落在 FileProvider 已声明的根目录下.
+/// 用缓存目录 (getTemporaryDirectory = Android 的 getCacheDir(), 对应
+/// filepaths.xml 的 <cache-path path=".">), 绝不用应用文档目录:
+/// getApplicationDocumentsDirectory() 是 app_flutter, 不在任何已声明根目录下,
+/// 交给系统安装器时会抛 "Failed to find configured root" (2.1.1 实测).
+String apkDownloadPath(String cacheDirPath, int buildNumber) =>
+    '$cacheDirPath/valorant-pro-tracker-$buildNumber.apk';
+
+/// 流式下载 APK 到缓存目录, 显示真实进度.
 /// 完成后算 SHA-256 与服务端期望值比对, 不一致抛错并删除文件、拒绝安装.
 /// [onProgress] 参数为 0.0~1.0 (总大小未知时为 -1).
 /// [isCancelled] 返回 true 时中止下载并删除未完成文件 (可重试).
@@ -28,8 +36,8 @@ Future<String> downloadAndVerifyApk({
   http.Client? client,
 }) async {
   final httpClient = client ?? ProxyHttpClient();
-  final dir = await getApplicationDocumentsDirectory();
-  final file = File('${dir.path}/valorant-pro-tracker-$buildNumber.apk');
+  final dir = await getTemporaryDirectory();
+  final file = File(apkDownloadPath(dir.path, buildNumber));
   if (await file.exists()) await file.delete();
   try {
     final request = http.Request('GET', Uri.parse(url));
