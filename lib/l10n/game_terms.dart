@@ -3,10 +3,17 @@
 // 数据来源: valorant-api.com (agents / maps / gamemodes / weapons /
 // competitivetiers, locale zh-TW), 2026-12-05 拉取, 存档于
 // ~/workspace/goals/valorant-pro-tracker-app/files/game-terms-zh-tw.json.
-// 中文名一律以港服 (zh-TW) 为准, 不用国服名 (如 Reyna 是蕾娜不是芮娜,
-// Bind 是劫境之地不是源工重镇, Platinum 是白金不是铂金).
-//
-// 简体中文 = 港服名只转简体字, 名字选择与编号样式保持港服原样
+// 2026-12-06 新规则 (2.1.2, 取代旧 2.0.6 规则中地图/武器部分):
+// 地图名与武器名跟随 App 语言 —— 简体中文用国服名
+// (如 Bind 是源工重镇不是劫境之地, Vandal 是狂徒不是暴徒),
+// 繁体中文 (zh-Hant-HK / zh-TW) 用港服名
+// (Bind 是劫境之地, Vandal 是暴徒).
+// 简体国服名来源: game-terms-zh-cn-crosscheck.json (以港服名为键对照);
+// 港服名来源: game-terms-zh-tw.json (valorant-api.com, zh-TW).
+// 特工 / 段位 / 模式名不受新规则影响, 仍按旧规则:
+// 特工与段位一律以港服名为准 (如 Reyna 是蕾娜不是芮娜,
+// Platinum 是白金不是铂金); 简体中文 = 港服名只转简体字,
+// 名字选择与编号样式保持港服原样
 // (阿拉伯数字: 神话1 / 白金2 / 钻石3, 绝不用神话一/铂金一).
 // 繁体中文 (zh-Hant-HK / zh-TW) 直接用港服名.
 // 其它语言 (en/ja/ko/…) 目前一律回传英文原名; 以后可按同一
@@ -75,6 +82,84 @@ class GameTerms {
     if (isHant(locale)) return _lookup(_weaponsHant, en);
     return en;
   }
+
+  /// 武器规范 id (2.1.2): 任何写法 (英文 id / 简体国服名 / 繁体港服名 /
+  /// valorant-api UUID, 大小写不敏感) 都归一到英文 id (如 "Vandal").
+  /// 暴徒 (港服) 与狂徒 (国服) 是同一武器, 都归一到 Vandal,
+  /// 绝不能因名字不同变成两把武器. 未知名字原样返回 (不丢数据,
+  /// 调用方按英文原名显示).
+  static String canonicalWeaponId(String? raw) {
+    if (raw == null) return '';
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    final byUuid = _weaponUuidToId[t.toLowerCase()];
+    if (byUuid != null) return byUuid;
+    for (final e in _weaponsHant.entries) {
+      if (e.key.toLowerCase() == t.toLowerCase()) return e.key;
+    }
+    for (final e in _weaponsHans.entries) {
+      if (e.value == t) return e.key;
+    }
+    for (final e in _weaponsHant.entries) {
+      if (e.value == t) return e.key;
+    }
+    return t;
+  }
+
+  /// valorant-api.com /v1/weapons (2026-12-06 实测) 的武器 UUID
+  /// -> 英文 id. Henrik 的 damage_weapon_id 即此 UUID.
+  static const Map<String, String> _weaponUuidToId = {
+    '63e6c2b6-4a8e-869c-3d4c-e38355226584': 'Odin',
+    '55d8a0f4-4274-ca67-fe2c-06ab45efdf58': 'Ares',
+    '9c82e19d-4575-0200-1a81-3eacf00cf872': 'Vandal',
+    '8db0a1bf-4a50-832a-4566-faaaa6d250ca': 'Warden',
+    'ae3de142-4d85-2547-dd26-4e90bed35cf7': 'Bulldog',
+    'ee8e8d15-496b-07ac-e5f6-8fae5d4c7b1a': 'Phantom',
+    'ec845bf4-4f79-ddda-a3da-0db3774b2794': 'Judge',
+    '910be174-449b-c412-ab22-d0873436b21b': 'Bucky',
+    '44d4e95c-4157-0037-81b2-17841bf2e8e3': 'Frenzy',
+    '29a0cfab-485b-f5d5-779a-b59f85e204a8': 'Classic',
+    '410b2e0b-4ceb-1321-1727-20858f7f3477': 'Bandit',
+    '1baa85b4-4c70-1284-64bb-6481dfc3bb4e': 'Ghost',
+    'e336c6b8-418d-9340-d77f-7a9e4cfe0702': 'Sheriff',
+    '42da8ccc-40d5-affc-beec-15aa47b42eda': 'Shorty',
+    'a03b24d3-4319-996d-0f8c-94bbfba1dfc7': 'Operator',
+    '4ade7faa-4cf1-8376-95ef-39884480959b': 'Guardian',
+    '5f0aaf7a-4289-3998-d5ff-eb9a5cf7ef5c': 'Outlaw',
+    'c4883e50-4494-202c-3ec3-6b8a9284f00b': 'Marshal',
+    '462080d1-4035-2937-7c09-27aa2a5c27a7': 'Spectre',
+    'f7e1b454-4ad4-1063-ec0a-159e56b58941': 'Stinger',
+    '2f59173c-4bed-b6c3-2191-dea9b58be9c7': 'Melee',
+  };
+
+  /// 武器 displayIcon (valorant-api.com, 与上表同源, 2026-12-06 实测).
+  /// 按规范英文 id 查; 未命中返回 null (调用方回退占位, 不显示错图).
+  static String? weaponIconUrl(String canonicalId) =>
+      _weaponIcons[canonicalId];
+
+  static const Map<String, String> _weaponIcons = {
+    'Odin': 'https://media.valorant-api.com/weapons/63e6c2b6-4a8e-869c-3d4c-e38355226584/displayicon.png',
+    'Ares': 'https://media.valorant-api.com/weapons/55d8a0f4-4274-ca67-fe2c-06ab45efdf58/displayicon.png',
+    'Vandal': 'https://media.valorant-api.com/weapons/9c82e19d-4575-0200-1a81-3eacf00cf872/displayicon.png',
+    'Warden': 'https://media.valorant-api.com/weapons/8db0a1bf-4a50-832a-4566-faaaa6d250ca/displayicon.png',
+    'Bulldog': 'https://media.valorant-api.com/weapons/ae3de142-4d85-2547-dd26-4e90bed35cf7/displayicon.png',
+    'Phantom': 'https://media.valorant-api.com/weapons/ee8e8d15-496b-07ac-e5f6-8fae5d4c7b1a/displayicon.png',
+    'Judge': 'https://media.valorant-api.com/weapons/ec845bf4-4f79-ddda-a3da-0db3774b2794/displayicon.png',
+    'Bucky': 'https://media.valorant-api.com/weapons/910be174-449b-c412-ab22-d0873436b21b/displayicon.png',
+    'Frenzy': 'https://media.valorant-api.com/weapons/44d4e95c-4157-0037-81b2-17841bf2e8e3/displayicon.png',
+    'Classic': 'https://media.valorant-api.com/weapons/29a0cfab-485b-f5d5-779a-b59f85e204a8/displayicon.png',
+    'Bandit': 'https://media.valorant-api.com/weapons/410b2e0b-4ceb-1321-1727-20858f7f3477/displayicon.png',
+    'Ghost': 'https://media.valorant-api.com/weapons/1baa85b4-4c70-1284-64bb-6481dfc3bb4e/displayicon.png',
+    'Sheriff': 'https://media.valorant-api.com/weapons/e336c6b8-418d-9340-d77f-7a9e4cfe0702/displayicon.png',
+    'Shorty': 'https://media.valorant-api.com/weapons/42da8ccc-40d5-affc-beec-15aa47b42eda/displayicon.png',
+    'Operator': 'https://media.valorant-api.com/weapons/a03b24d3-4319-996d-0f8c-94bbfba1dfc7/displayicon.png',
+    'Guardian': 'https://media.valorant-api.com/weapons/4ade7faa-4cf1-8376-95ef-39884480959b/displayicon.png',
+    'Outlaw': 'https://media.valorant-api.com/weapons/5f0aaf7a-4289-3998-d5ff-eb9a5cf7ef5c/displayicon.png',
+    'Marshal': 'https://media.valorant-api.com/weapons/c4883e50-4494-202c-3ec3-6b8a9284f00b/displayicon.png',
+    'Spectre': 'https://media.valorant-api.com/weapons/462080d1-4035-2937-7c09-27aa2a5c27a7/displayicon.png',
+    'Stinger': 'https://media.valorant-api.com/weapons/f7e1b454-4ad4-1063-ec0a-159e56b58941/displayicon.png',
+    'Melee': 'https://media.valorant-api.com/weapons/2f59173c-4bed-b6c3-2191-dea9b58be9c7/displayicon.png',
+  };
 
   /// 段位本地化: 優先用 tier id (0-27); 沒有 id 時用英文段位名
   /// 反查 (如 Henrik currenttierpatched 給的 "Immortal 3");
@@ -215,32 +300,32 @@ class GameTerms {
 
   static const Map<String, String> _mapsHans =
   {
-    'Abyss': '深窟幽境',
-    'Ascent': '义境空岛',
+    'Abyss': '幽邃地窟',
+    'Ascent': '亚海悬城',
     'Basic Training': '基础训练',
-    'Bind': '劫境之地',
-    'Breeze': '热带乐园',
-    'Corrode': '晶蚀之地',
-    'District': '铁蹄特区',
-    'Drift': '浮木港湾',
-    'Fracture': '天漠之峡',
-    'Gauntlet': '大乱斗',
-    'Glitch': '诡灭之地',
-    'Haven': '遗落境地',
-    'Icebox': '极地寒港',
-    'Kasbah': '阿拉伯堡垒',
+    'Bind': '源工重镇',
+    'Breeze': '微风岛屿',
+    'Corrode': '盐海矿镇',
+    'District': '商街',
+    'Drift': '渔市',
+    'Fracture': '裂变峡谷',
+    'Gauntlet': '异变轮战',
+    'Glitch': '乱次元',
+    'Haven': '隐世修所',
+    'Icebox': '森寒冬港',
+    'Kasbah': '古城',
     'Lotus': '莲华古城',
-    'Pearl': '深海遗珠',
-    'Piazza': '义式广场',
-    'Skirmish A': '火线交锋A',
-    'Skirmish B': '火线交锋B',
-    'Skirmish C': '火线交锋C',
-    'Skirmish D': '火线交锋D',
-    'Skirmish E': '火线交锋E',
-    'Split': '双塔迷城',
-    'Summit': '顶峰亭阁',
+    'Pearl': '深海明珠',
+    'Piazza': '小镇',
+    'Skirmish A': '斗牛 1',
+    'Skirmish B': '斗牛 2',
+    'Skirmish C': '斗牛 3',
+    'Skirmish D': '斗牛 4',
+    'Skirmish E': '斗牛 5',
+    'Split': '霓虹町',
+    'Summit': '天枢云阙',
     'Sunset': '日落之城',
-    'The Range': '训练场',
+    'The Range': '靶场',
   };
 
   static const Map<String, String> _modesHant =
@@ -331,26 +416,26 @@ class GameTerms {
   static const Map<String, String> _weaponsHans =
   {
     'Ares': '战神',
-    'Bandit': '盗贼',
-    'Bucky': '重炮',
-    'Bulldog': '斗牛犬',
-    'Classic': '制式手枪',
-    'Frenzy': '狂弑',
+    'Bandit': '追猎',
+    'Bucky': '雄鹿',
+    'Bulldog': '獠犬',
+    'Classic': '标配',
+    'Frenzy': '狂怒',
     'Ghost': '鬼魅',
-    'Guardian': '捍卫者',
+    'Guardian': '戍卫',
     'Judge': '判官',
-    'Marshal': '警长',
+    'Marshal': '飞将',
     'Melee': '近战武器',
     'Odin': '奥丁',
-    'Operator': '间谍',
-    'Outlaw': '逃犯',
-    'Phantom': '幻象',
-    'Sheriff': '神射',
-    'Shorty': '短管',
-    'Spectre': '恶灵',
-    'Stinger': '刺针',
-    'Vandal': '暴徒',
-    'Warden': '守望者',
+    'Operator': '冥驹',
+    'Outlaw': '莽侠',
+    'Phantom': '幻影',
+    'Sheriff': '正义',
+    'Shorty': '短炮',
+    'Spectre': '骇灵',
+    'Stinger': '蜂刺',
+    'Vandal': '狂徒',
+    'Warden': '悍狼',
   };
 
   /// 段位表 (下标 = tier id 0-27).
