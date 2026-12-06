@@ -173,6 +173,10 @@ class AppState extends ChangeNotifier {
   /// (如 fetchSessions), 不能临时取不到 prefs.
   SharedPreferences? _prefs;
 
+  /// 供页面复用同一份 SharedPreferences (如准星库收藏持久化).
+  /// load(prefs) 之前为 null, 调用方需按 null 处理 (仅内存).
+  SharedPreferences? get prefs => _prefs;
+
   /// 单元测试注入: 设置后 authApi / api 改用此 Client 发请求
   /// (MockClient 拦截); 生产代码恒为 null.
   @visibleForTesting
