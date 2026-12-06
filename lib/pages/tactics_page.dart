@@ -12,13 +12,22 @@ import '../services/tactics_api.dart';
 import '../services/tactics_assets.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'crosshair_library_page.dart';
 import 'tactics_editor_page.dart';
 
 class TacticsPage extends StatefulWidget {
   final AppState state;
   final TacticsApi? tacticsApi;
   final TacticsAssets? tacticsAssets;
-  const TacticsPage({super.key, required this.state, this.tacticsApi, this.tacticsAssets});
+
+  /// 从地图详情页进入时预选该地图 (按地图 UUID 过滤战术方案).
+  final String? initialMapUuid;
+  const TacticsPage(
+      {super.key,
+      required this.state,
+      this.tacticsApi,
+      this.tacticsAssets,
+      this.initialMapUuid});
 
   @override
   State<TacticsPage> createState() => _TacticsPageState();
@@ -47,6 +56,7 @@ class _TacticsPageState extends State<TacticsPage> {
     super.initState();
     _api = widget.tacticsApi ?? widget.state.tacticsApi;
     _assets = widget.tacticsAssets ?? widget.state.tacticsAssets;
+    _filterMapUuid = widget.initialMapUuid;
     _warmUp();
     if (widget.state.backendLoggedIn) _reload();
   }
@@ -360,6 +370,42 @@ class _TacticsPageState extends State<TacticsPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       color: AppTheme.card,
                       child: Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
+                    ),
+                    // 2.1.2: 职业准星与设置入口 (顶部, 我的战术方案上方).
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: InkWell(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CrosshairLibraryPage(
+                                  state: widget.state,
+                                  prefs: widget.state.prefs,
+                                ),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.gps_fixed, color: AppTheme.ctaRed),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    widget.state.t('xhTitle'),
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400, color: AppTheme.textPrimary),
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right, color: AppTheme.textSecondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                     // 搜索.
                     Padding(
