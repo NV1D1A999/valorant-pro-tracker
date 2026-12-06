@@ -248,7 +248,13 @@ class _MatchDetailPageState extends State<MatchDetailPage>
 
   /// 记分板段位后缀 (2.0.6): 段位名按当前语言本地化 (港服名);
   /// tier 与名字都没有时返回空串 (界面不显示段位, 不猜).
-  String _tierSuffix(int? tier, String? englishName, AppState st) {
+  /// 2.1.2 (牌階未定修复): 一般對戰 (Unrated) 没有段位, Henrik
+  /// 对全场 10 人都返回 currenttier=0, 逐个显示「牌階未定」只是
+  /// 噪音 — 该模式下直接不显示段位后缀. 競技對戰里 tier 0 是
+  /// 真实的「未定级」, 仍照常显示. mode 未知时不隐藏 (维持原样).
+  String _tierSuffix(int? tier, String? englishName, AppState st,
+      {String? mode}) {
+    if (mode != null && mode.toLowerCase() == 'unrated') return '';
     final t = GameTerms.localizeRank(
         tier: tier, englishName: englishName, locale: st.locale);
     return t == null ? '' : ' · $t';
@@ -666,7 +672,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           Expanded(
                             child: Text(
                               '#${p.tag} · ${p.agentName == null ? st.t('noData') : GameTerms.localizeAgent(p.agentName!, st.locale)}'
-                              '${_tierSuffix(p.currentTier, p.currentTierName, st)}',
+                              '${_tierSuffix(p.currentTier, p.currentTierName, st, mode: d.mode)}',
                               style: const TextStyle(
                                   fontSize: 11,
                                   color: AppTheme.textSecondary),
@@ -1016,7 +1022,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           const SizedBox(height: 2),
                           Text(
                             '${selected.agentName == null ? st.t('noData') : GameTerms.localizeAgent(selected.agentName!, st.locale)}'
-                            '${_tierSuffix(selected.currentTier, selected.currentTierName, st)}',
+                            '${_tierSuffix(selected.currentTier, selected.currentTierName, st, mode: d.mode)}',
                             style: const TextStyle(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary),
