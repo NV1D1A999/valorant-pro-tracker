@@ -199,3 +199,394 @@ AiReview buildAiReview(PlayerStats stats, List<MatchSummary> matches,
   }
   return AiReview(facts: facts, suggestions: suggestions, hasData: true);
 }
+
+// ---- AI 个人竞技教练完整报告 (2.1.2) ----
+// 纯规则引擎, 不是大模型: 只用 MatchSummary / PlayerStats 里的真实
+// 结构化数据, 每条结论都附数据依据 (AiFinding key + params),
+// 绝不编造没发生的回合/失误. 攻防表现不在本报告里 —— 攻防需要
+// 逐场回合数据 (MatchDetail.rounds), 由页面按需加载后另行展示,
+// 这里不猜.
+//
+// 阈值 (写死在注释里, 与 buildAiReview 同口径):
+// - 窗口内有效场次 < 5 时不下结论, 只返回 aiCoachNoData;
+// - 地图/特工: 至少 5 场才评价; 胜率 < 40% 为偏低, >= 70% 为较好,
+//   特工胜率 >= 60% 为较好 (样本更小, 门槛略低);
+// - 爆头率 >= 25% 为高于常见水平 (全服均值约 20-25%, 取上限,
+//   只作"较好"提示, 不是排名);
+// - K/D < 0.9 为偏低; 窗口胜率 < 45% (且 >= 10 场) 为偏低.
+// - 历史平均 = 窗口之外的全部已加载比赛; 窗口外不足 5 场时不对比.
+
+/// 窗口内一组指标的均值 (加权求和, 不对单场 K/D 取平均).
+class CoachMetrics {
+  final int matches;
+  final int kills;
+  final int deaths;
+  final int assists;
+  final double? kd;
+  final double? kda;
+  final double? avgAcs;
+  final double? avgAdr;
+  final double? winRate;
+  final int wins;
+  final double? headshotPct;
+  const CoachMetrics({
+    required this.matches,
+    required this.kills,
+    required this.deaths,
+    required this.assists,
+    this.kd,
+    this.kda,
+    this.avgAcs,
+    this.avgAdr,
+    this.winRate,
+    required this.wins,
+    this.headshotPct,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'matches': matches,
+        'kills': kills,
+        'deaths': deaths,
+        'assists': assists,
+        'kd': kd,
+        'kda': kda,
+        'avgAcs': avgAcs,
+        'avgAdr': avgAdr,
+        'winRate': winRate,
+        'wins': wins,
+        'headshotPct': headshotPct,
+      };
+
+  factory CoachMetrics.fromJson(Map<String, dynamic> j) {
+    double? asDouble(dynamic v) => v is num ? v.toDouble() : null;
+    int asInt(dynamic v) => v is num ? v.toInt() : 0;
+    return CoachMetrics(
+      matches: asInt(j['matches']),
+      kills: asInt(j['kills']),
+      deaths: asInt(j['deaths']),
+      assists: asInt(j['assists']),
+      kd: asDouble(j['kd']),
+      kda: asDouble(j['kda']),
+      avgAcs: asDouble(j['avgAcs']),
+      avgAdr: asDouble(j['avgAdr']),
+      winRate: asDouble(j['winRate']),
+      wins: asInt(j['wins']),
+      headshotPct: asDouble(j['headshotPct']),
+    );
+  }
+}
+
+CoachMetrics _metricsOf(List<MatchSummary> list) {
+  var kills = 0;
+  var deaths = 0;
+  var assists = 0;
+  var acsSum = 0;
+  var acsN = 0;
+  var adrSum = 0.0;
+  var adrN = 0;
+  var hsSum = 0.0;
+  var hsN = 0;
+  var wins = 0;
+  var decided = 0;
+  for (final m in list) {
+    kills += m.kills ?? 0;
+    deaths += m.deaths ?? 0;
+    assists += m.assists ?? 0;
+    if (m.acs != null) {
+      acsSum += m.acs!;
+      acsN++;
+    }
+    final adr = m.adr;
+    if (adr != null) {
+      adrSum += adr;
+      adrN++;
+    }
+    if (m.headshotPct != null) {
+      hsSum += m.headshotPct!;
+      hsN++;
+    }
+    if (m.isTeamMode && m.won != null) {
+      decided++;
+      if (m.won == true) wins++;
+    }
+  }
+  return CoachMetrics(
+    matches: list.length,
+    kills: kills,
+    deaths: deaths,
+    assists: assists,
+    kd: deaths > 0 ? kills / deaths : (kills > 0 ? kills.toDouble() : null),
+    kda: deaths > 0 ? (kills + assists) / deaths : null,
+    avgAcs: acsN > 0 ? acsSum / acsN : null,
+    avgAdr: adrN > 0 ? adrSum / adrN : null,
+    winRate: decided > 0 ? wins / decided : null,
+    wins: wins,
+    headshotPct: hsN > 0 ? hsSum / hsN : null,
+  );
+}
+
+/// 完整教练报告: 窗口指标 + 历史平均对比 + 优势/短板/训练建议.
+/// [window] 为窗口场次 (10/20/50); matches 最新在前.
+class CoachReport {
+  final int window;
+  final int generatedAtMs;
+  final String riotId;
+  final CoachMetrics metrics;
+  final CoachMetrics? historyAvg;
+  final List<AiFinding> facts;
+  final List<AiFinding> strengths;
+  final List<AiFinding> weaknesses;
+  final List<AiFinding> training;
+  final bool hasData;
+  const CoachReport({
+    required this.window,
+    required this.generatedAtMs,
+    required this.riotId,
+    required this.metrics,
+    this.historyAvg,
+    required this.facts,
+    required this.strengths,
+    required this.weaknesses,
+    required this.training,
+    required this.hasData,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'window': window,
+        'generatedAtMs': generatedAtMs,
+        'riotId': riotId,
+        'metrics': metrics.toJson(),
+        'historyAvg': historyAvg?.toJson(),
+        'facts': facts
+            .map((f) => {'key': f.key, 'params': f.params})
+            .toList(),
+        'strengths': strengths
+            .map((f) => {'key': f.key, 'params': f.params})
+            .toList(),
+        'weaknesses': weaknesses
+            .map((f) => {'key': f.key, 'params': f.params})
+            .toList(),
+        'training': training
+            .map((f) => {'key': f.key, 'params': f.params})
+            .toList(),
+        'hasData': hasData,
+      };
+
+  factory CoachReport.fromJson(Map<String, dynamic> j) {
+    List<AiFinding> findings(dynamic v) {
+      final out = <AiFinding>[];
+      if (v is List) {
+        for (final raw in v) {
+          if (raw is Map) {
+            final m = Map<String, dynamic>.from(raw);
+            final params = <String, String>{};
+            final p = m['params'];
+            if (p is Map) {
+              p.forEach((k, val) => params[k.toString()] = val.toString());
+            }
+            out.add(AiFinding(m['key']?.toString() ?? '', params));
+          }
+        }
+      }
+      return out;
+    }
+
+    Map<String, dynamic>? asMap(dynamic v) =>
+        v is Map ? Map<String, dynamic>.from(v) : null;
+    final metricsMap = asMap(j['metrics']);
+    final historyMap = asMap(j['historyAvg']);
+    return CoachReport(
+      window: j['window'] is num ? (j['window'] as num).toInt() : 10,
+      generatedAtMs:
+          j['generatedAtMs'] is num ? (j['generatedAtMs'] as num).toInt() : 0,
+      riotId: j['riotId']?.toString() ?? '',
+      metrics: metricsMap != null
+          ? CoachMetrics.fromJson(metricsMap)
+          : const CoachMetrics(matches: 0, kills: 0, deaths: 0, assists: 0, wins: 0),
+      historyAvg:
+          historyMap != null ? CoachMetrics.fromJson(historyMap) : null,
+      facts: findings(j['facts']),
+      strengths: findings(j['strengths']),
+      weaknesses: findings(j['weaknesses']),
+      training: findings(j['training']),
+      hasData: j['hasData'] == true,
+    );
+  }
+}
+
+CoachReport buildCoachReport(PlayerStats stats, List<MatchSummary> matches,
+    {int window = 10, String locale = 'en', String riotId = ''}) {
+  final windowMatches = matches.take(window).toList();
+  if (!stats.hasData || windowMatches.length < 5) {
+    return CoachReport(
+      window: window,
+      generatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      riotId: riotId,
+      metrics: _metricsOf(windowMatches),
+      facts: const [AiFinding('aiCoachNoData')],
+      strengths: const [],
+      weaknesses: const [],
+      training: const [],
+      hasData: false,
+    );
+  }
+  final metrics = _metricsOf(windowMatches);
+  final rest = matches.skip(window).toList();
+  final historyAvg = rest.length >= 5 ? _metricsOf(rest) : null;
+  final facts = <AiFinding>[];
+  final strengths = <AiFinding>[];
+  final weaknesses = <AiFinding>[];
+  final training = <AiFinding>[];
+
+  // ---- 竞技数据事实 (K/D / KDA / ACS / 胜率 / 爆头率 / ADR). ----
+  if (metrics.kd != null) {
+    facts.add(AiFinding('aiCoachKdFact', {
+      'kd': _pct(metrics.kd!, 2),
+      'kills': '${metrics.kills}',
+      'deaths': '${metrics.deaths}',
+      'n': '${metrics.matches}',
+    }));
+    if (metrics.kd! < 0.9) {
+      weaknesses.add(AiFinding('aiCoachWeakKd', {
+        'kd': _pct(metrics.kd!, 2),
+        'n': '${metrics.matches}',
+      }));
+      training.add(const AiFinding('aiCoachAdviceKd'));
+    }
+  }
+  if (metrics.kda != null) {
+    facts.add(AiFinding('aiCoachKdaFact', {
+      'kda': _pct(metrics.kda!, 2),
+      'kills': '${metrics.kills}',
+      'deaths': '${metrics.deaths}',
+      'assists': '${metrics.assists}',
+      'n': '${metrics.matches}',
+    }));
+  }
+  if (metrics.avgAcs != null) {
+    facts.add(AiFinding('aiCoachAcsFact', {
+      'acs': _pct(metrics.avgAcs!),
+      'n': '${metrics.matches}',
+    }));
+  }
+  if (metrics.winRate != null) {
+    facts.add(AiFinding('aiCoachWinRateFact', {
+      'pct': _pct(metrics.winRate! * 100),
+      'wins': '${metrics.wins}',
+      'n': '${metrics.matches}',
+    }));
+    if (metrics.winRate! < 0.45 && metrics.matches >= 10) {
+      weaknesses.add(AiFinding('aiCoachWeakWinRate', {
+        'pct': _pct(metrics.winRate! * 100),
+        'wins': '${metrics.wins}',
+        'n': '${metrics.matches}',
+      }));
+      training.add(const AiFinding('aiCoachAdviceWinRate2'));
+    }
+  }
+  if (metrics.headshotPct != null) {
+    facts.add(AiFinding('aiCoachHsFact', {
+      'pct': _pct(metrics.headshotPct!),
+      'n': '${metrics.matches}',
+    }));
+    if (metrics.headshotPct! >= 25) {
+      strengths.add(AiFinding('aiCoachStrongHs', {
+        'pct': _pct(metrics.headshotPct!),
+        'n': '${metrics.matches}',
+      }));
+    }
+  }
+  if (metrics.avgAdr != null) {
+    facts.add(AiFinding('aiCoachAdrFact', {
+      'adr': _pct(metrics.avgAdr!),
+      'n': '${metrics.matches}',
+    }));
+  }
+  // ---- 与历史平均对比由页面直接按 historyAvg 渲染 (不重复进 facts). ----
+  // ---- 地图 / 特工: 只评价窗口内 >= 5 场的. ----
+  final mapMatches = <String, List<MatchSummary>>{};
+  final agentMatches = <String, List<MatchSummary>>{};
+  for (final m in windowMatches) {
+    if (m.mapName != null && m.mapName!.isNotEmpty) {
+      mapMatches.putIfAbsent(m.mapName!, () => []).add(m);
+    }
+    if (m.agentName != null && m.agentName!.isNotEmpty) {
+      agentMatches.putIfAbsent(m.agentName!, () => []).add(m);
+    }
+  }
+  double? winRateOfList(List<MatchSummary> list) {
+    var wins = 0;
+    var decided = 0;
+    for (final m in list) {
+      if (m.isTeamMode && m.won != null) {
+        decided++;
+        if (m.won == true) wins++;
+      }
+    }
+    return decided > 0 ? wins / decided : null;
+  }
+
+  for (final e in mapMatches.entries) {
+    if (e.value.length < 5) continue;
+    final rate = winRateOfList(e.value);
+    if (rate == null) continue;
+    final mapName = GameTerms.localizeMap(e.key, locale);
+    if (rate >= 0.7) {
+      strengths.add(AiFinding('aiCoachStrongMap', {
+        'map': mapName,
+        'pct': _pct(rate * 100),
+        'n': '${e.value.length}',
+      }));
+    } else if (rate < 0.4) {
+      weaknesses.add(AiFinding('aiCoachWeakMap', {
+        'map': mapName,
+        'pct': _pct(rate * 100),
+        'n': '${e.value.length}',
+      }));
+      training.add(AiFinding('aiCoachAdviceMap2', {'map': mapName}));
+    }
+  }
+  for (final e in agentMatches.entries) {
+    if (e.value.length < 5) continue;
+    final rate = winRateOfList(e.value);
+    if (rate == null) continue;
+    final agentName = GameTerms.localizeAgent(e.key, locale);
+    if (rate >= 0.6) {
+      strengths.add(AiFinding('aiCoachStrongAgent', {
+        'agent': agentName,
+        'pct': _pct(rate * 100),
+        'n': '${e.value.length}',
+      }));
+    } else if (rate < 0.4) {
+      weaknesses.add(AiFinding('aiCoachWeakAgent', {
+        'agent': agentName,
+        'pct': _pct(rate * 100),
+        'n': '${e.value.length}',
+      }));
+      training.add(AiFinding('aiCoachAdviceAgent', {'agent': agentName}));
+    }
+  }
+  // ---- 旧版 AI 复盘的事实与建议也并入 (窗口 10/10 对比逻辑不变). ----
+  final review = buildAiReview(stats, matches, locale: locale);
+  if (review.hasData) {
+    facts.addAll(review.facts);
+    for (final s in review.suggestions) {
+      if (!training.any((t) => t.key == s.key)) training.add(s);
+    }
+  }
+  if (training.isEmpty) {
+    training.add(const AiFinding('aiReviewAdviceGeneral'));
+  }
+  return CoachReport(
+    window: window,
+    generatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    riotId: riotId,
+    metrics: metrics,
+    historyAvg: historyAvg,
+    facts: facts,
+    strengths: strengths,
+    weaknesses: weaknesses,
+    training: training,
+    hasData: true,
+  );
+}
