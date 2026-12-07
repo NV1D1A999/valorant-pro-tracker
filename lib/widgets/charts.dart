@@ -61,7 +61,7 @@ class _WinRateRingState extends State<WinRateRing>
                   rate == null
                       ? '—'
                       : '${(rate * 100 * _c.value).toStringAsFixed(0)}%',
-                  style: AppTheme.num(18),
+                  style: AppTheme.num(18, w: FontWeight.w500),
                 ),
                 Text(
                   rate == null ? widget.noDataLabel : 'WIN RATE',
@@ -187,13 +187,13 @@ class _TrendChartState extends State<TrendChart>
             Text(widget.title,
                 style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: AppTheme.textPrimary)),
             Text(
               _hoverIndex != null
                   ? '${values[_hoverIndex!].toStringAsFixed(2)} ${widget.unit}'
                   : '${values.last.toStringAsFixed(2)} ${widget.unit}',
-              style: AppTheme.num(13),
+              style: AppTheme.num(13, w: FontWeight.w500),
             ),
           ],
         ),

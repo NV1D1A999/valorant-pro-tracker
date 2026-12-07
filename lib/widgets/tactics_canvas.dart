@@ -245,7 +245,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
                             errorBuilder: (context, _, __) => Container(
                               color: AppTheme.card,
                               alignment: Alignment.center,
-                              child: Text(tr(widget.locale, 'tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                              child: Text(tr(widget.locale, 'tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)),
                             ),
                           ),
                         ),
@@ -270,7 +270,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
                               child: Text(
                                 c.regionName,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.white70),
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70),
                               ),
                             ),
                           ),
@@ -321,7 +321,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
             borderRadius: BorderRadius.circular(5),
           ),
           child: icon == null
-              ? const Text('!', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: Colors.white))
+              ? const Text('!', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white))
               : Image.network(icon, width: 18, height: 18, errorBuilder: (context, _, __) => const SizedBox.shrink()),
         ),
       ),
@@ -380,7 +380,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
               ),
               child: ClipOval(
                 child: agent == null
-                    ? Center(child: Text(p.agentName.isEmpty ? '?' : p.agentName[0], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: Colors.white)))
+                    ? Center(child: Text(p.agentName.isEmpty ? '?' : p.agentName[0], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white)))
                     : Image.network(agent.iconUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink()),
               ),
             ),
@@ -388,10 +388,10 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(color: AppTheme.primaryYellow, borderRadius: BorderRadius.circular(4)),
-                child: Text(tr(widget.locale, 'tacticsSpike'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w400, color: Colors.black)),
+                child: Text(tr(widget.locale, 'tacticsSpike'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Colors.black)),
               )
             else if (p.label.isNotEmpty)
-              Text(p.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w400, color: Colors.white)),
+              Text(p.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Colors.white)),
           ],
         ),
       ),
@@ -479,7 +479,7 @@ class _TacticsPainter extends CustomPainter {
         case 'text':
           if (d.text != null && d.x != null && d.y != null) {
             final tp = TextPainter(
-              text: TextSpan(text: d.text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: color)),
+              text: TextSpan(text: d.text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: color)),
               textDirection: TextDirection.ltr,
             )..layout(maxWidth: size.width * 0.6);
             tp.paint(canvas, Offset(d.x! * size.width, d.y! * size.height));

@@ -44,7 +44,7 @@ class WeaponIcon extends StatelessWidget {
                 ? '?'
                 : GameTerms.canonicalWeaponId(weaponName)[0],
             style: const TextStyle(
-                fontSize: 11, color: Color(0xFFA1A1AA), fontWeight: FontWeight.w400),
+                fontSize: 11, color: Color(0xFFA1A1AA), fontWeight: FontWeight.w500),
           ),
         ),
       );

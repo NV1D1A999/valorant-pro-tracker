@@ -64,7 +64,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
                 child: Text(
                   '${t('killTimeline')} (${widget.kills.length})',
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400),
+                      fontSize: 14, fontWeight: FontWeight.w500),
                 ),
               ),
               if (_hasFilter)
@@ -137,12 +137,12 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
                       _badge(t('timelineKill'), AppTheme.primaryYellow),
                       const SizedBox(width: 4),
                       Text('${counts.kills}',
-                          style: AppTheme.num(13)),
+                          style: AppTheme.num(13, w: FontWeight.w500)),
                       const SizedBox(width: 12),
                       _badge(t('timelineDeath'), AppTheme.textSecondary),
                       const SizedBox(width: 4),
                       Text('${counts.deaths}',
-                          style: AppTheme.num(13)),
+                          style: AppTheme.num(13, w: FontWeight.w500)),
                     ],
                   );
                 }),
@@ -175,7 +175,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: DropdownButtonHideUnderline(
@@ -317,7 +317,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
         child: Text(label,
             style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w500,
                 color: color)),
       ),
     );
@@ -340,7 +340,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
         label,
         style: const TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.w400,
+          fontWeight: FontWeight.w500,
           color: AppTheme.primaryYellow,
         ),
         maxLines: 1,

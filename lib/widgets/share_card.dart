@@ -15,7 +15,7 @@ import '../theme.dart';
 ///   noDataLabel (暂无数据), 绝不编数字、绝不补 0.
 /// - 渲染: 调用方把卡片放进 RepaintBoundary (见 shareCardPng),
 ///   截图成 PNG 后走现有 share_plus 系统分享.
-/// - 全部文字 FontWeight.w400, 字号按五档 (见卡片内各 TextStyle).
+/// - 全部文字一律 w500 (用户 2026-12-07 细化: w600 再降一档), 不用 bold, 字号按五档 (见卡片内各 TextStyle).
 String _fmt(double? v, [int digits = 1]) =>
     v == null ? '' : v.toStringAsFixed(digits);
 
@@ -25,7 +25,7 @@ Widget _cardCell(String label, String value) {
       children: [
         Text(
           value,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 2),
         Text(
@@ -75,7 +75,7 @@ class PlayerShareCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: Column(
@@ -84,7 +84,7 @@ class PlayerShareCard extends StatelessWidget {
         children: [
           Text(
             riotId,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 4),
           Text(
@@ -187,7 +187,7 @@ class MatchShareCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: Column(
@@ -200,13 +200,13 @@ class MatchShareCard extends StatelessWidget {
                 child: Text(
                   mapName,
                   style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w400),
+                      fontSize: 18, fontWeight: FontWeight.w500),
                 ),
               ),
               Text(
                 score,
                 style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w400),
+                    fontSize: 16, fontWeight: FontWeight.w500),
               ),
             ],
           ),
@@ -222,7 +222,7 @@ class MatchShareCard extends StatelessWidget {
                 child: Text(
                   playerName,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w400),
+                      fontSize: 15, fontWeight: FontWeight.w500),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -245,7 +245,7 @@ class MatchShareCard extends StatelessWidget {
                     mvpLabel,
                     style: const TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w400,
+                        fontWeight: FontWeight.w500,
                         color: AppTheme.bg),
                   ),
                 ),

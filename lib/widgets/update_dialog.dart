@@ -155,7 +155,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 style: TextStyle(
                   color: AppTheme.primaryYellow,
                   fontSize: 12,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -174,7 +174,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 info.updateNotes!.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
               const Text('更新内容',
-                  style: TextStyle(fontWeight: FontWeight.w400)),
+                  style: TextStyle(fontWeight: FontWeight.w500)),
               const SizedBox(height: 4),
               Text(
                 info.updateNotes!,
@@ -243,7 +243,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: Text(value,
                 style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w400)),
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -354,7 +354,7 @@ class UpdateBanner extends StatelessWidget {
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),

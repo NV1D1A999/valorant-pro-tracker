@@ -84,10 +84,10 @@ class AcsChart extends StatelessWidget {
             Text(title,
                 style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: AppTheme.textPrimary)),
             Text('ACS ${spots.last.y.toStringAsFixed(0)}',
-                style: AppTheme.num(13)),
+                style: AppTheme.num(13, w: FontWeight.w500)),
           ],
         ),
         const SizedBox(height: 8),
@@ -142,7 +142,7 @@ class AcsChart extends StatelessWidget {
                             'ACS ${s.y.toStringAsFixed(0)}',
                             const TextStyle(
                                 color: AppTheme.textPrimary,
-                                fontWeight: FontWeight.w400),
+                                fontWeight: FontWeight.w500),
                           ))
                       .toList(),
                 ),

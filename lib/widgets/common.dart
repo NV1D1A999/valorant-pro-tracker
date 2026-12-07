@@ -28,7 +28,7 @@ class BrandLogo extends StatelessWidget {
           style: TextStyle(
             color: AppTheme.textPrimary,
             fontSize: size * 0.42,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w500,
             letterSpacing: 1.5,
             height: 1.0,
           ),
@@ -38,7 +38,7 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
-/// 精致卡片: 12px 圆角 + 细边框 + 微弱阴影, 顶部可选 1px 红线点缀.
+/// 精致卡片: 8px 圆角 + 细边框 + 微弱阴影, 顶部可选 1px 红线点缀.
 class VCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -47,7 +47,7 @@ class VCard extends StatelessWidget {
   const VCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(12),
     this.accentTop = false,
     this.onTap,
   });
@@ -142,7 +142,7 @@ class _Badge extends StatelessWidget {
             style: TextStyle(
               color: color,
               fontSize: 12,
-              fontWeight: FontWeight.w400,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -176,7 +176,7 @@ class MvpBadge extends StatelessWidget {
             style: const TextStyle(
               color: Color(0xFF0A0A0A),
               fontSize: 12,
-              fontWeight: FontWeight.w400,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -262,13 +262,13 @@ class PlayerSkeleton extends StatelessWidget {
           ],
         ),
         SizedBox(height: 16),
-        SkeletonBox(width: double.infinity, height: 96, radius: 12),
+        SkeletonBox(width: double.infinity, height: 96, radius: 8),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 180, radius: 12),
+        SkeletonBox(width: double.infinity, height: 180, radius: 8),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 84, radius: 12),
+        SkeletonBox(width: double.infinity, height: 84, radius: 8),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 84, radius: 12),
+        SkeletonBox(width: double.infinity, height: 84, radius: 8),
       ],
     );
   }
@@ -308,7 +308,7 @@ class StateScreen extends StatelessWidget {
               height: 72,
               decoration: BoxDecoration(
                 color: AppTheme.card,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppTheme.border),
               ),
               child: Icon(icon, size: 34, color: AppTheme.primaryYellow),
@@ -319,7 +319,7 @@ class StateScreen extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w500,
                 color: AppTheme.textPrimary,
               ),
             ),
@@ -376,7 +376,7 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return VCard(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -398,7 +398,7 @@ class StatCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             value,
-            style: AppTheme.num(18),
+            style: AppTheme.num(18, w: FontWeight.w500),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -436,7 +436,7 @@ class RankProgressBar extends StatelessWidget {
             Text(label,
                 style: const TextStyle(
                     fontSize: 12, color: AppTheme.textSecondary)),
-            Text('$rr RR', style: AppTheme.num(13)),
+            Text('$rr RR', style: AppTheme.num(13, w: FontWeight.w500)),
           ],
         ),
         const SizedBox(height: 6),
