@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
-/// 启动页 (v2.1.3): 冷启动先播 assets/splash/splash.mp4 一次, 播完淡入主页.
+/// 启动页 (v2.1.4): 冷启动先播 assets/splash/splash.mp4 一次, 播完淡入主页.
+/// 素材为 1080x2412 (20:9), 与手机屏幕同比例, 全屏显示无拉伸、无裁剪.
 ///
 /// - 点按跳过; 视频播完自动进主页; 上限为视频时长, 不循环.
 /// - 视频加载失败 (含测试环境无平台实现) 时显示静态
