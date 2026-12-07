@@ -41,6 +41,19 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
   bool _usedBackend = false;
   String _search = '';
   bool _onlyFavorites = false;
+
+  /// 赛区筛选 ('' = 全部; 否则为 region 值: Americas / EMEA /
+  /// Pacific / CN / Streamer).
+  String _region = '';
+
+  /// 赛区筛选按钮: 显示名 -> region 值.
+  static const Map<String, String> _regionChips = {
+    'Americas': 'Americas',
+    'EMEA': 'EMEA',
+    'Pacific': 'Pacific',
+    'CN': 'CN',
+    'Streamers': 'Streamer',
+  };
   Timer? _debounce;
   final _searchController = TextEditingController();
 
@@ -80,7 +93,8 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
   }
 
   Future<void> _load() async {
-    final items = await _api.list(limit: 50);
+    // 页面没有加载更多: 一次拉取整个库 (种子 128 条 + 后端条目).
+    final items = await _api.list(limit: 500);
     if (!mounted) return;
     setState(() {
       _items = items;
@@ -112,6 +126,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
     final q = _search.trim().toLowerCase();
     return _items.where((e) {
       if (_onlyFavorites && !_favorites.contains(e.id)) return false;
+      if (_region.isNotEmpty && e.region != _region) return false;
       if (q.isEmpty) return true;
       return e.playerName.toLowerCase().contains(q) ||
           e.team.toLowerCase().contains(q);
@@ -278,6 +293,27 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                     fontSize: 11, color: AppTheme.textMuted),
               ),
             ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _filterChip(
+                  st.t('mapDetailFilterAll'),
+                  _region.isEmpty,
+                  () => setState(() => _region = ''),
+                ),
+                for (final entry in _regionChips.entries)
+                  _filterChip(
+                    entry.key,
+                    _region == entry.value,
+                    () => setState(() => _region = entry.value),
+                  ),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -466,7 +502,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
           ),
         ),
         const SizedBox(height: 12),
-        for (final e in _items) _sensitivityRow(st, e),
+        for (final e in _filtered) _sensitivityRow(st, e),
       ],
     );
   }
@@ -536,11 +572,12 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
   }
 
   Widget _playersTab(AppState st) {
+    final items = _filtered;
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: _items.length,
+      itemCount: items.length,
       itemBuilder: (context, i) {
-        final e = _items[i];
+        final e = items[i];
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: VCard(

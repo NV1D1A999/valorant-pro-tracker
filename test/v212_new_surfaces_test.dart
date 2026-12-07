@@ -112,11 +112,14 @@ void main() {
   });
 
   group('seedProSettings', () {
-    test('每条都有来源 + 核实日期, 代码/DPI/灵敏度非空且可解析', () {
-      expect(seedProSettings.length, greaterThanOrEqualTo(8));
+    test('每条都有来源 + 核实日期 + 赛区, 代码/DPI/灵敏度非空且可解析', () {
+      expect(seedProSettings.length, 128);
       for (final e in seedProSettings) {
         expect(e.playerName, isNotEmpty);
         expect(e.team, isNotEmpty);
+        expect(e.region,
+            isIn(['Americas', 'EMEA', 'Pacific', 'CN', 'Streamer']),
+            reason: e.playerName);
         expect(e.crosshairCode, isNotEmpty);
         expect(CrosshairSettings.tryParse(e.crosshairCode), isNotNull,
             reason: e.playerName);
@@ -128,6 +131,41 @@ void main() {
         expect(e.cm360, greaterThan(0));
       }
     });
+
+    test('2.1.5: 共 128 条, 无重名/重 id, Derke 转会 Vitality, '
+        'd4v41 属 CN, 含 ZmjjKK, 各赛区数量正确', () {
+      expect(seedProSettings.length, 128);
+      final names =
+          seedProSettings.map((e) => e.playerName.toLowerCase()).toList();
+      expect(names.toSet().length, names.length);
+      final ids = seedProSettings.map((e) => e.id).toList();
+      expect(ids.toSet().length, ids.length);
+      final derke =
+          seedProSettings.singleWhere((e) => e.playerName == 'Derke');
+      expect(derke.team, 'Team Vitality');
+      expect(derke.region, 'EMEA');
+      final d4v41 =
+          seedProSettings.singleWhere((e) => e.playerName == 'd4v41');
+      expect(d4v41.team, 'XLG Esports');
+      expect(d4v41.region, 'CN');
+      final zmjjkk =
+          seedProSettings.singleWhere((e) => e.playerName == 'ZmjjKK');
+      expect(zmjjkk.team, 'EDward Gaming');
+      expect(zmjjkk.region, 'CN');
+      expect(zmjjkk.dpi, 800);
+      expect(zmjjkk.sensitivity, 0.395);
+      expect(zmjjkk.mainAgents, ['Jett', 'Neon']);
+      expect(zmjjkk.verifiedDate, '2026-12-02');
+      final byRegion = <String, int>{};
+      for (final e in seedProSettings) {
+        byRegion[e.region] = (byRegion[e.region] ?? 0) + 1;
+      }
+      expect(byRegion['Americas'], 26);
+      expect(byRegion['EMEA'], 49);
+      expect(byRegion['Pacific'], 25);
+      expect(byRegion['CN'], 13);
+      expect(byRegion['Streamer'], 15);
+    });
   });
 
   group('CrosshairApi', () {
@@ -137,7 +175,19 @@ void main() {
         tokenProvider: () => 'tok',
         client: MockClient((_) async => http.Response('not found', 404)),
       );
-      final items = await api.list();
+      final items = await api.list(limit: 500);
+      expect(api.lastUsedBackend, isFalse);
+      expect(items.length, seedProSettings.length);
+      expect(items.first.playerName, seedProSettings.first.playerName);
+    });
+
+    test('后端 200 但空列表时回退内置种子, 不展示空页', () async {
+      final api = CrosshairApi(
+        backendBaseUrl: 'https://backend.example.com',
+        tokenProvider: () => 'tok',
+        client: MockClient((_) async => _json({'items': []})),
+      );
+      final items = await api.list(limit: 500);
       expect(api.lastUsedBackend, isFalse);
       expect(items.length, seedProSettings.length);
       expect(items.first.playerName, seedProSettings.first.playerName);
@@ -166,11 +216,58 @@ void main() {
           });
         }),
       );
-      final items = await api.list();
+      // 后端条目 + 种子合并: ApiPro 在前, 其余为种子.
+      final items = await api.list(limit: 500);
       expect(api.lastUsedBackend, isTrue);
-      expect(items.length, 1);
+      expect(items.length, seedProSettings.length + 1);
       expect(items.first.playerName, 'ApiPro');
       expect(items.first.edpi, 240);
+    });
+
+    test('后端 + 种子合并去重: 同名 (大小写不同) 以后端为准', () async {
+      final api = CrosshairApi(
+        backendBaseUrl: 'https://backend.example.com',
+        tokenProvider: () => 'tok',
+        client: MockClient((_) async => _json({
+              'items': [
+                {
+                  'id': 'api-tenz',
+                  'playerName': 'TENZ',
+                  'team': 'Sentinels',
+                  'region': 'Americas',
+                  'mainAgents': ['Jett'],
+                  'crosshairCode': '0;P;c;1;0l;4',
+                  'dpi': 800,
+                  'sensitivity': 0.5,
+                  'source': 'ProSettings.net',
+                  'verifiedDate': '2026-12-07',
+                },
+                {
+                  'id': 'api-new',
+                  'playerName': 'NewPro',
+                  'team': 'NewTeam',
+                  'region': 'EMEA',
+                  'mainAgents': ['Sova'],
+                  'crosshairCode': '0;P;c;5;0l;4;0o;2;0a;1;1b;0',
+                  'dpi': 800,
+                  'sensitivity': 0.3,
+                  'source': 'ProSettings.net',
+                  'verifiedDate': '2026-12-07',
+                },
+              ],
+            })),
+      );
+      final items = await api.list(limit: 500);
+      expect(api.lastUsedBackend, isTrue);
+      // 种子 128 + 后端新选手 1; TENZ 与种子 TenZ 去重, 后端版胜出.
+      expect(items.length, seedProSettings.length + 1);
+      final tenz =
+          items.where((e) => e.playerName.toLowerCase() == 'tenz').toList();
+      expect(tenz.length, 1);
+      expect(tenz.first.id, 'api-tenz');
+      expect(tenz.first.crosshairCode, '0;P;c;1;0l;4');
+      expect(tenz.first.region, 'Americas');
+      expect(items.any((e) => e.playerName == 'NewPro'), isTrue);
     });
 
     test('无后端地址时直接用种子, 不发请求', () async {

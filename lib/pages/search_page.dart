@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/henrik_api.dart';
@@ -47,6 +48,30 @@ class _SearchPageState extends State<SearchPage> {
     _controller.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// 从剪贴板粘贴 Riot ID. HTTP 网页版上 Clipboard API 不可用
+  /// (需要 HTTPS), 此时 getData 返回空或抛错, 不崩溃, 只提示
+  /// 用户长按输入框粘贴.
+  Future<void> _paste() async {
+    String text = '';
+    try {
+      final data = await Clipboard.getData('text/plain');
+      text = data?.text?.trim() ?? '';
+    } catch (_) {
+      text = '';
+    }
+    if (!mounted) return;
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.state.t('pasteUnavailableHint'))),
+      );
+      return;
+    }
+    setState(() {
+      _controller.text = text;
+      _inlineError = null;
+    });
   }
 
   Future<void> _search([String? preset]) async {
@@ -366,16 +391,26 @@ class _SearchPageState extends State<SearchPage> {
                               hintText: st.t('searchHint'),
                               prefixIcon: const Icon(Icons.search,
                                   color: AppTheme.ctaRed),
-                              suffixIcon: _controller.text.isNotEmpty
-                                  ? IconButton(
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.content_paste,
+                                        color: AppTheme.textSecondary),
+                                    tooltip: st.t('paste'),
+                                    onPressed: _paste,
+                                  ),
+                                  if (_controller.text.isNotEmpty)
+                                    IconButton(
                                       icon: const Icon(Icons.clear,
                                           color: AppTheme.textSecondary),
                                       onPressed: () {
                                         _controller.clear();
                                         setState(() {});
                                       },
-                                    )
-                                  : null,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
