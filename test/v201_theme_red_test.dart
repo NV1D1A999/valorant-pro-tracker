@@ -24,7 +24,7 @@ const _allowedYellow = <(String, String)>{
   ('lib/widgets/agent_avatar.dart', 'color: AppTheme.primaryYellow),'),
   (
     'lib/widgets/agent_avatar.dart',
-    'fontWeight: FontWeight.w400, color: AppTheme.primaryYellow),'
+    'fontWeight: FontWeight.w500, color: AppTheme.primaryYellow),'
   ),
   ('lib/widgets/charts.dart', '..color = AppTheme.primaryYellow'),
   ('lib/widgets/charts.dart', 'this.lineColor = AppTheme.primaryYellow,'),
@@ -145,11 +145,11 @@ const _allowedYellow = <(String, String)>{
   ('lib/pages/search_page.dart', 'color: AppTheme.primaryYellow,'),
   (
     'lib/pages/tactics_editor_page.dart',
-    'Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
+    'Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.primaryYellow)),'
   ),
   (
     'lib/pages/tactics_page.dart',
-    'child: Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),'
+    'child: Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.primaryYellow)),'
   ),
   (
     'lib/pages/tactics_page.dart',
