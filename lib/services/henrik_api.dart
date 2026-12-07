@@ -512,11 +512,18 @@ class HenrikApi {
   /// 最后一次请求的诊断 (成功与失败都记录).
   NetworkDiag? lastDiag;
 
+  /// 查询服务器: 目前恒为 'gl' 国际服 (2.1.3 预留字段, 供后端
+  /// 路由; 暂无其它取值).
+  /// 随每次查询 POST 的 JSON body 一并发送, 后端据此路由;
+  /// GL 请求除多出 server 字段外与之前完全一致.
+  final String server;
+
   HenrikApi(
       {required this.apiKey,
       this.backendBaseUrl,
       this.backendToken,
       this.onRefreshToken,
+      this.server = 'gl',
       bool? directModeEnabled,
       http.Client? client})
       : directModeEnabled = directModeEnabled ?? kDirectModeEnabled,
@@ -765,6 +772,9 @@ class HenrikApi {
     }
     final base = backendBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$base/api/v1/query');
+    // 2.1.3: 每次查询 POST 都带 server (目前恒为 'gl'); 原 body 不动,
+    // 只在编码时合并, 调用方传入的 Map 不被修改.
+    final requestBody = {...body, 'server': server};
     final stopwatch = Stopwatch()..start();
     // 本次请求实际用的 Token: 401 刷新后换新值重试, 其余逻辑不变.
     var token = backendToken!.trim();
@@ -781,7 +791,7 @@ class HenrikApi {
                   'Accept': 'application/json',
                   'Authorization': 'Bearer $token',
                 },
-                body: jsonEncode(body))
+                body: jsonEncode(requestBody))
             .timeout(requestTimeout);
       } catch (e) {
         final kind = classifyError(e);
@@ -1568,6 +1578,9 @@ Future<bool> deleteNotification(String id) async {
                   'riotName': name,
                   'riotTag': tag,
                   'affinity': affinity,
+                  // 2.1.3: 服务器 (目前恒为 'gl' 国际服), GL 请求除
+                  // 多出此字段外与之前完全一致.
+                  'server': server,
                   'refresh': refresh,
                   if (idempotencyKey != null)
                     'idempotencyKey': idempotencyKey,
