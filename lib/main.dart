@@ -9,6 +9,7 @@ import 'l10n/localization.dart';
 import 'pages/friends_page.dart';
 import 'pages/profile_page.dart';
 import 'pages/search_page.dart';
+import 'pages/splash_page.dart';
 import 'pages/stats_page.dart';
 import 'pages/tactics_page.dart';
 import 'services/update_checker.dart';
@@ -55,7 +56,8 @@ class ValorantProTrackerApp extends StatelessWidget {
           title: 'V-TACTICS',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.dark,
-          home: HomeShell(state: state, prefs: prefs),
+          // 启动页 (v2.1.3): 先播 splash, 再进主页 (查询页).
+          home: SplashScreen(child: HomeShell(state: state, prefs: prefs)),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
