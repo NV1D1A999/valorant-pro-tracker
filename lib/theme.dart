@@ -30,7 +30,7 @@ class AppTheme {
   static const Color winGreen = Color(0xFF00C853);
   static const Color lossRed = Color(0xFF9B1824);
 
-  static const double cardRadius = 12;
+  static const double cardRadius = 8;
   static const double buttonRadius = 8;
   static const double pagePadding = 16;
   static const Duration animFast = Duration(milliseconds: 200);
@@ -38,6 +38,11 @@ class AppTheme {
 
   static ThemeData get dark {
     final base = ThemeData.dark();
+    // 全部文字默认 w500 (用户 2026-12-07 细化: w600 再降一档; 修订 2026-12-04 全 w400 规则).
+    final textTheme = base.textTheme.apply(
+      bodyColor: textPrimary,
+      displayColor: textPrimary,
+    );
     return base.copyWith(
       scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(
@@ -54,13 +59,19 @@ class AppTheme {
         titleTextStyle: TextStyle(
           color: textPrimary,
           fontSize: 18,
-          fontWeight: FontWeight.w400,
+          fontWeight: FontWeight.w500,
           letterSpacing: 0.5,
         ),
       ),
-      textTheme: base.textTheme.apply(
-        bodyColor: textPrimary,
-        displayColor: textPrimary,
+      textTheme: textTheme.copyWith(
+        bodyMedium:
+            textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        bodyLarge:
+            textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+        titleLarge:
+            textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+        titleMedium:
+            textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
       ),
       cardTheme: CardTheme(
         color: card,
@@ -117,7 +128,7 @@ class AppTheme {
   static const TextStyle tabular =
       TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
 
-  static TextStyle num(double size, {FontWeight w = FontWeight.w400}) =>
+  static TextStyle num(double size, {FontWeight w = FontWeight.w500}) =>
       TextStyle(
         fontSize: size,
         fontWeight: w,
