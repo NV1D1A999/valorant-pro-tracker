@@ -13,6 +13,7 @@ import '../services/auth_models.dart';
 import '../services/device_info.dart';
 import '../services/friends_store.dart';
 import '../services/henrik_api.dart';
+import '../services/live_match_api.dart';
 import '../services/history_filters.dart';
 import '../services/models.dart';
 import '../services/proxy_client.dart';
@@ -72,6 +73,7 @@ class AppState extends ChangeNotifier {
   static const String _kLocale = 'locale';
   static const String _kLocaleManual = 'locale_manual';
   static const String _kRegion = 'region';
+  static const String _kServer = 'server';
   static const String _kApiKey = 'henrik_api_key';
   static const String _kBackendUrl = 'backend_base_url';
   static const String _kBackendToken = 'backend_user_token';
@@ -102,6 +104,10 @@ class AppState extends ChangeNotifier {
   String locale = 'zh-Hans';
   bool localeManual = false;
   String region = 'ap'; // ap / eu / na / kr / latam / br
+
+  /// 2.1.3: 查询服务器 — 目前恒为 'gl' 国际服 (预留字段, 供后端
+  /// 路由). 与 region 同样持久化到 SharedPreferences.
+  String server = 'gl'; // gl
 
   /// 旧版 v1.1 遗留的本机 Henrik Key. v1.2 正式版不再用它查询
   /// (查询只走后端), 仅开发者测试模式 (编译开关打开时) 会用到.
@@ -381,17 +387,34 @@ class AppState extends ChangeNotifier {
     return route.isEmpty ? base : '$base\n$route';
   }
 
+  /// 供 LiveMatchApi 等其它后端客户端复用: 后端认证请求收到 401 时
+  /// 刷新 access token 后重试一次 (与 HenrikApi 注入的回调同一函数).
+  TokenRefreshCallback get refreshAccessToken => _refreshAccessToken;
+
+  /// 正在对局中 API (2.1.3): 与 api 同一套后端地址/Token/刷新回调.
+  LiveMatchApi get liveMatchApi => LiveMatchApi(
+        baseUrl: effectiveBackendBaseUrl ?? '',
+        token: backendToken,
+        onRefreshToken: _refreshAccessToken,
+        client: testHttpClient,
+      );
+
   HenrikApi get api => HenrikApi(
       apiKey: apiKey,
       backendBaseUrl: effectiveBackendBaseUrl,
       backendToken: backendToken,
       onRefreshToken: _refreshAccessToken,
+      server: server,
       client: testHttpClient);
 
   String t(String key, {Map<String, String>? params}) =>
       tr(locale, key, params: params);
 
   static const List<String> regions = ['ap', 'eu', 'na', 'kr', 'latam', 'br'];
+
+  /// 2.1.3: 可选服务器 (目前仅 'gl'; 查询页不提供切换,
+  /// 对比/排行榜同样只走 GL).
+  static const List<String> servers = ['gl'];
 
   Future<void> load(SharedPreferences prefs) async {
     _prefs = prefs;
@@ -402,6 +425,11 @@ class AppState extends ChangeNotifier {
     final savedRegion = prefs.getString(_kRegion);
     if (savedRegion != null && regions.contains(savedRegion)) {
       region = savedRegion;
+    }
+    // 2.1.3: 只接受已知服务器, 其它值回退 GL (国际服).
+    final savedServer = prefs.getString(_kServer);
+    if (savedServer != null && servers.contains(savedServer)) {
+      server = savedServer;
     }
     apiKey = prefs.getString(_kApiKey);
     backendBaseUrl = prefs.getString(_kBackendUrl);
@@ -452,6 +480,7 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_kLocale, locale);
     await prefs.setBool(_kLocaleManual, localeManual);
     await prefs.setString(_kRegion, region);
+    await prefs.setString(_kServer, server);
     await prefs.setBool(_kSaveRecent, saveRecent);
     await prefs.setStringList(_kRecent, recentSearches);
     if (apiKey == null) {
@@ -1123,6 +1152,14 @@ class AppState extends ChangeNotifier {
     // v1.4.10: 非法赛区值直接忽略, 不写脏数据.
     if (!regions.contains(r)) return;
     region = r;
+    await _save(prefs);
+    notifyListeners();
+  }
+
+  /// 2.1.3: 切换查询服务器. 非法值直接忽略, 不写脏数据.
+  Future<void> setServer(String s, SharedPreferences prefs) async {
+    if (!servers.contains(s)) return;
+    server = s;
     await _save(prefs);
     notifyListeners();
   }
