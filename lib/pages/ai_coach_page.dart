@@ -326,7 +326,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
           body: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-              vertical: 16,
+              vertical: 11,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -398,7 +398,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
                           Text(
                             st.t('aiCoachHistory'),
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w400),
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                           const SizedBox(height: 8),
                           if (!_historyLoaded)
@@ -439,7 +439,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
                                                 style: const TextStyle(
                                                     fontSize: 13,
                                                     fontWeight:
-                                                        FontWeight.w400),
+                                                        FontWeight.w500),
                                               ),
                                             ),
                                             Text(
@@ -477,7 +477,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 11),
                     Center(
                       child: Text(
                         st.t('dataFromHenrik'),
@@ -525,7 +525,7 @@ class _ReportSections extends StatelessWidget {
         child: Text(
           text,
           style:
-              const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+              const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
         ),
       );
 
@@ -537,7 +537,7 @@ class _ReportSections extends StatelessWidget {
                   child: Text(
                     '· ${state.t(f.key, params: f.params)}',
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w400),
+                        fontSize: 14, fontWeight: FontWeight.w500),
                   ),
                 ))
             .toList(),
@@ -669,7 +669,7 @@ class _ReportSections extends StatelessWidget {
                     '${st.t('aiCoachDefense')}: ${adSplit!.defenseWon}/${adSplit!.defenseRounds} '
                     '(${adSplit!.defenseRounds > 0 ? (adSplit!.defenseWon / adSplit!.defenseRounds * 100).toStringAsFixed(1) : '—'}%)',
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w400),
+                        fontSize: 13, fontWeight: FontWeight.w500),
                   ),
               ],
             ],
@@ -722,7 +722,7 @@ class _ReportSections extends StatelessWidget {
                   fontSize: 11, color: AppTheme.textMuted)),
           Text(value,
               style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w400)),
+                  fontSize: 16, fontWeight: FontWeight.w500)),
         ],
       );
 

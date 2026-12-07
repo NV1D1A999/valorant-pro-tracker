@@ -116,7 +116,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 autocorrect: false,
                 enabled: !_busy,
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
                 decoration: InputDecoration(
                   labelText: st.t('currentPassword'),
                 ),
@@ -128,7 +128,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 autocorrect: false,
                 enabled: !_busy,
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
                 decoration: InputDecoration(
                   labelText: st.t('newPassword'),
                 ),
@@ -140,7 +140,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 autocorrect: false,
                 enabled: !_busy,
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
                 decoration: InputDecoration(
                   labelText: st.t('confirmNewPassword'),
                 ),
@@ -157,7 +157,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 child: Text(
                   _busy ? st.t('loading') : st.t('changePassword'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400),
+                      fontSize: 14, fontWeight: FontWeight.w500),
                 ),
               ),
             ],

@@ -58,7 +58,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         size: 18, color: AppTheme.ctaRed),
                     title: Text(st.t('language'),
                         style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w400)),
+                            fontSize: 15, fontWeight: FontWeight.w500)),
                     subtitle: Text(
                       _currentLocaleLabel(st),
                       style: const TextStyle(
@@ -78,7 +78,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         title: Text(
                           loc.$3,
                           style: const TextStyle(
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                         subtitle: Text(loc.$2,
@@ -112,7 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         decoration: BoxDecoration(
                           color:
                               AppTheme.ctaRed.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                               color: AppTheme.ctaRed.withOpacity(0.5)),
                         ),
@@ -127,7 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             Text(st.t('vipTitle'),
                                 style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w400)),
+                                    fontWeight: FontWeight.w500)),
                             const SizedBox(height: 4),
                             Text(
                               st.quotaPlan == 'pro'
@@ -284,7 +284,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           children: [
                             Text(st.t('clearCache'),
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w400)),
+                                    fontWeight: FontWeight.w500)),
                             const SizedBox(height: 4),
                             Text(
                               st.t('recentSearches'),
@@ -331,12 +331,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       const SizedBox(height: 8),
                       Text(
                         '${st.t('appName')} · ${st.t('version')} 1.4.13',
-                        style: const TextStyle(fontWeight: FontWeight.w400),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         st.t('privacyTitle'),
-                        style: const TextStyle(fontWeight: FontWeight.w400),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -379,7 +379,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(width: 8),
         Text(
           text,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
         ),
       ],
     );

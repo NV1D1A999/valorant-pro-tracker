@@ -54,19 +54,19 @@ class _AboutPageState extends State<AboutPage> {
                 children: [
                   Text(st.t('appName'),
                       style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.w400)),
+                          fontSize: 18, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       Text(st.t('version'),
                           style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: FontWeight.w500,
                               color: AppTheme.textSecondary)),
                       const SizedBox(width: 8),
                       Text(_version,
                           style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w400)),
+                              fontSize: 14, fontWeight: FontWeight.w500)),
                     ],
                   ),
                   const SizedBox(height: 12),

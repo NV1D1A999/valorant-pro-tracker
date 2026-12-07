@@ -72,7 +72,7 @@ class _StatsPageState extends State<StatsPage> {
       context: context,
       builder: (_) => AlertDialog(
         title: Text(st.t('shareCard'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
         content: SingleChildScrollView(
           child: RepaintBoundary(
             key: _shareBoundaryKey,
@@ -147,7 +147,7 @@ class _StatsPageState extends State<StatsPage> {
           body: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-              vertical: 16,
+              vertical: 11,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -162,7 +162,7 @@ class _StatsPageState extends State<StatsPage> {
                           st.profile!.riotId,
                           style: const TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
@@ -246,7 +246,7 @@ class _StatsPageState extends State<StatsPage> {
                             st.t('mapWinRate'),
                             style: const TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -299,7 +299,7 @@ class _StatsPageState extends State<StatsPage> {
                             st.t('agentUsage'),
                             style: const TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -350,7 +350,7 @@ class _StatsPageState extends State<StatsPage> {
                                   st.t('weaponAnalysis'),
                                   style: const TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -386,7 +386,7 @@ class _StatsPageState extends State<StatsPage> {
                                   st.t('recentForm'),
                                   style: const TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -413,7 +413,7 @@ class _StatsPageState extends State<StatsPage> {
                       },
                       child: _AiReviewSection(review: review, state: st),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 11),
                     Center(
                       child: Text(
                         st.t('dataFromHenrik'),
@@ -507,7 +507,7 @@ class _DetailTable extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 8),
         if (rows.isEmpty)
@@ -549,7 +549,7 @@ class _DetailTable extends StatelessWidget {
                                 c,
                                 style: const TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w400),
+                                    fontWeight: FontWeight.w500),
                               ),
                             ),
                           ))
@@ -577,7 +577,7 @@ class _AiReviewSection extends StatelessWidget {
       children: [
         Text(
           st.t('aiReview'),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 4),
         Text(
@@ -595,7 +595,7 @@ class _AiReviewSection extends StatelessWidget {
               child: Text(
                 '· ${st.t(f.key, params: f.params)}',
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
               ),
             )),
         if (review.suggestions.isNotEmpty) ...[
@@ -611,7 +611,7 @@ class _AiReviewSection extends StatelessWidget {
                 child: Text(
                   '· ${st.t(s.key, params: s.params)}',
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400),
+                      fontSize: 14, fontWeight: FontWeight.w500),
                 ),
               )),
         ],

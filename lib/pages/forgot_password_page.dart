@@ -190,7 +190,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       const SizedBox(height: 12),
                       Text(st.t('authVerifyTitle'),
                           style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w400)),
+                              fontSize: 13, fontWeight: FontWeight.w500)),
                     ],
                   ],
                   if (_step == 2) ...[

@@ -179,14 +179,14 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
     return Scaffold(
       appBar: AppBar(
         title: Text(st.t('xhTitle'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
         bottom: TabBar(
           controller: _tabs,
           indicatorColor: AppTheme.ctaRed,
           labelColor: AppTheme.textPrimary,
           unselectedLabelColor: AppTheme.textSecondary,
           labelStyle:
-              const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+              const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           tabs: [
             Tab(text: st.t('xhTabCrosshairs')),
             Tab(text: st.t('xhTabSensitivity')),
@@ -208,7 +208,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
         onPressed: _openEditor,
         icon: const Icon(Icons.tune),
         label: Text(st.t('xhCustomCrosshair'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
       ),
     );
   }
@@ -250,7 +250,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
               );
             },
             style:
-                const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+                const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
             decoration: InputDecoration(
               hintText: st.t('xhSearchHint'),
               prefixIcon: const Icon(Icons.search),
@@ -304,7 +304,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
       child: ChoiceChip(
         label: Text(label,
             style:
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
         selected: selected,
         onSelected: (_) => onTap(),
       ),
@@ -334,7 +334,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                       child: Text(
                         '${e.playerName} · ${e.team}',
                         style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w400),
+                            fontSize: 15, fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -351,7 +351,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                         child: Text(st.t('vipStatusVerifying'),
                             style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w400,
+                                fontWeight: FontWeight.w500,
                                 color: AppTheme.textSecondary)),
                       ),
                   ],
@@ -407,7 +407,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
             children: [
               Text(
                 st.t('xhSensCalc'),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 12),
               Row(
@@ -418,7 +418,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                       keyboardType: TextInputType.number,
                       onChanged: (_) => _onCalcInputChanged(),
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400),
+                          fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
                         labelText: st.t('xhMouseDpi'),
                       ),
@@ -432,7 +432,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                           const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => _onCalcInputChanged(),
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400),
+                          fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
                         labelText: st.t('xhGameSens'),
                       ),
@@ -477,7 +477,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
         children: [
           Text(value,
               style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w400)),
+                  fontSize: 16, fontWeight: FontWeight.w500)),
           const SizedBox(height: 2),
           Text(label,
               style: const TextStyle(
@@ -501,7 +501,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                   Text(
                     '${e.playerName} · ${e.team}',
                     style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w400),
+                        fontSize: 15, fontWeight: FontWeight.w500),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -522,7 +522,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text('eDPI ${e.edpi.toStringAsFixed(0)}',
-                    style: AppTheme.num(14)),
+                    style: AppTheme.num(14, w: FontWeight.w500)),
                 const SizedBox(height: 2),
                 Text('${e.cm360.toStringAsFixed(1)} cm / 360°',
                     style: const TextStyle(
@@ -559,7 +559,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
                     children: [
                       Text(e.playerName,
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w400)),
+                              fontSize: 15, fontWeight: FontWeight.w500)),
                       const SizedBox(height: 2),
                       Text(
                         e.team,
@@ -627,7 +627,7 @@ class _PlayerDetailSheet extends StatelessWidget {
                     children: [
                       Text(entry.playerName,
                           style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w400)),
+                              fontSize: 18, fontWeight: FontWeight.w500)),
                       const SizedBox(height: 4),
                       Text(entry.team,
                           style: const TextStyle(
@@ -673,7 +673,7 @@ class _PlayerDetailSheet extends StatelessWidget {
                     icon: const Icon(Icons.copy, size: 18),
                     label: Text(st.t('xhCopyCode'),
                         style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w400)),
+                            fontSize: 15, fontWeight: FontWeight.w500)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -684,7 +684,7 @@ class _PlayerDetailSheet extends StatelessWidget {
                   label: Text(
                       isFavorite ? st.t('xhFavorited') : st.t('favorites'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400)),
+                          fontSize: 15, fontWeight: FontWeight.w500)),
                 ),
               ],
             ),
@@ -709,7 +709,7 @@ class _PlayerDetailSheet extends StatelessWidget {
           Expanded(
             child: Text(value,
                 style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w400)),
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -774,7 +774,7 @@ class _EditorSheetState extends State<_EditorSheet> {
                       Text(
                         st.t('xhCustomCrosshair'),
                         style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w400),
+                            fontSize: 18, fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -869,7 +869,7 @@ class _EditorSheetState extends State<_EditorSheet> {
               icon: const Icon(Icons.copy, size: 18),
               label: Text(st.t('xhCopyCode'),
                   style:
-                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
             ),
           ],
         ),
@@ -953,7 +953,7 @@ class _EditorSheetState extends State<_EditorSheet> {
                   ? '${value.truncate()}'
                   : value.toStringAsFixed(2),
               textAlign: TextAlign.right,
-              style: AppTheme.num(13),
+              style: AppTheme.num(13, w: FontWeight.w500),
             ),
           ),
         ],

@@ -172,7 +172,7 @@ class _VerifyCodePageState extends State<VerifyCodePage> {
                     ],
                     autocorrect: false,
                     textAlign: TextAlign.center,
-                    style: AppTheme.num(18),
+                    style: AppTheme.num(18, w: FontWeight.w500),
                     decoration: InputDecoration(
                       hintText: st.t('authCodeHint'),
                     ),

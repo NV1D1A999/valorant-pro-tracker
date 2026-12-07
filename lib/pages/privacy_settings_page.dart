@@ -97,14 +97,14 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                 children: [
                   Text(st.t('privacyVisibility'),
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400)),
+                          fontSize: 14, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 8),
                   RadioListTile<String>(
                     value: 'public',
                     groupValue: _visibility,
                     title: Text(st.t('visibilityPublic'),
                         style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w400)),
+                            fontSize: 14, fontWeight: FontWeight.w500)),
                     activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
@@ -119,7 +119,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     groupValue: _visibility,
                     title: Text(st.t('visibilityPrivate'),
                         style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w400)),
+                            fontSize: 14, fontWeight: FontWeight.w500)),
                     activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
@@ -133,7 +133,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     value: _hideRiotId,
                     title: Text(st.t('hideRiotId'),
                         style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w400)),
+                            fontSize: 14, fontWeight: FontWeight.w500)),
                     activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
@@ -146,7 +146,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                     value: _hideStats,
                     title: Text(st.t('hideStats'),
                         style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w400)),
+                            fontSize: 14, fontWeight: FontWeight.w500)),
                     activeColor: AppTheme.ctaRed,
                     contentPadding: EdgeInsets.zero,
                     dense: true,
@@ -177,7 +177,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                               child: Text(st.t('unbindAccount'),
                                   style: const TextStyle(
                                       fontSize: 14,
-                                      fontWeight: FontWeight.w400)),
+                                      fontWeight: FontWeight.w500)),
                             ),
                             const Icon(Icons.chevron_right,
                                 size: 20, color: AppTheme.textMuted),
@@ -199,7 +199,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                             child: Text(st.t('deleteAccount'),
                                 style: const TextStyle(
                                     fontSize: 14,
-                                    fontWeight: FontWeight.w400)),
+                                    fontWeight: FontWeight.w500)),
                           ),
                           const Icon(Icons.chevron_right,
                               size: 20, color: AppTheme.textMuted),
@@ -280,7 +280,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     return AlertDialog(
       title: Text(st.t('deleteAccount'),
           style: const TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w400)),
+              fontSize: 15, fontWeight: FontWeight.w500)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -288,7 +288,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           children: [
             Text(st.t('deleteAccountWarning'),
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400)),
+                    fontSize: 14, fontWeight: FontWeight.w500)),
             const SizedBox(height: 16),
             TextField(
               controller: _passwordController,
@@ -296,7 +296,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               autocorrect: false,
               enabled: !_busy,
               style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w400),
+                  fontSize: 14, fontWeight: FontWeight.w500),
               decoration: InputDecoration(
                 labelText: st.t('deleteAccountPasswordHint'),
               ),

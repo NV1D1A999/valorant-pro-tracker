@@ -152,7 +152,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                       controller: _titleCtrl,
                       maxLength: 100,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400),
+                          fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
                         labelText: st.t('feedbackTitle'),
                         hintText: st.t('feedbackTitleHint'),
@@ -167,7 +167,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                       maxLength: 2000,
                       maxLines: 5,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400),
+                          fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
                         labelText: st.t('feedbackBody'),
                         hintText: st.t('feedbackBodyHint'),
@@ -181,7 +181,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                       controller: _contactCtrl,
                       maxLength: 128,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400),
+                          fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
                         labelText: st.t('feedbackContact'),
                         hintText: st.t('feedbackContactHint'),
@@ -214,7 +214,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                                 child: Text(st.t('feedbackScreenshotRemove'),
                                     style: const TextStyle(
                                         fontSize: 12,
-                                        fontWeight: FontWeight.w400,
+                                        fontWeight: FontWeight.w500,
                                         color: Colors.white)),
                               ),
                             ),
@@ -227,7 +227,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                         icon: const Icon(Icons.image, size: 18),
                         label: Text(st.t('feedbackScreenshotAdd'),
                             style: const TextStyle(
-                                fontWeight: FontWeight.w400)),
+                                fontWeight: FontWeight.w500)),
                       ),
                     const SizedBox(height: 12),
                     ElevatedButton(
@@ -237,7 +237,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                               ? st.t('feedbackSubmitting')
                               : st.t('feedbackSubmit'),
                           style:
-                              const TextStyle(fontWeight: FontWeight.w400)),
+                              const TextStyle(fontWeight: FontWeight.w500)),
                     ),
                   ],
                 ),
@@ -248,14 +248,14 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
               child: Text(
                 st.t('helpIntro'),
                 style: const TextStyle(
-                    fontSize: 14, height: 1.6, fontWeight: FontWeight.w400),
+                    fontSize: 14, height: 1.6, fontWeight: FontWeight.w500),
               ),
             ),
             const SizedBox(height: 16),
             Text(
               st.t('contactAdmin'),
               style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w400),
+                  fontSize: 14, fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 8),
             VCard(
@@ -288,14 +288,14 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
               height: 36,
               decoration: BoxDecoration(
                 color: c.color,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
               ),
               alignment: Alignment.center,
               child: Text(
                 c.mark,
                 style: const TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: Colors.white),
               ),
             ),
@@ -306,7 +306,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                 children: [
                   Text(c.label,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w400)),
+                          fontSize: 14, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 2),
                   Text(c.value,
                       style: const TextStyle(

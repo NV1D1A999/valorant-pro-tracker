@@ -119,7 +119,7 @@ class _VipPageState extends State<VipPage> {
               style: const TextStyle(
                   fontSize: 13,
                   height: 1.5,
-                  fontWeight: FontWeight.w400),
+                  fontWeight: FontWeight.w500),
             ),
           ),
         ],
@@ -147,7 +147,7 @@ class _VipPageState extends State<VipPage> {
               const SizedBox(width: 8),
               Text(st.t('vipCurrentPlan'),
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w400)),
+                      fontSize: 15, fontWeight: FontWeight.w500)),
               const Spacer(),
               Container(
                 padding:
@@ -167,7 +167,7 @@ class _VipPageState extends State<VipPage> {
                   planLabel,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: isPro
                         ? AppTheme.defenseGreen
                         : AppTheme.textSecondary,
@@ -220,7 +220,7 @@ class _VipPageState extends State<VipPage> {
               style: const TextStyle(
                   fontSize: 12,
                   color: AppTheme.primaryYellow,
-                  fontWeight: FontWeight.w400)),
+                  fontWeight: FontWeight.w500)),
         ),
       ],
     );
@@ -240,7 +240,7 @@ class _VipPageState extends State<VipPage> {
           Expanded(
             child: Text(value,
                 style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w400)),
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -275,7 +275,7 @@ class _VipPageState extends State<VipPage> {
                 child: Text(
                   plan.name.isEmpty ? plan.code : plan.name,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w400),
+                      fontSize: 16, fontWeight: FontWeight.w500),
                 ),
               ),
               if (plan.recommended)
@@ -291,7 +291,7 @@ class _VipPageState extends State<VipPage> {
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
-                        fontWeight: FontWeight.w400),
+                        fontWeight: FontWeight.w500),
                   ),
                 ),
             ],
@@ -300,7 +300,7 @@ class _VipPageState extends State<VipPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(plan.priceText, style: AppTheme.num(18)),
+              Text(plan.priceText, style: AppTheme.num(18, w: FontWeight.w500)),
               const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
@@ -327,7 +327,7 @@ class _VipPageState extends State<VipPage> {
               style: const TextStyle(
                   fontSize: 13,
                   color: AppTheme.defenseGreen,
-                  fontWeight: FontWeight.w400),
+                  fontWeight: FontWeight.w500),
             ),
           ],
           const SizedBox(height: 10),
@@ -358,7 +358,7 @@ class _VipPageState extends State<VipPage> {
         children: [
           Text(st.t('vipBenefits'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 10),
           ...benefitKeys.asMap().entries.map((e) {
             final needsDataNote = e.key >= 4; // 权益 5、6

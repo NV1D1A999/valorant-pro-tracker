@@ -210,7 +210,7 @@ class _ComparePageState extends State<ComparePage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(st.t('cmpTitle'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppTheme.pagePadding),
@@ -246,7 +246,7 @@ class _ComparePageState extends State<ComparePage> {
                       color: _region == r
                           ? Colors.white
                           : AppTheme.textSecondary,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: FontWeight.w500,
                     ),
                     side: const BorderSide(color: AppTheme.border),
                   ),
@@ -276,12 +276,12 @@ class _ComparePageState extends State<ComparePage> {
                       ? _progress
                       : st.t('searchButton'),
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w400),
+                      fontSize: 16, fontWeight: FontWeight.w500),
                 ),
               ),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 11),
               StateScreen(
                 icon: Icons.error_outline,
                 title: st.t('cmpFailed'),
@@ -289,11 +289,11 @@ class _ComparePageState extends State<ComparePage> {
               ),
             ],
             if (_loading) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               const Center(child: CircularProgressIndicator()),
             ],
             if (_aData != null && _bData != null) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               _resultSection(st),
             ],
           ],
@@ -314,7 +314,7 @@ class _ComparePageState extends State<ComparePage> {
         children: [
           Text(label,
               style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w400)),
+                  fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           TextField(
             controller: controller,
@@ -412,14 +412,14 @@ class _ComparePageState extends State<ComparePage> {
             noDataLabel: st.t('noData'),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 11),
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
             onPressed: _share,
             icon: const Icon(Icons.share_outlined),
             label: Text(st.t('cmpShareImage'),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
         ),
         if (!_historySaved) ...[
@@ -443,7 +443,7 @@ class _ComparePageState extends State<ComparePage> {
 
   Widget _sectionTitle(String title) => Text(
         title,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
       );
 
   Widget _versusHeader(AppState st, PlayerPageData a, PlayerPageData b) {
@@ -456,7 +456,7 @@ class _ComparePageState extends State<ComparePage> {
             child: Text('VS',
                 style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: AppTheme.textMuted)),
           ),
           Expanded(child: _playerHead(st, b, _compareB)),
@@ -497,7 +497,7 @@ class _ComparePageState extends State<ComparePage> {
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 8),
         RankTierIcon(tier: p.currentTier, size: 44),
@@ -580,7 +580,7 @@ class _ComparePageState extends State<ComparePage> {
                   child: Text(
                     fmt(row.a),
                     textAlign: TextAlign.right,
-                    style: AppTheme.num(14).copyWith(color: _compareA),
+                    style: AppTheme.num(14, w: FontWeight.w500).copyWith(color: _compareA),
                   ),
                 ),
               ],
@@ -601,7 +601,7 @@ class _ComparePageState extends State<ComparePage> {
                 Flexible(
                   child: Text(
                     fmt(row.b),
-                    style: AppTheme.num(14).copyWith(color: _compareB),
+                    style: AppTheme.num(14, w: FontWeight.w500).copyWith(color: _compareB),
                   ),
                 ),
                 if (bLead)
@@ -803,7 +803,7 @@ class _RadarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!a.hasData && !b.hasData) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+        padding: const EdgeInsets.symmetric(vertical: 20),
         child: Center(
           child: Text(noDataLabel,
               style: const TextStyle(
@@ -904,7 +904,7 @@ class _RadarPainter extends CustomPainter {
           style: const TextStyle(
             fontSize: 11,
             color: AppTheme.textSecondary,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w500,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -938,7 +938,7 @@ class _GrowthChart extends StatelessWidget {
     final bv = b.length > 20 ? b.sublist(b.length - 20) : b;
     if (av.isEmpty && bv.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+        padding: const EdgeInsets.symmetric(vertical: 20),
         child: Center(
           child: Text(noDataLabel,
               style: const TextStyle(

@@ -212,7 +212,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
           body: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-              vertical: 16,
+              vertical: 11,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -251,7 +251,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                           Text(
                             mapLabel,
                             style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w400),
+                                fontSize: 16, fontWeight: FontWeight.w500),
                           ),
                           const SizedBox(height: 8),
                           Wrap(
@@ -274,7 +274,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                             '${st.t('mapDetailAttackWinRate')} / '
                             '${st.t('mapDetailDefenseWinRate')}',
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w400),
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                           const SizedBox(height: 4),
                           if (_loading)
@@ -299,7 +299,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                               '(${_split!.defenseRounds > 0 ? (_split!.defenseWon / _split!.defenseRounds * 100).toStringAsFixed(1) : '—'}%)',
                               style: const TextStyle(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w400),
+                                  fontWeight: FontWeight.w500),
                             ),
                           if (!_loading && _split != null)
                             Padding(
@@ -341,7 +341,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                           Text(
                             st.t('mapDetailAgents'),
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w400),
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                           const SizedBox(height: 8),
                           if (agents.isEmpty)
@@ -390,7 +390,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                           Text(
                             st.t('mapDetailRecent'),
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w400),
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                           const SizedBox(height: 8),
                           if (filtered.isEmpty)
@@ -424,14 +424,14 @@ class _MapDetailPageState extends State<MapDetailPage> {
                                                 m.agentName ?? '', st.locale),
                                             style: const TextStyle(
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.w400),
+                                                fontWeight: FontWeight.w500),
                                           ),
                                         ),
                                         Text(
                                           '${m.teamScore ?? '—'} - ${m.enemyScore ?? '—'}',
                                           style: const TextStyle(
                                               fontSize: 13,
-                                              fontWeight: FontWeight.w400),
+                                              fontWeight: FontWeight.w500),
                                         ),
                                         const SizedBox(width: 12),
                                         SizedBox(
@@ -445,7 +445,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                                             textAlign: TextAlign.right,
                                             style: TextStyle(
                                               fontSize: 13,
-                                              fontWeight: FontWeight.w400,
+                                              fontWeight: FontWeight.w500,
                                               color: m.won == null
                                                   ? AppTheme.textSecondary
                                                   : m.won == true
@@ -465,7 +465,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                                             textAlign: TextAlign.right,
                                             style: const TextStyle(
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.w400),
+                                                fontWeight: FontWeight.w500),
                                           ),
                                         ),
                                       ],
@@ -499,7 +499,7 @@ class _MapDetailPageState extends State<MapDetailPage> {
                   fontSize: 11, color: AppTheme.textMuted)),
           Text(value,
               style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w400)),
+                  fontSize: 16, fontWeight: FontWeight.w500)),
         ],
       );
 
@@ -514,6 +514,6 @@ class _MapDetailPageState extends State<MapDetailPage> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(text,
             style:
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
       );
 }

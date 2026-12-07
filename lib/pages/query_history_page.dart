@@ -131,7 +131,7 @@ class _QueryHistoryPageState extends State<QueryHistoryPage> {
                                         : st.t('loadMore'),
                                     style: const TextStyle(
                                         fontSize: 14,
-                                        fontWeight: FontWeight.w400),
+                                        fontWeight: FontWeight.w500),
                                   ),
                                 ),
                               ],
@@ -157,7 +157,7 @@ class _QueryHistoryPageState extends State<QueryHistoryPage> {
                                         '${item.riotId} · ${item.affinity.toUpperCase()}',
                                         style: const TextStyle(
                                             fontSize: 14,
-                                            fontWeight: FontWeight.w400),
+                                            fontWeight: FontWeight.w500),
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
@@ -165,7 +165,7 @@ class _QueryHistoryPageState extends State<QueryHistoryPage> {
                                         style: const TextStyle(
                                             fontSize: 12,
                                             color: AppTheme.textMuted,
-                                            fontWeight: FontWeight.w400),
+                                            fontWeight: FontWeight.w500),
                                       ),
                                     ],
                                   ),
@@ -177,7 +177,7 @@ class _QueryHistoryPageState extends State<QueryHistoryPage> {
                                   style: const TextStyle(
                                       fontSize: 11,
                                       color: AppTheme.textMuted,
-                                      fontWeight: FontWeight.w400),
+                                      fontWeight: FontWeight.w500),
                                 ),
                               ],
                             ),

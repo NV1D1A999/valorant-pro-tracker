@@ -167,16 +167,16 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipSelectedPlan'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: Text(widget.plan.name,
                     style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w400)),
+                        fontSize: 15, fontWeight: FontWeight.w500)),
               ),
-              Text(widget.plan.priceText, style: AppTheme.num(18)),
+              Text(widget.plan.priceText, style: AppTheme.num(18, w: FontWeight.w500)),
               const SizedBox(width: 4),
               Text('/ ${st.t('vipPerDays', params: {'days': '${widget.plan.days}'})}',
                   style: const TextStyle(
@@ -197,7 +197,7 @@ class _VipContactPageState extends State<VipContactPage> {
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
-                    fontWeight: FontWeight.w400),
+                    fontWeight: FontWeight.w500),
               ),
             ),
           ],
@@ -217,7 +217,7 @@ class _VipContactPageState extends State<VipContactPage> {
       child: Text(
         st.t('vipSalesClosed'),
         style: const TextStyle(
-            fontSize: 13, height: 1.5, fontWeight: FontWeight.w400),
+            fontSize: 13, height: 1.5, fontWeight: FontWeight.w500),
       ),
     );
   }
@@ -229,7 +229,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipContactTitle'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 6),
           Text(
             st.t('vipContactHint'),
@@ -270,7 +270,7 @@ class _VipContactPageState extends State<VipContactPage> {
               const SizedBox(height: 2),
               Text(c.value,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w400)),
+                      fontSize: 15, fontWeight: FontWeight.w500)),
             ],
           ),
         ),
@@ -292,7 +292,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipSubmitApplication'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 12),
           Text(st.t('vipSelectPayment'),
               style: const TextStyle(
@@ -380,14 +380,14 @@ class _VipContactPageState extends State<VipContactPage> {
                         Text(_submittedOrder!.applicationNo,
                             style: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w400)),
+                                fontWeight: FontWeight.w500)),
                         const SizedBox(height: 4),
                         Text(
                           st.t(_submittedOrder!.statusKey),
                           style: const TextStyle(
                               fontSize: 12,
                               color: AppTheme.defenseGreen,
-                              fontWeight: FontWeight.w400),
+                              fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),
@@ -415,7 +415,7 @@ class _VipContactPageState extends State<VipContactPage> {
         children: [
           Text(st.t('vipMyOrders'),
               style:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w400)),
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 10),
           if (_orders.isEmpty)
             Text(st.t('vipNoOrders'),
@@ -439,7 +439,7 @@ class _VipContactPageState extends State<VipContactPage> {
                           Text(o.applicationNo,
                               style: const TextStyle(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w400)),
+                                  fontWeight: FontWeight.w500)),
                           const SizedBox(height: 2),
                           Text(
                             '${planName ?? o.planCode} · ${o.amountText}',
@@ -453,7 +453,7 @@ class _VipContactPageState extends State<VipContactPage> {
                     Text(
                       st.t(o.statusKey),
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w400),
+                          fontSize: 12, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),

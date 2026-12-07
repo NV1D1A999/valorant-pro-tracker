@@ -274,7 +274,7 @@ class _AccountPageState extends State<AccountPage> {
                   const SizedBox(height: 4),
                   Text(st.currentEmail ?? st.t('noData'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400)),
+                          fontSize: 15, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 8),
                   Text(
                     st.quotaPlan == 'pro'
@@ -306,7 +306,7 @@ class _AccountPageState extends State<AccountPage> {
                                     })
                                   : st.t('noData'),
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w400),
+                              fontSize: 15, fontWeight: FontWeight.w500),
                         ),
                       ),
                       IconButton(
@@ -340,7 +340,7 @@ class _AccountPageState extends State<AccountPage> {
                 children: [
                   Text(st.t('changeEmailTitle'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400)),
+                          fontSize: 15, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 12),
                   if (_changeStep == 0) ...[
                     TextField(
@@ -450,7 +450,7 @@ class _AccountPageState extends State<AccountPage> {
                       Expanded(
                         child: Text(st.t('devicesTitle'),
                             style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w400)),
+                                fontSize: 15, fontWeight: FontWeight.w500)),
                       ),
                       IconButton(
                         icon: const Icon(Icons.refresh, size: 18),
@@ -505,7 +505,7 @@ class _AccountPageState extends State<AccountPage> {
                                           child: Text(s.displayName,
                                               style: const TextStyle(
                                                   fontWeight:
-                                                      FontWeight.w400)),
+                                                      FontWeight.w500)),
                                         ),
                                         if (s.current)
                                           Container(
@@ -557,7 +557,7 @@ class _AccountPageState extends State<AccountPage> {
                 children: [
                   Text(st.t('noticesTitle'),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400)),
+                          fontSize: 15, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 8),
                   if (_notices == null)
                     const Center(
@@ -604,7 +604,7 @@ class _AccountPageState extends State<AccountPage> {
                                   Expanded(
                                     child: Text(n.title,
                                         style: const TextStyle(
-                                            fontWeight: FontWeight.w400)),
+                                            fontWeight: FontWeight.w500)),
                                   ),
                                 ],
                               ),

@@ -100,7 +100,7 @@ Future<bool> showBindGameAccountDialog(
           return AlertDialog(
             title: Text(state.t('bindGameAccount'),
                 style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w400)),
+                    fontSize: 15, fontWeight: FontWeight.w500)),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -135,7 +135,7 @@ Future<bool> showBindGameAccountDialog(
                               child: Text(r.toUpperCase(),
                                   style: const TextStyle(
                                       fontSize: 14,
-                                      fontWeight: FontWeight.w400)),
+                                      fontWeight: FontWeight.w500)),
                             ))
                         .toList(),
                     onChanged: (v) {
@@ -239,7 +239,7 @@ Future<bool> showUnbindGameAccountDialog(
           return AlertDialog(
             title: Text(state.t('unbindAccount'),
                 style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w400)),
+                    fontSize: 15, fontWeight: FontWeight.w500)),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -248,7 +248,7 @@ Future<bool> showUnbindGameAccountDialog(
                   Text(
                     '${binding.riotId} · ${binding.affinity.toUpperCase()}',
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w400),
+                        fontSize: 14, fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 8),
                   Text(

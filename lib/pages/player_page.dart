@@ -742,7 +742,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         if (_refreshing)
                           const Padding(
                             padding:
-                                EdgeInsets.only(top: 16, bottom: 12),
+                                EdgeInsets.only(top: 11, bottom: 8),
                             child: LinearProgressIndicator(),
                           ),
                         _statusBanner(st),
@@ -755,7 +755,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 child: SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
                     horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-                    vertical: 16,
+                    vertical: 11,
                   ),
                   child: Center(
                     child: ConstrainedBox(
@@ -779,7 +779,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   profile.name,
                                   style: const TextStyle(
                                     fontSize: 20,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
@@ -814,7 +814,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // 段位卡片: 左当前段位, 右历史最高段位 (v1.4.11:
                     // 右卡改成段位图标 + 段位名在上、分数在下).
                     Row(
@@ -852,7 +852,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                               _rankDisplayName(profile, st),
                                               style: const TextStyle(
                                                 fontSize: 20,
-                                                fontWeight: FontWeight.w400,
+                                                fontWeight: FontWeight.w500,
                                                 color: AppTheme.textPrimary,
                                               ),
                                             ),
@@ -862,7 +862,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 8),
                                 if (profile.rankingInTier != null)
                                   RankProgressBar(
                                     rr: profile.rankingInTier!,
@@ -913,7 +913,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                                   st.t('noData'),
                                               style: const TextStyle(
                                                 fontSize: 20,
-                                                fontWeight: FontWeight.w400,
+                                                fontWeight: FontWeight.w500,
                                                 color: AppTheme.textPrimary,
                                               ),
                                             ),
@@ -923,12 +923,12 @@ class _PlayerPageState extends State<PlayerPage> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 8),
                                 Text(
                                   profile.rankingInTier != null
                                       ? '${profile.rankingInTier} RR'
                                       : st.t('noData'),
-                                  style: AppTheme.num(18),
+                                  style: AppTheme.num(18, w: FontWeight.w500),
                                 ),
                                 if (profile.peakSeasonId != null) ...[
                                   const SizedBox(height: 8),
@@ -949,7 +949,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // 本赛季段位 + 历史最高 (分开标注赛季, 均来自 MMR v2 by_season /
                     // highest_rank; 短赛季 id 转人话名, 转不了的原样显示, 不编造)
                     if (profile.currentSeason != null ||
@@ -996,7 +996,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     if (profile.currentSeason != null ||
                         profile.peakTierName != null)
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                     // Phase 3: 历史赛季表现 — by_season 全表 (按场次降序),
                     // 每行: 赛季 id + 当季最终段位 + 胜率 + 场次;
                     // 上游未返回赛季数据时不显示本卡, 不编造.
@@ -1011,7 +1011,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               st.t('seasonHistory'),
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w400,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -1040,14 +1040,14 @@ class _PlayerPageState extends State<PlayerPage> {
                                           st.t('noData'),
                                       style: const TextStyle(
                                           fontSize: 13,
-                                          fontWeight: FontWeight.w400),
+                                          fontWeight: FontWeight.w500),
                                     ),
                                     const SizedBox(width: 12),
                                     Text(
                                       s.winRate != null
                                           ? '${(s.winRate! * 100).toStringAsFixed(1)}%'
                                           : st.t('noData'),
-                                      style: AppTheme.num(13),
+                                      style: AppTheme.num(13, w: FontWeight.w500),
                                     ),
                                     const SizedBox(width: 12),
                                     Text(
@@ -1064,7 +1064,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ),
                     if (profile.seasons.isNotEmpty)
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                     // 最近活跃 + 实时状态 (严格区分, 不伪造)
                     VCard(
                       child: Column(
@@ -1100,7 +1100,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                       st.t('dataMayBeStale'),
                                       style: const TextStyle(
                                         fontSize: 12,
-                                        fontWeight: FontWeight.w400,
+                                        fontWeight: FontWeight.w500,
                                         color: AppTheme.primaryYellow,
                                       ),
                                     ),
@@ -1123,7 +1123,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                 st.t('liveUnknown'),
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w400,
+                                  fontWeight: FontWeight.w500,
                                   color: AppTheme.textSecondary,
                                 ),
                               ),
@@ -1142,7 +1142,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // v2.0.5: 生涯累积卡片已去掉 (后端仍照常累积, 快照里
                     // 仍带 lifetime, 只是页面不再显示).
                     // 独立统计模块
@@ -1150,9 +1150,9 @@ class _PlayerPageState extends State<PlayerPage> {
                       crossAxisCount: isDesktop ? 3 : 2,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.7,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: 2.0,
                       children: [
                         StatCard(
                           label: st.t('winRate'),
@@ -1217,7 +1217,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // 胜率环 + 近期表现
                     VCard(
                       child: Row(
@@ -1235,7 +1235,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   st.t('recentForm'),
                                   style: const TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -1249,7 +1249,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // K/D 趋势
                     VCard(
                       child: TrendChart(
@@ -1259,7 +1259,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         noDataLabel: st.t('noChartData'),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // 近 10 场 ACS 趋势 (v1.4, fl_chart): 只用已有比赛的
                     // 真实 ACS 数据, 无数据时显示「暂无数据」, 不编造曲线.
                     VCard(
@@ -1270,7 +1270,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         noDataLabel: st.t('noChartData'),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     // 常用特工 + 各特工胜率 (对局列表按特工聚合, 只计真实对局)
                     if (agentWinRates(_matches).isNotEmpty)
                       VCard(
@@ -1281,7 +1281,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               st.t('mostPlayedAgents'),
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w400,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -1303,7 +1303,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                             a.agent, st.locale),
                                         style: const TextStyle(
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w400),
+                                            fontWeight: FontWeight.w500),
                                       ),
                                     ),
                                     Text(
@@ -1321,7 +1321,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                             : st.t('noData'),
                                         textAlign: TextAlign.right,
                                         style: AppTheme.num(13,
-                                            w: FontWeight.w400),
+                                            w: FontWeight.w500),
                                       ),
                                     ),
                                   ],
@@ -1332,7 +1332,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ),
                     if (agentWinRates(_matches).isNotEmpty)
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                     // 最近对局 (本页自己的对局, 不是共享档案的)
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1341,7 +1341,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           st.t('history'),
                           style: const TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                         TextButton(
@@ -1377,7 +1377,7 @@ class _PlayerPageState extends State<PlayerPage> {
                             padding: const EdgeInsets.only(bottom: 8),
                             child: _matchCard(context, m),
                           )),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 11),
                     Center(
                       child: Text(
                         st.t('dataFromHenrik'),
@@ -1487,7 +1487,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _avatar(PlayerProfile profile) {
     if (profile.cardSmallImage != null) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         child: Image.network(
           profile.cardSmallImage!,
           width: 72,
@@ -1506,13 +1506,13 @@ class _PlayerPageState extends State<PlayerPage> {
       height: 72,
       decoration: BoxDecoration(
         color: AppTheme.primaryYellow,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
       ),
       alignment: Alignment.center,
       child: Text(
         profile.name.isNotEmpty ? profile.name[0].toUpperCase() : '?',
         style: const TextStyle(
-            fontSize: 20, fontWeight: FontWeight.w400, color: Colors.white),
+            fontSize: 20, fontWeight: FontWeight.w500, color: Colors.white),
       ),
     );
   }
@@ -1522,7 +1522,7 @@ class _PlayerPageState extends State<PlayerPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: Row(
@@ -1548,7 +1548,7 @@ class _PlayerPageState extends State<PlayerPage> {
             style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
         const Spacer(),
         trailing ??
-            Text(value, style: AppTheme.num(13, w: FontWeight.w400)),
+            Text(value, style: AppTheme.num(13, w: FontWeight.w500)),
       ],
     );
   }
@@ -1566,7 +1566,7 @@ class _PlayerPageState extends State<PlayerPage> {
         Expanded(
           child: Text(
             rankName,
-            style: AppTheme.num(13, w: FontWeight.w400),
+            style: AppTheme.num(13, w: FontWeight.w500),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1594,7 +1594,7 @@ class _PlayerPageState extends State<PlayerPage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.border),
         ),
         child: const Icon(Icons.shield_outlined,
@@ -1613,7 +1613,7 @@ class _PlayerPageState extends State<PlayerPage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.border),
         ),
         child: const Icon(Icons.shield, size: 28, color: AppTheme.primaryYellow),
@@ -1665,14 +1665,14 @@ class _PlayerPageState extends State<PlayerPage> {
                       m.mapName == null
                           ? st.t('noData')
                           : GameTerms.localizeMap(m.mapName!, st.locale),
-                      style: const TextStyle(fontWeight: FontWeight.w400),
+                      style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       m.teamScore != null && m.enemyScore != null
                           ? '${m.teamScore}:${m.enemyScore}'
                           : '',
-                      style: AppTheme.num(13),
+                      style: AppTheme.num(13, w: FontWeight.w500),
                     ),
                   ],
                 ),
@@ -1690,7 +1690,7 @@ class _PlayerPageState extends State<PlayerPage> {
             children: [
               Text(
                 '${m.kills ?? '—'}/${m.deaths ?? '—'}/${m.assists ?? '—'}',
-                style: AppTheme.num(14),
+                style: AppTheme.num(14, w: FontWeight.w500),
               ),
               Text(
                 'ACS ${m.acs ?? '—'}',

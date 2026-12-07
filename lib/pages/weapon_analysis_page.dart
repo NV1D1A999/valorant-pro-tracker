@@ -128,7 +128,7 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
           body: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-              vertical: 16,
+              vertical: 11,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -199,7 +199,7 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
                                   st.t(_categoryKey(c)),
                                   style: TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     color: selected
                                         ? AppTheme.ctaRed
                                         : AppTheme.textPrimary,
@@ -234,7 +234,7 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
                                             _categoryFilter!)),
                                     style: const TextStyle(
                                         fontSize: 13,
-                                        fontWeight: FontWeight.w400),
+                                        fontWeight: FontWeight.w500),
                                   ),
                                 ),
                                 if (_categoryFilter != null)
@@ -305,7 +305,7 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
                                                   style: const TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:
-                                                          FontWeight.w400),
+                                                          FontWeight.w500),
                                                 ),
                                               ),
                                             ],
@@ -326,7 +326,7 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 11),
                     Center(
                       child: Text(
                         st.t('dataFromHenrik'),
@@ -355,6 +355,6 @@ class _WeaponAnalysisPageState extends State<WeaponAnalysisPage> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(text,
             style:
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
       );
 }

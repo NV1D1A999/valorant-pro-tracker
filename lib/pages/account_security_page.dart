@@ -87,7 +87,7 @@ class AccountSecurityPage extends StatelessWidget {
             Expanded(
               child: Text(title,
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400)),
+                      fontSize: 14, fontWeight: FontWeight.w500)),
             ),
             const Icon(Icons.chevron_right,
                 size: 20, color: AppTheme.textMuted),

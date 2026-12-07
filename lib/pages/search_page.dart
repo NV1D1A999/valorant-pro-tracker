@@ -12,6 +12,7 @@ import '../widgets/agent_avatar.dart';
 import '../widgets/common.dart';
 import 'compare_page.dart';
 import 'leaderboard_page.dart';
+import 'live_match_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
 
@@ -182,7 +183,7 @@ class _SearchPageState extends State<SearchPage> {
       desc = '$desc\n${st.t('netDiag')}：${st.netDiagText()}';
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: 11),
       child: StateScreen(
         icon: icon,
         title: title,
@@ -237,7 +238,7 @@ class _SearchPageState extends State<SearchPage> {
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(
                   horizontal: isDesktop ? 48 : AppTheme.pagePadding,
-                  vertical: 16,
+                  vertical: 11,
                 ),
                 child: Center(
                   child: ConstrainedBox(
@@ -267,7 +268,7 @@ class _SearchPageState extends State<SearchPage> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 28),
                         Text(
                           st.t('tagline'),
                           textAlign: TextAlign.center,
@@ -283,15 +284,63 @@ class _SearchPageState extends State<SearchPage> {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
                             color: AppTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 20),
+                        // 2.1.3: 正在对局中入口 (查询页顶部、搜索框上方;
+                        // 不占底导, 点开进 LiveMatchPage).
+                        VCard(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => LiveMatchPage(
+                                  state: widget.state,
+                                  prefs: widget.prefs,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            children: [
+                              const Icon(Icons.sports_esports_outlined,
+                                  color: AppTheme.ctaRed),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      st.t('lmTitle'),
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      st.t('lmEntrySubtitle'),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right,
+                                  color: AppTheme.textSecondary),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         // 醒目搜索框: 柔和红色发光
                         Container(
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(8),
                             boxShadow: [
                               BoxShadow(
                                 color: AppTheme.ctaRed.withOpacity(
@@ -339,7 +388,7 @@ class _SearchPageState extends State<SearchPage> {
                                   color: AppTheme.primaryYellow, fontSize: 13),
                             ),
                           ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         // 地区选择 (默认 ap 亚太; 不伪造「自动识别」——
                         // 地区需用户手动选择, 首次默认 ap).
                         Wrap(
@@ -350,7 +399,7 @@ class _SearchPageState extends State<SearchPage> {
                               _regionChip(st, r, r.toUpperCase()),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 11),
                         // 搜索按钮: 按压缩放交互动画
                         AnimatedScale(
                           scale: _pressed ? 0.97 : 1.0,
@@ -385,7 +434,7 @@ class _SearchPageState extends State<SearchPage> {
                                     : st.t('searchButton'),
                                 style: const TextStyle(
                                     fontSize: 16,
-                                    fontWeight: FontWeight.w400),
+                                    fontWeight: FontWeight.w500),
                               ),
                             ),
                           ),
@@ -398,7 +447,7 @@ class _SearchPageState extends State<SearchPage> {
                             (st.quotaRemaining != null ||
                                 st.quotaPlan == 'pro'))
                           Padding(
-                            padding: const EdgeInsets.only(top: 12),
+                            padding: const EdgeInsets.only(top: 8),
                             child: Text(
                               st.quotaPlan == 'pro'
                                   ? st.t('quotaProUnlimited')
@@ -416,13 +465,13 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                         if (st.isLoading)
                           const Padding(
-                            padding: EdgeInsets.only(top: 24),
+                            padding: EdgeInsets.only(top: 16),
                             child: PlayerSkeleton(),
                           )
                         else
                           _errorCard(),
                         if (!st.isLoading && st.lastError == null) ...[
-                          const SizedBox(height: 32),
+                          const SizedBox(height: 22),
                           // v2.0.0 A 阶段: 排行榜不再是底导 Tab, 入口移到查询页;
                           // 点开就是现有的 LeaderboardPage, 功能一个不少.
                           VCard(
@@ -445,7 +494,7 @@ class _SearchPageState extends State<SearchPage> {
                                   st.t('leaderboard'),
                                   style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
@@ -455,7 +504,7 @@ class _SearchPageState extends State<SearchPage> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           // 2.1.2: 玩家数据对比入口 (排行榜卡片下方).
                           VCard(
                             onTap: () {
@@ -477,7 +526,7 @@ class _SearchPageState extends State<SearchPage> {
                                   st.t('cmpTitle'),
                                   style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
@@ -487,7 +536,7 @@ class _SearchPageState extends State<SearchPage> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 32),
+                          const SizedBox(height: 22),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -495,7 +544,7 @@ class _SearchPageState extends State<SearchPage> {
                                 st.t('recentSearches'),
                                 style: const TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w400,
+                                  fontWeight: FontWeight.w500,
                                   color: AppTheme.textPrimary,
                                 ),
                               ),
@@ -555,7 +604,7 @@ class _SearchPageState extends State<SearchPage> {
                                   );
                                 }),
                         ],
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 16),
                         Center(
                           child: Text(
                             st.t('dataFromHenrik'),
@@ -588,7 +637,7 @@ class _SearchPageState extends State<SearchPage> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: AppTheme.card,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(color: AppTheme.border),
           ),
           child: Row(
@@ -625,7 +674,7 @@ class _SearchPageState extends State<SearchPage> {
       backgroundColor: AppTheme.card,
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : AppTheme.textSecondary,
-        fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w500,
       ),
       side: const BorderSide(color: AppTheme.border),
     );
@@ -683,7 +732,7 @@ class _RecentPlayerRowState extends State<_RecentPlayerRow> {
             Expanded(
               child: Text(
                 riotId,
-                style: AppTheme.num(15),
+                style: AppTheme.num(15, w: FontWeight.w500),
               ),
             ),
             const Icon(Icons.chevron_right, color: AppTheme.textMuted),

@@ -278,7 +278,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           st.t('leaderboardNew'),
           style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w400,
+              fontWeight: FontWeight.w500,
               color: AppTheme.primaryYellow),
         ),
       );
@@ -291,7 +291,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       up ? '▲ $c' : '▼ ${-c}',
       style: TextStyle(
         fontSize: 12,
-        fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w500,
         color: up ? Colors.green : Colors.red,
       ),
     );
@@ -334,7 +334,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                 '#${e.rank}',
                 style: TextStyle(
                   fontSize: isTop3 ? 17 : 15,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: FontWeight.w500,
                   color: rankColor,
                 ),
               ),
@@ -353,7 +353,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                     name,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: FontWeight.w500,
                       color: e.isAnonymous
                           ? AppTheme.textMuted
                           : AppTheme.textPrimary,
@@ -388,7 +388,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                       '${e.rr} RR',
                       style: const TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: FontWeight.w500,
                           color: AppTheme.textPrimary),
                     ),
                   ],

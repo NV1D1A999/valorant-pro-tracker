@@ -169,9 +169,9 @@ class _FriendsPageState extends State<FriendsPage> {
                 unselectedLabelColor: AppTheme.textSecondary,
                 indicatorColor: AppTheme.ctaRed,
                 labelStyle: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
                 unselectedLabelStyle: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w400),
+                    fontSize: 14, fontWeight: FontWeight.w500),
                 tabs: [
                   Tab(text: st.t('friends')),
                   Tab(text: st.t('favorites')),
@@ -270,8 +270,9 @@ class _FriendsPageState extends State<FriendsPage> {
     // v2.0.1: 拉取失败的行不再永远载入中 — 显示失败文案 + 重试点按.
     final loadError = st.lightProfileError(riotId);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 8),
       child: VCard(
+        // 卡片用 VCard 默认内边距 (all 12), 与其他卡片一致.
         child: InkWell(
           onTap: () => _open(riotId),
           borderRadius: BorderRadius.circular(8),
@@ -290,7 +291,7 @@ class _FriendsPageState extends State<FriendsPage> {
                     Text(
                       riotId,
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w400),
+                          fontSize: 15, fontWeight: FontWeight.w500),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -406,7 +407,7 @@ class _FriendsPageState extends State<FriendsPage> {
                     constraints: const BoxConstraints(),
                     onPressed: () => _toggleFavorite(riotId),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 3),
@@ -418,12 +419,12 @@ class _FriendsPageState extends State<FriendsPage> {
                       st.t('liveUnknown'),
                       style: const TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w400,
+                        fontWeight: FontWeight.w500,
                         color: AppTheme.textSecondary,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   InkWell(
                     onTap: () => _remove(riotId),
                     child: Text(

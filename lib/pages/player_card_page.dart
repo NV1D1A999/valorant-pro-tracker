@@ -153,14 +153,14 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(st.t('cardTitle'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadError != null
               ? Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(16),
                     child: Text(
                       _loadError!,
                       textAlign: TextAlign.center,
@@ -181,13 +181,13 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
                           child: _cardPreview(st),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 11),
                       _templateSection(st),
                       const SizedBox(height: 12),
                       _privacySection(st),
                       const SizedBox(height: 12),
                       _shareSection(st),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 11),
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
@@ -196,7 +196,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
                           label: Text(st.t('cardShareImage'),
                               style: const TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w400)),
+                                  fontWeight: FontWeight.w500)),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -228,7 +228,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
       child: Text(initial,
           style: const TextStyle(
               fontSize: 20,
-              fontWeight: FontWeight.w400,
+              fontWeight: FontWeight.w500,
               color: AppTheme.textPrimary)),
     );
   }
@@ -269,10 +269,10 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
             profile.peakTierName);
     final topAgents = _topAgents(data?.stats);
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _cardBackground(),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: Column(
@@ -288,7 +288,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
                   children: [
                     Text(nickname,
                         style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w400),
+                            fontSize: 16, fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                     const SizedBox(height: 2),
@@ -318,7 +318,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
             children: [
               Text(tierName,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w400)),
+                      fontSize: 15, fontWeight: FontWeight.w500)),
               if (profile?.rankingInTier != null) ...[
                 const SizedBox(width: 8),
                 Text('${st.t('rr')}: ${profile!.rankingInTier}',
@@ -345,14 +345,14 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
                   fontSize: 12, color: AppTheme.textSecondary),
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 11),
           if (data == null)
             Text(st.t('noData'),
                 style: const TextStyle(
                     fontSize: 12, color: AppTheme.textSecondary))
           else if (!_settings.riotDataPublic)
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 20),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
                 color: AppTheme.bgSecondary,
                 borderRadius: BorderRadius.circular(8),
@@ -387,7 +387,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
           if (data != null &&
               _settings.riotDataPublic &&
               data.stats.acsTrend.isNotEmpty) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 11),
             TrendChart(
               values: data.stats.acsTrend,
               title: st.t('cardAcsTrend'),
@@ -423,7 +423,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
         children: [
           Text(
             st.t('cardTemplate'),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -446,7 +446,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
                             _settings.backgroundHex == null
                         ? Colors.white
                         : AppTheme.textSecondary,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                   ),
                   side: const BorderSide(color: AppTheme.border),
                 ),
@@ -455,7 +455,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
           const SizedBox(height: 12),
           Text(
             st.t('cardCustomBackground'),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -500,7 +500,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(st.t('cardPublic'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
             subtitle: Text(st.t('cardPublicDesc'),
                 style: const TextStyle(
                     fontSize: 12, color: AppTheme.textSecondary)),
@@ -512,7 +512,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(st.t('cardPublicRiot'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
             subtitle: Text(st.t('cardPublicRiotDesc'),
                 style: const TextStyle(
                     fontSize: 12, color: AppTheme.textSecondary)),
@@ -542,7 +542,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
         children: [
           Text(
             st.t('cardProfileLink'),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w400),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),
           if (url != null && url.isNotEmpty)

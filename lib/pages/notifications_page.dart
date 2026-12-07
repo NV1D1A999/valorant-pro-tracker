@@ -198,7 +198,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                         ),
                                       ),
                                     ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 11),
                                 ],
                                 if (_announcements.isNotEmpty) ...[
                                   _sectionTitle(
@@ -217,7 +217,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Widget _sectionTitle(String text) {
     return Text(
       text,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
     );
   }
 
@@ -250,7 +250,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   Text(
                     n.title,
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w400),
+                        fontSize: 14, fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -293,7 +293,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 child: Text(
                   a.title,
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400),
+                      fontSize: 14, fontWeight: FontWeight.w500),
                 ),
               ),
             ],

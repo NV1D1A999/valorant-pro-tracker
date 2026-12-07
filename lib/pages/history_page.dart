@@ -512,7 +512,7 @@ class _HistoryPageState extends State<HistoryPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: AppTheme.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.border),
       ),
       child: DropdownButtonHideUnderline(
@@ -542,7 +542,7 @@ class _HistoryPageState extends State<HistoryPage> {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: AppTheme.card,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.border),
         ),
         child: DropdownButton<String?>(
@@ -595,7 +595,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     opacity: 0.25,
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(11),
                     child: Row(
                       children: [
                         Container(
@@ -638,7 +638,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                               m.mapName!, st.locale),
                                       style: const TextStyle(
                                         fontSize: 15,
-                                        fontWeight: FontWeight.w400,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -649,7 +649,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                             m.enemyScore != null
                                         ? '${m.teamScore}:${m.enemyScore}'
                                         : '',
-                                    style: AppTheme.num(15),
+                                    style: AppTheme.num(15, w: FontWeight.w500),
                                   ),
                                 ],
                               ),
@@ -669,7 +669,7 @@ class _HistoryPageState extends State<HistoryPage> {
                           children: [
                             Text(
                               '${m.kills ?? '—'}/${m.deaths ?? '—'}/${m.assists ?? '—'}',
-                              style: AppTheme.num(15),
+                              style: AppTheme.num(15, w: FontWeight.w500),
                             ),
                             Text(
                               'K/D ${m.kdRatio?.toStringAsFixed(2) ?? '—'}',
@@ -769,7 +769,7 @@ class _HistoryPageState extends State<HistoryPage> {
             style:
                 const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
         const SizedBox(height: 4),
-        Text(value, style: AppTheme.num(15)),
+        Text(value, style: AppTheme.num(15, w: FontWeight.w500)),
       ],
     );
   }

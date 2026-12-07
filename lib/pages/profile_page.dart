@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/game_terms.dart';
 import '../services/henrik_api.dart';
+import '../services/live_match_models.dart';
 import '../services/models.dart';
 import '../services/time_format.dart';
 import '../state/app_state.dart';
+import '../state/live_match_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'about_page.dart';
@@ -14,6 +16,7 @@ import 'account_security_page.dart';
 import 'auth_page.dart';
 import 'binding_dialogs.dart';
 import 'help_feedback_page.dart';
+import 'live_match_page.dart';
 import 'notifications_page.dart';
 import 'player_card_page.dart';
 import 'player_page.dart';
@@ -23,7 +26,7 @@ import 'vip_page.dart';
 
 /// 我的页 (v2.0.0 B 阶段): 按 PROFILE_NAV_DECISION.md 与参考图
 /// ~/workspace/user/files/1000003130_64_l5tu.png 的版式,
-/// BetBoom 配色、全部 w400 字重.
+/// BetBoom 配色、全部文字 w500 字重 (用户 2026-12-07 细化).
 /// 只做没打码的三部分: 账号头、我的游戏 ID 卡片 (含游戏资料)、底部 6 项.
 /// 四个快捷入口 (我的收藏 / 战术方案 / 关注的玩家 / 消息通知) 不做.
 ///
@@ -58,9 +61,13 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _bindingFailed = false;
   PlayerPageData? _gameData;
   bool _gameLoading = false;
-  bool _gameError = false;
+  // 游戏资料加载失败时显示的文案 key (按错误种类区分, 见 _gameDataErrorKey);
+  // null = 无错误. 旧的 bool _gameError 已改为按种类文案 (诊断报告 §6 根因 b).
+  String? _gameErrorKey;
   // 未读消息数 (2.0.0 E): 只计个人通知未读, 系统公告不计入.
   int _unreadCount = 0;
+  // 2.1.3: 赛后自动保存的对局记录 (本地, 仅本机).
+  List<LiveMatchHistoryEntry> _liveHistory = [];
 
   @override
   void initState() {
@@ -70,6 +77,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _load() async {
     final st = widget.state;
+    // 2.1.3: 先读本地赛后历史 (不依赖登录/联网).
+    _liveHistory = LiveMatchState.loadHistory(widget.prefs);
+    if (mounted) setState(() {});
     if (!st.backendLoggedIn) return;
     _loadUnreadCount();
     // 云端头像 (v2.0.1): 进我的页时从服务端校准一次 (换手机后取到新头像),
@@ -107,17 +117,19 @@ class _ProfilePageState extends State<ProfilePage> {
       _bindingLoading = false;
       _bindingFailed = false;
       _gameData = null;
-      _gameError = false;
+      _gameErrorKey = null;
     });
     if (binding != null) _loadGameData(binding);
   }
 
   /// 游戏资料: 复用 AppState.fetchPlayerPage (先读已存的完整查询
   /// 结果, 不扣次; 无已存结果走轻量调用, 守卫拒绝才回退完整查询).
+  /// 失败时按 HenrikException.kind 显示不同文案, 不再统一显示
+  /// 「檢查網路」 (诊断报告 §6 根因 b).
   Future<void> _loadGameData(GameBinding binding) async {
     setState(() {
       _gameLoading = true;
-      _gameError = false;
+      _gameErrorKey = null;
     });
     try {
       final data = await widget.state.fetchPlayerPage(
@@ -135,14 +147,57 @@ class _ProfilePageState extends State<ProfilePage> {
           _gameLoading = false;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _gameLoading = false;
-          _gameError = true;
+          _gameErrorKey = _gameDataErrorKey(e);
         });
       }
     }
+  }
+
+  /// 游戏资料加载失败时按错误种类选文案 key (诊断报告 §6):
+  /// - rateLimited + FREE_DAILY: 今日免费次数已用完 (00:00 重置);
+  ///   普通 429: 请求太频繁, 稍后再试;
+  /// - serviceDown: 数据服务暂时故障;
+  /// - notFound: 已绑定玩家 (绑定时已验证账号存在), 404 最可能
+  ///   是无近期对局 (旧后端 matches 404 会让整个查询失败);
+  ///   新后端直接返回空对局列表, 不再走到这里;
+  /// - timeout: 请求超时; dns / tls / network: 只有真正的
+  ///   网络问题才显示检查网络的文案.
+  /// 其余种类复用现有标题 key; 非 HenrikException 兜底沿用
+  /// 通用加载失败文案.
+  String _gameDataErrorKey(Object e) {
+    if (e is HenrikException) {
+      switch (e.kind) {
+        case HenrikErrorKind.rateLimited:
+          return e.message.contains('FREE_DAILY')
+              ? 'quotaExhausted'
+              : 'rateLimited';
+        case HenrikErrorKind.serviceDown:
+          return 'henrikDown';
+        case HenrikErrorKind.notFound:
+          return 'profileNoRecentMatches';
+        case HenrikErrorKind.timeout:
+          return 'errTimeout';
+        case HenrikErrorKind.dns:
+          return 'errDns';
+        case HenrikErrorKind.tls:
+          return 'errTls';
+        case HenrikErrorKind.network:
+          return 'networkError';
+        case HenrikErrorKind.noKey:
+          return 'noKeyTitle';
+        case HenrikErrorKind.unauthorized:
+          return 'unauthorized';
+        case HenrikErrorKind.forbidden:
+          return 'errForbidden';
+        case HenrikErrorKind.server:
+          return 'errorTitle';
+      }
+    }
+    return 'vipLoadFailed';
   }
 
   /// 未读消息数: 只读第一页的 unreadCount, 不拉全量列表.
@@ -285,7 +340,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           _unreadCount > 99 ? '99+' : '$_unreadCount',
                           style: const TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: FontWeight.w500,
                               color: Colors.white),
                         ),
                       ),
@@ -306,13 +361,17 @@ class _ProfilePageState extends State<ProfilePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _accountHeader(st),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 _bindingCard(st),
                 if (_binding != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   _gameStatsCard(st),
                 ],
-                const SizedBox(height: 12),
+                if (_liveHistory.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _liveHistoryCard(st),
+                ],
+                const SizedBox(height: 8),
                 _menuCard(st),
               ],
             ),
@@ -339,7 +398,7 @@ class _ProfilePageState extends State<ProfilePage> {
         child: Text(initial,
             style: const TextStyle(
                 fontSize: 20,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w500,
                 color: AppTheme.textPrimary)),
       );
     }
@@ -393,18 +452,18 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             ListTile(
               title: Text(st.t('changeAvatar'),
-                  style: const TextStyle(fontWeight: FontWeight.w400)),
+                  style: const TextStyle(fontWeight: FontWeight.w500)),
               onTap: () => Navigator.of(ctx).pop('change'),
             ),
             if (hasAvatar)
               ListTile(
                 title: Text(st.t('removeAvatar'),
-                    style: const TextStyle(fontWeight: FontWeight.w400)),
+                    style: const TextStyle(fontWeight: FontWeight.w500)),
                 onTap: () => Navigator.of(ctx).pop('remove'),
               ),
             ListTile(
               title: Text(st.t('cancel'),
-                  style: const TextStyle(fontWeight: FontWeight.w400)),
+                  style: const TextStyle(fontWeight: FontWeight.w500)),
               onTap: () => Navigator.of(ctx).pop(),
             ),
           ],
@@ -462,7 +521,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         Text(st.t('profile'),
                             style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w400)),
+                                fontWeight: FontWeight.w500)),
                         const SizedBox(width: 6),
                         if (loggedIn && isPro)
                           Container(
@@ -476,7 +535,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             child: const Text('VIP',
                                 style: TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     color: AppTheme.textPrimary)),
                           )
                         else if (loggedIn)
@@ -489,7 +548,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     const SizedBox(height: 4),
                     Text(nickname,
                         style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w400),
+                            fontSize: 15, fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                     const SizedBox(height: 4),
@@ -517,12 +576,12 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Text(st.t('mySlogan'),
               style: const TextStyle(
                   fontSize: 12, color: AppTheme.textSecondary)),
           if (!loggedIn) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Text(st.t('loginToViewProfile'),
                 style: const TextStyle(
                     fontSize: 12, color: AppTheme.textSecondary)),
@@ -555,7 +614,7 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 Text(st.t('myGameId'),
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w400)),
+                        fontSize: 14, fontWeight: FontWeight.w500)),
                 const Spacer(),
                 if (_bindingLoading)
                   const SizedBox(
@@ -572,7 +631,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       Text(st.t('bound'),
                           style: const TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: FontWeight.w500,
                               color: AppTheme.defenseGreen)),
                     ],
                   )
@@ -595,7 +654,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ],
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             if (_bindingFailed)
               Text(st.t('bindLoadFailed'),
                   style: const TextStyle(
@@ -611,7 +670,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       children: [
                         Text(binding.riotId,
                             style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w400)),
+                                fontSize: 15, fontWeight: FontWeight.w500)),
                         const SizedBox(height: 4),
                         Text(binding.affinity.toUpperCase(),
                             style: const TextStyle(
@@ -634,7 +693,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Text(st.t('bindHint'),
                       style: const TextStyle(
                           fontSize: 12, color: AppTheme.textSecondary)),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   ElevatedButton(
                     onPressed: _bind,
                     child: Text(st.t('bindGameAccount')),
@@ -670,7 +729,7 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               Text(st.t('gameStats'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400)),
+                      fontSize: 14, fontWeight: FontWeight.w500)),
               const Spacer(),
               if (data?.dataUpdatedAt != null)
                 Text(
@@ -681,19 +740,19 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (_gameLoading)
             const Center(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+                padding: EdgeInsets.symmetric(vertical: 11),
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          else if (_gameError)
+          else if (_gameErrorKey != null)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(st.t('vipLoadFailed'),
+                Text(st.t(_gameErrorKey!),
                     style: const TextStyle(
                         fontSize: 12, color: AppTheme.textSecondary)),
                 const SizedBox(height: 8),
@@ -723,7 +782,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           Text(tierName,
                               style: const TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w400)),
+                                  fontWeight: FontWeight.w500)),
                           const SizedBox(height: 2),
                           Text(
                             rr != null
@@ -740,17 +799,23 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 // 对局聚合 (胜率/K-D/ACS/爆头率) 只有拉到对局时才有;
                 // 有段位但暂无对局时段位块照常显示, 聚合区显示暂无数据.
+                // 2.1.3: 对局列表为空 (新后端 matches 404 改为返回空
+                // 列表) 是成功结果不是失败: 显示诚实的「暂无近期对局」
+                // 空状态, 不显示错误、不用假数据.
                 if (stats == null || !stats.hasData) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 11),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(st.t('noData'),
+                    child: Text(
+                        data.matches.isEmpty
+                            ? st.t('profileNoRecentMatches')
+                            : st.t('noData'),
                         style: const TextStyle(
                             fontSize: 12,
                             color: AppTheme.textSecondary)),
                   ),
                 ] else ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 11),
                   Row(
                     children: [
                       _statCell(
@@ -767,7 +832,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               : st.t('noData')),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       _statCell(
@@ -783,7 +848,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       _statCell(st.t('wins'), '${stats.wins}'),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
@@ -812,7 +877,7 @@ class _ProfilePageState extends State<ProfilePage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.border),
         ),
         child: const Icon(Icons.shield_outlined,
@@ -830,7 +895,7 @@ class _ProfilePageState extends State<ProfilePage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.border),
         ),
         child: const Icon(Icons.shield_outlined,
@@ -845,11 +910,90 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Text(value,
               style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w400)),
+                  fontSize: 16, fontWeight: FontWeight.w500)),
           const SizedBox(height: 2),
           Text(label,
               style: const TextStyle(
                   fontSize: 11, color: AppTheme.textSecondary)),
+        ],
+      ),
+    );
+  }
+
+  /// 2.1.3: 最近对局记录 (赛后自动保存, 本地仅本机).
+  /// 点一条进 LiveMatchPage 只读查看该局快照; 无记录时不显示本卡片.
+  Widget _liveHistoryCard(AppState st) {
+    return VCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.sports_esports_outlined,
+                  color: AppTheme.ctaRed),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(st.t('lmHistory'),
+                    style: const TextStyle(
+                        fontSize: 15, color: AppTheme.textPrimary)),
+              ),
+              TextButton(
+                onPressed: () => _open(LiveMatchPage(
+                    state: st, prefs: widget.prefs)),
+                child: Text(st.t('lmTitle')),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final e in _liveHistory)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => _open(LiveMatchPage(
+                      state: st,
+                      prefs: widget.prefs,
+                      historyEntry: e)),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                [
+                                  if (e.snapshot.map != null &&
+                                      e.snapshot.map!.isNotEmpty)
+                                    e.snapshot.map!,
+                                  if (e.snapshot.mode != null &&
+                                      e.snapshot.mode!.isNotEmpty)
+                                    e.snapshot.mode!,
+                                ].join(' · '),
+                                style: const TextStyle(
+                                    fontSize: 14,
+                                    color: AppTheme.textPrimary),
+                              ),
+                              Text(
+                                '${_fmtDateTime(e.savedAt)} · ${st.t('lmPostGame')}',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right,
+                            color: AppTheme.textMuted),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -882,7 +1026,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         VipPage(state: st, prefs: widget.prefs)),
                     child: Text(st.t('openNow'),
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w400)),
+                            fontSize: 12, fontWeight: FontWeight.w500)),
                   ),
             onTap: () =>
                 _open(VipPage(state: st, prefs: widget.prefs)),
@@ -952,7 +1096,7 @@ class _ProfilePageState extends State<ProfilePage> {
         Text(st.t('vipActiveLabel'),
             style: const TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w500,
                 color: AppTheme.defenseGreen)),
         const SizedBox(height: 2),
         Text(text,
@@ -970,7 +1114,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
             Icon(icon, size: 20, color: AppTheme.ctaRed),
@@ -978,7 +1122,7 @@ class _ProfilePageState extends State<ProfilePage> {
             Expanded(
               child: Text(title,
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w400)),
+                      fontSize: 14, fontWeight: FontWeight.w500)),
             ),
             if (trailing != null) ...[
               trailing,

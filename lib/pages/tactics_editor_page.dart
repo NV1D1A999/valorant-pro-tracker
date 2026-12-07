@@ -144,7 +144,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
 
   void _snack(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400))));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500))));
   }
 
   void _startPlayback({bool fromStart = false}) {
@@ -214,12 +214,12 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsLimitTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: Text(widget.state.t('tacticsLimitDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsLimitTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+        content: Text(widget.state.t('tacticsLimitDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -230,12 +230,12 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsConflictTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: Text(widget.state.t('tacticsConflictDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsConflictTitle'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+        content: Text(widget.state.t('tacticsConflictDesc'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsGotIt'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -289,21 +289,21 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final text = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsTextMark'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsTextMark'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
         content: TextField(
           controller: controller,
           maxLength: 200,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           decoration: InputDecoration(hintText: widget.state.t('tacticsTextHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -326,21 +326,21 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsPlanName'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsPlanName'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
         content: TextField(
           controller: controller,
           maxLength: 100,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           decoration: InputDecoration(hintText: widget.state.t('tacticsPlanNameHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('confirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -370,18 +370,18 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${GameTerms.localizeAgent(player.agentName, widget.state.locale)} · ${player.side == 'ally' ? widget.state.t('tacticsAlly') : widget.state.t('tacticsEnemy')}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text('${GameTerms.localizeAgent(player.agentName, widget.state.locale)} · ${player.side == 'ally' ? widget.state.t('tacticsAlly') : widget.state.t('tacticsEnemy')}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
             const SizedBox(height: 12),
             TextField(
               controller: nameController,
               maxLength: 30,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
               decoration: InputDecoration(hintText: widget.state.t('tacticsPlayerNameHint')),
               onChanged: (v) => _editor.renamePlayer(player.id, v),
             ),
             Row(
               children: [
-                Text(widget.state.t('tacticsCarrySpike'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                Text(widget.state.t('tacticsCarrySpike'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                 const Spacer(),
                 Switch(
                   value: player.hasSpike,
@@ -400,7 +400,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     Navigator.of(context).pop();
                     _showReplaceAgent(player);
                   },
-                  child: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                  child: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                 ),
                 const Spacer(),
                 TextButton(
@@ -408,7 +408,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     _editor.removePlayer(player.id);
                     Navigator.of(context).pop();
                   },
-                  child: Text(widget.state.t('delete'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.lossRed)),
+                  child: Text(widget.state.t('delete'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.lossRed)),
                 ),
               ],
             ),
@@ -422,7 +422,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsChangeAgent'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
         content: SizedBox(
           width: double.maxFinite,
           height: 320,
@@ -440,7 +440,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 child: Column(
                   children: [
                     ClipOval(child: Image.network(agent.iconUrl, width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())),
-                    Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
+                    Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
                   ],
                 ),
               );
@@ -450,7 +450,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -467,19 +467,19 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.state.t('tacticsSkillsOf', params: {'name': GameTerms.localizeAgent(agent.displayName, widget.state.locale)}), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400)),
+            Text(widget.state.t('tacticsSkillsOf', params: {'name': GameTerms.localizeAgent(agent.displayName, widget.state.locale)}), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
             const SizedBox(height: 8),
-            Text(widget.state.t('tacticsSkillsHint'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+            Text(widget.state.t('tacticsSkillsHint'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)),
             const SizedBox(height: 12),
             for (final ability in agent.abilities)
               ListTile(
                 leading: ability.iconUrl.isEmpty
                     ? const SizedBox(width: 32, height: 32)
                     : Image.network(ability.iconUrl, width: 32, height: 32, errorBuilder: (context, _, __) => const SizedBox.shrink()),
-                title: Text(ability.displayName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                title: Text(ability.displayName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                 subtitle: ability.description.isEmpty
                     ? null
-                    : Text(ability.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    : Text(ability.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)),
                 onTap: () {
                   setState(() {
                     _pendingAbilityAgent = agent;
@@ -510,7 +510,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
               onTap: canEdit ? _askPlanName : null,
               child: Text(
                 _editor.planName.trim().isEmpty ? widget.state.t('tacticsUnnamed') : _editor.planName,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
               ),
             ),
             actions: [
@@ -528,7 +528,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 onPressed: _editor.saving ? null : _save,
                 child: Text(
                   _editor.saving ? widget.state.t('tacticsSaving') : widget.state.t('save'),
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.ctaRed),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.ctaRed),
                 ),
               ),
             ],
@@ -540,15 +540,15 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   children: [
-                    Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${_editor.side == 'attack' ? widget.state.t('tacticsAttack') : widget.state.t('tacticsDefense')}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+                    Text('${GameTerms.localizeMap(map.displayName, widget.state.locale)} · ${_editor.side == 'attack' ? widget.state.t('tacticsAttack') : widget.state.t('tacticsDefense')}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                     const Spacer(),
                     Text(
                       _editor.dirty ? widget.state.t('tacticsUnsaved') : widget.state.t('tacticsSaved'),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary),
                     ),
                     if (_editor.isNewPlan) ...[
                       const SizedBox(width: 8),
-                      Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.primaryYellow)),
+                      Text(_limits.remainingText(widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.primaryYellow)),
                     ],
                   ],
                 ),
@@ -556,7 +556,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
               // 画布.
               Expanded(
                 child: map.minimapUrl.isEmpty
-                    ? Center(child: Text(widget.state.t('tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
+                    ? Center(child: Text(widget.state.t('tacticsMapUnavailable'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)))
                     : TacticsCanvas(
                         state: _editor,
                         locale: widget.state.locale,
@@ -592,7 +592,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                         child: OutlinedButton(
                           onPressed: canEdit ? () => _editor.addPage() : null,
-                          child: Text(widget.state.t('tacticsAddStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                          child: Text(widget.state.t('tacticsAddStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                         ),
                       );
                     }
@@ -601,7 +601,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                       child: ChoiceChip(
-                        label: Text(widget.state.t('tacticsStepLabel', params: {'n': '${i + 1}', 'name': page.name}), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                        label: Text(widget.state.t('tacticsStepLabel', params: {'n': '${i + 1}', 'name': page.name}), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                         selected: selected,
                         onSelected: (_) => _editor.setPage(i),
                       ),
@@ -617,7 +617,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     key: ValueKey('notes-${_editor.currentPageIndex}'),
                     controller: _notesController,
                     onChanged: _editor.setCurrentNotes,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                     decoration: InputDecoration(hintText: widget.state.t('tacticsStepNotesHint')),
                   ),
                 ),
@@ -650,7 +650,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     ),
                     TextButton(
                       onPressed: canEdit ? _confirmClear : null,
-                      child: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      child: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                     ),
                   ],
                 ),
@@ -660,23 +660,23 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: Row(
                   children: [
-                    Text(widget.state.t('tacticsPlace'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    Text(widget.state.t('tacticsPlace'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text(widget.state.t('tacticsAlly'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      label: Text(widget.state.t('tacticsAlly'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                       selected: _editor.placeSide == 'ally',
                       onSelected: (_) => _editor.setPlaceSide('ally'),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text(widget.state.t('tacticsEnemy'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+                      label: Text(widget.state.t('tacticsEnemy'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                       selected: _editor.placeSide == 'enemy',
                       onSelected: (_) => _editor.setPlaceSide('enemy'),
                     ),
                     const Spacer(),
                     Text(
                       widget.state.t('tacticsTeamCount', params: {'a': '${_editor.currentData.players.where((p) => p.side == 'ally').length}', 'e': '${_editor.currentData.players.where((p) => p.side == 'enemy').length}'}),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary),
                     ),
                   ],
                 ),
@@ -684,7 +684,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
               SizedBox(
                 height: 72,
                 child: widget.assets.agents.isEmpty
-                    ? Center(child: Text(widget.state.t('tacticsAgentsUnavailable'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)))
+                    ? Center(child: Text(widget.state.t('tacticsAgentsUnavailable'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)))
                     : ListView.builder(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -719,7 +719,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                                     ),
                                     child: ClipOval(child: Image.network(agent.iconUrl, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox.shrink())),
                                   ),
-                                  Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
+                                  Text(GameTerms.localizeAgent(agent.displayName, widget.state.locale), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
                                 ],
                               ),
                             ),
@@ -754,9 +754,9 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                     DropdownButton<double>(
                       value: _editor.playSpeed,
                       items: const [
-                        DropdownMenuItem(value: 0.5, child: Text('0.5x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400))),
-                        DropdownMenuItem(value: 1.0, child: Text('1.0x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400))),
-                        DropdownMenuItem(value: 2.0, child: Text('2.0x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400))),
+                        DropdownMenuItem(value: 0.5, child: Text('0.5x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500))),
+                        DropdownMenuItem(value: 1.0, child: Text('1.0x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500))),
+                        DropdownMenuItem(value: 2.0, child: Text('2.0x', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500))),
                       ],
                       onChanged: (v) {
                         if (v == null) return;
@@ -769,7 +769,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
                       child: LinearProgressIndicator(value: _editor.isPlaying ? _editor.playProgress : 0),
                     ),
                     const SizedBox(width: 8),
-                    Text('${_editor.currentPageIndex + 1}/${_editor.pages.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: AppTheme.textSecondary)),
+                    Text('${_editor.currentPageIndex + 1}/${_editor.pages.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.textSecondary)),
                   ],
                 ),
               ),
@@ -790,7 +790,7 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
           children: [
             Icon(icon, size: 16),
             const SizedBox(width: 4),
-            Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400)),
+            Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
           ],
         ),
         selected: selected,
@@ -812,16 +812,16 @@ class _TacticsEditorPageState extends State<TacticsEditorPage> with SingleTicker
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
-        content: Text(widget.state.t('tacticsClearStepConfirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+        title: Text(widget.state.t('tacticsClearStep'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+        content: Text(widget.state.t('tacticsClearStepConfirm'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('cancel'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(widget.state.t('tacticsClear'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400)),
+            child: Text(widget.state.t('tacticsClear'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
