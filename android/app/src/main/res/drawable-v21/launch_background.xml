@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
+<!-- V-TACTICS 启动页 (v2.1.4, API 21+): 与 drawable/launch_background.xml 一致.
+     drawable/splash.png 为 720x1608 (比例 0.4478), 与 1080x2412 (20:9)
+     屏幕同比例, gravity="fill" 为等比缩放, 不拉伸不变形. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="?android:colorBackground" />
+    <item android:drawable="@android:color/black" />
 
-    <!-- You can insert your own image assets here -->
-    <!-- <item>
+    <item>
         <bitmap
-            android:gravity="center"
-            android:src="@mipmap/launch_image" />
-    </item> -->
+            android:gravity="fill"
+            android:src="@drawable/splash" />
+    </item>
 </layer-list>
