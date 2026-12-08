@@ -102,7 +102,7 @@ class ValorantProTrackerApp extends StatelessWidget {
 /// - 分析 = 原数据 Tab (StatsPage); 关注 = 原关注 Tab (FriendsPage).
 /// - 图标 (用户 2026-12-04 13:44 定): 查询=放大镜, 分析=柱状图,
 ///   战术地图=折叠地图, 关注=人像加号, 我的=身份卡.
-/// - 选中态亮红 #E63329 (见 theme.dart, 用户 13:41 决定); 亮黄只留给主按钮.
+/// - 选中态珊瑚红 #FF2D55 (见 theme.dart, DailyVal 风格 2026-12-08); 亮黄只留给非可点点缀.
 /// 手机竖屏单列; 平板/桌面内容区居中 (各页内部按断点调整).
 class HomeShell extends StatefulWidget {
   final AppState state;

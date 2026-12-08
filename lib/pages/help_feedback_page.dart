@@ -192,7 +192,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
                       Stack(
                         children: [
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                             child: Image.memory(_screenshotBytes!,
                                 height: 160, fit: BoxFit.cover),
                           ),
@@ -288,7 +288,7 @@ class _HelpFeedbackPageState extends State<HelpFeedbackPage> {
               height: 36,
               decoration: BoxDecoration(
                 color: c.color,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppTheme.tileRadius),
               ),
               alignment: Alignment.center,
               child: Text(

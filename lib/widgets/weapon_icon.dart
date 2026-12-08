@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/game_terms.dart';
+import '../theme.dart';
 
 /// 武器图标 (2.1.2): 每把武器名后面都跟它自己的图.
 /// 图源优先级: 调用方给的 Henrik display_icon (iconUrl) >
@@ -35,7 +36,7 @@ class WeaponIcon extends StatelessWidget {
         height: height,
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF2B2C2D),
+            color: AppTheme.border,
             borderRadius: BorderRadius.circular(4),
           ),
           alignment: Alignment.center,
@@ -44,7 +45,7 @@ class WeaponIcon extends StatelessWidget {
                 ? '?'
                 : GameTerms.canonicalWeaponId(weaponName)[0],
             style: const TextStyle(
-                fontSize: 11, color: Color(0xFFA1A1AA), fontWeight: FontWeight.w500),
+                fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
           ),
         ),
       );

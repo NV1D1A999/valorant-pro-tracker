@@ -323,9 +323,9 @@ void main() {
   });
 
   group('底导选中色', () {
-    test('选中亮红 #E63329, 未选中灰色, 不再是亮黄', () {
+    test('选中珊瑚红 #FF2D55, 未选中灰色, 不再是亮黄', () {
       final theme = AppTheme.dark.bottomNavigationBarTheme;
-      expect(theme.selectedItemColor, const Color(0xFFE63329));
+      expect(theme.selectedItemColor, const Color(0xFFFF2D55));
       expect(theme.unselectedItemColor, AppTheme.textSecondary);
       expect(theme.selectedItemColor, isNot(AppTheme.primaryYellow));
     });

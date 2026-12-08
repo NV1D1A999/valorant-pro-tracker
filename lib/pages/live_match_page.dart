@@ -281,7 +281,7 @@ class _LiveMatchPageState extends State<LiveMatchPage> {
       isScrollControlled: true,
       backgroundColor: AppTheme.card,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.cardRadius)),
       ),
       builder: (ctx) => _PairingSheet(lm: _lm, state: st),
     );
@@ -466,7 +466,7 @@ class _LiveMatchPageState extends State<LiveMatchPage> {
               ),
             );
           },
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
@@ -754,7 +754,7 @@ class _PairingSheetState extends State<_PairingSheet> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                       ),
                       child: QrImageView(
                         data: pairing.qrPayload,

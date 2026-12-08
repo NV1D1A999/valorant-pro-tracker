@@ -237,8 +237,7 @@ class _CrosshairLibraryPageState extends State<CrosshairLibraryPage>
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
         ),
         child: Text(
           st.t('xhDataNote'),

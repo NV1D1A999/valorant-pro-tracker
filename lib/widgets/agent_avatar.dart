@@ -42,7 +42,7 @@ class AgentAvatar extends StatelessWidget {
 
   Widget _image(String url) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       child: Image.network(
         url,
         width: size,
@@ -59,8 +59,7 @@ class AgentAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       ),
       alignment: Alignment.center,
       child: loading
@@ -98,7 +97,7 @@ class CardAvatar extends StatelessWidget {
     final url = cardSmallImage;
     if (url == null || url.isEmpty) return _placeholder();
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       child: Image.network(
         url,
         width: size,
@@ -115,8 +114,7 @@ class CardAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       ),
       alignment: Alignment.center,
       child: Text(

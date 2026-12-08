@@ -362,7 +362,7 @@ class _VipContactPageState extends State<VipContactPage> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppTheme.defenseGreen.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppTheme.buttonRadius),
                 border: Border.all(
                     color: AppTheme.defenseGreen.withOpacity(0.5)),
               ),

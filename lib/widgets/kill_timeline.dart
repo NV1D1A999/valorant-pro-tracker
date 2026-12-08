@@ -175,8 +175,7 @@ class _KillTimelineCardState extends State<KillTimelineCard> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.buttonRadius),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T?>(

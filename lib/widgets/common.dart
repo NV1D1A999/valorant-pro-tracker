@@ -14,7 +14,7 @@ class BrandLogo extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: Image.asset(
             'assets/icons/app_icon.png',
             width: size,
@@ -28,7 +28,7 @@ class BrandLogo extends StatelessWidget {
           style: TextStyle(
             color: AppTheme.textPrimary,
             fontSize: size * 0.42,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.5,
             height: 1.0,
           ),
@@ -38,7 +38,7 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
-/// 精致卡片: 8px 圆角 + 细边框 + 微弱阴影, 顶部可选 1px 红线点缀.
+/// DailyVal 卡片: 20px 大圆角、无边框、扁平, 顶部可选 2px 珊瑚红线点缀.
 class VCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -47,7 +47,7 @@ class VCard extends StatelessWidget {
   const VCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(12),
+    this.padding = const EdgeInsets.all(16),
     this.accentTop = false,
     this.onTap,
   });
@@ -58,14 +58,6 @@ class VCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppTheme.card,
         borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-        border: Border.all(color: AppTheme.border, width: 1),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x73000000),
-            blurRadius: 24,
-            offset: Offset(0, 8),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppTheme.cardRadius),
@@ -74,7 +66,7 @@ class VCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (accentTop)
-              Container(height: 2, color: AppTheme.primaryYellow),
+              Container(height: 2, color: AppTheme.ctaRed),
             Padding(padding: padding, child: child),
           ],
         ),
@@ -194,7 +186,7 @@ class SkeletonBox extends StatefulWidget {
     super.key,
     required this.width,
     required this.height,
-    this.radius = 8,
+    this.radius = AppTheme.cardRadius,
   });
 
   @override
@@ -227,7 +219,7 @@ class _SkeletonBoxState extends State<SkeletonBox>
         height: widget.height,
         decoration: BoxDecoration(
           color: Color.lerp(
-            const Color(0xFF2B2C2D),
+            AppTheme.border,
             const Color(0xFF303032),
             _c.value,
           ),
@@ -262,13 +254,13 @@ class PlayerSkeleton extends StatelessWidget {
           ],
         ),
         SizedBox(height: 16),
-        SkeletonBox(width: double.infinity, height: 96, radius: 8),
+        SkeletonBox(width: double.infinity, height: 96, radius: AppTheme.cardRadius),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 180, radius: 8),
+        SkeletonBox(width: double.infinity, height: 180, radius: AppTheme.cardRadius),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 84, radius: 8),
+        SkeletonBox(width: double.infinity, height: 84, radius: AppTheme.cardRadius),
         SizedBox(height: 12),
-        SkeletonBox(width: double.infinity, height: 84, radius: 8),
+        SkeletonBox(width: double.infinity, height: 84, radius: AppTheme.cardRadius),
       ],
     );
   }
@@ -308,8 +300,7 @@ class StateScreen extends StatelessWidget {
               height: 72,
               decoration: BoxDecoration(
                 color: AppTheme.card,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.border),
+                borderRadius: BorderRadius.circular(AppTheme.tileRadius),
               ),
               child: Icon(icon, size: 34, color: AppTheme.primaryYellow),
             ),

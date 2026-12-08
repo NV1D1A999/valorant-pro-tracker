@@ -112,7 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         decoration: BoxDecoration(
                           color:
                               AppTheme.ctaRed.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                           border: Border.all(
                               color: AppTheme.ctaRed.withOpacity(0.5)),
                         ),

@@ -272,10 +272,10 @@ class _FriendsPageState extends State<FriendsPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: VCard(
-        // 卡片用 VCard 默认内边距 (all 12), 与其他卡片一致.
+        // 卡片用 VCard 默认内边距 (all 16), 与其他卡片一致.
         child: InkWell(
           onTap: () => _open(riotId),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
           child: Row(
             children: [
               CardAvatar(

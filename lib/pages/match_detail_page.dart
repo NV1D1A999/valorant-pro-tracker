@@ -609,13 +609,13 @@ class _MatchDetailPageState extends State<MatchDetailPage>
         InkWell(
           onTap: () =>
               setState(() => _expandedPlayerKey = expanded ? null : key),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
             decoration: p.isCurrentUser
                 ? BoxDecoration(
                     color: AppTheme.primaryYellow.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                     border: Border.all(
                         color: AppTheme.primaryYellow.withOpacity(0.4)),
                   )
@@ -960,7 +960,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                               ? BoxDecoration(
                                   border: Border.all(
                                       color: AppTheme.ctaRed, width: 2),
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                                 )
                               : null,
                           child: AgentAvatar(

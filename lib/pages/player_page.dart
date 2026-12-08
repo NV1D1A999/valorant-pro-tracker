@@ -1487,7 +1487,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _avatar(PlayerProfile profile) {
     if (profile.cardSmallImage != null) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
         child: Image.network(
           profile.cardSmallImage!,
           width: 72,
@@ -1506,7 +1506,7 @@ class _PlayerPageState extends State<PlayerPage> {
       height: 72,
       decoration: BoxDecoration(
         color: AppTheme.primaryYellow,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       ),
       alignment: Alignment.center,
       child: Text(
@@ -1522,8 +1522,7 @@ class _PlayerPageState extends State<PlayerPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.tileRadius),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1594,8 +1593,7 @@ class _PlayerPageState extends State<PlayerPage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(AppTheme.tileRadius),
         ),
         child: const Icon(Icons.shield_outlined,
             size: 28, color: AppTheme.textMuted),
@@ -1613,8 +1611,7 @@ class _PlayerPageState extends State<PlayerPage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(AppTheme.tileRadius),
         ),
         child: const Icon(Icons.shield, size: 28, color: AppTheme.primaryYellow),
       ),

@@ -49,7 +49,6 @@ class CrosshairPreview extends StatelessWidget {
         decoration: BoxDecoration(
           color: backgroundColor ?? AppTheme.bgSecondary,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
         ),
         alignment: Alignment.center,
         child: const Icon(

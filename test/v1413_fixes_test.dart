@@ -6,17 +6,20 @@ import 'package:valorant_pro_tracker/theme.dart';
 import 'package:valorant_pro_tracker/widgets/common.dart';
 
 void main() {
-  group('BetBoom 配色 tokens (v1.4.13)', () {
-    test('背景/卡片/主色/状态色是新色值, 不再是旧深蓝模板', () {
-      expect(AppTheme.bg.value, 0xFF0A0A0A);
-      expect(AppTheme.bgSecondary.value, 0xFF0D0D0D);
-      expect(AppTheme.card.value, 0xFF1D1D1F);
-      expect(AppTheme.border.value, 0xFF2B2C2D);
+  group('DailyVal 配色 tokens (v2.1.6, 覆盖 v1.4.13 BetBoom 色)', () {
+    test('背景/卡片/主色/状态色是 DailyVal 色值, 不再是旧深蓝模板', () {
+      expect(AppTheme.bg.value, 0xFF000000); // DailyVal 纯黑底.
+      expect(AppTheme.bgSecondary.value, 0xFF0A0A0A);
+      expect(AppTheme.card.value, 0xFF1C1C1E);
+      expect(AppTheme.border.value, 0xFF2C2C2E);
       expect(AppTheme.primaryYellow.value, 0xFFFBE406);
       expect(AppTheme.accentRed.value, 0xFF9B1824);
       expect(AppTheme.textPrimary.value, 0xFFFFFFFF);
-      expect(AppTheme.textSecondary.value, 0xFFA1A1AA);
-      expect(AppTheme.textMuted.value, 0xFF71717A);
+      expect(AppTheme.textSecondary.value, 0xFF8E8E93);
+      expect(AppTheme.textMuted.value, 0xFF636366);
+      // DailyVal 主红珊瑚红 #FF2D55.
+      expect(AppTheme.ctaRed.value, 0xFFFF2D55);
+      expect(AppTheme.navSelectedRed.value, 0xFFFF2D55);
       // 队伍色语义不变 (红攻绿守), 只换新色值.
       expect(AppTheme.attackRed.value, 0xFF9B1824);
       expect(AppTheme.lossRed.value, 0xFF9B1824);
@@ -48,16 +51,16 @@ void main() {
     test('ThemeData.dark: 底色/主色/底导选中/主按钮都是新配色', () {
       final theme = AppTheme.dark;
       expect(theme.scaffoldBackgroundColor, AppTheme.bg);
-      // v2.0.1 (用户 2026-12-05 01:11 决定, 覆盖 1.4.13 黄主按钮规则):
-      // 可点主色改亮红 #E63329, 黄只留给非可点元素.
+      // v2.1.6 (用户 2026-12-08 决定, 按 DailyVal 截图, 覆盖 #E63329):
+      // 可点主色改珊瑚红 #FF2D55, 黄只留给非可点元素.
       expect(theme.colorScheme.primary, AppTheme.ctaRed);
-      expect(AppTheme.ctaRed.value, 0xFFE63329);
+      expect(AppTheme.ctaRed.value, 0xFFFF2D55);
       expect(theme.colorScheme.surface, AppTheme.card);
       expect(theme.bottomNavigationBarTheme.backgroundColor,
-          AppTheme.bgSecondary);
-      // 用户 2026-12-04 13:41 决定: 底导选中亮红 #E63329 (不是亮黄,
-      // 不是深红 #9B1824); 亮黄只留给主按钮.
-      expect(AppTheme.navSelectedRed.value, 0xFFE63329);
+          AppTheme.bg); // DailyVal 底导纯黑, 与背景同色.
+      // 用户 2026-12-08 决定 (DailyVal, 覆盖 2026-12-04 的 #E63329):
+      // 底导选中珊瑚红 #FF2D55 (不是亮黄, 不是深红 #9B1824).
+      expect(AppTheme.navSelectedRed.value, 0xFFFF2D55);
       expect(theme.bottomNavigationBarTheme.selectedItemColor,
           AppTheme.navSelectedRed);
       expect(theme.bottomNavigationBarTheme.unselectedItemColor,

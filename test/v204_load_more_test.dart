@@ -347,6 +347,10 @@ void main() {
         await tester.pump();
       }
       expect(find.text('加载更多'), findsOneWidget);
+      // 2.1.6: 卡片内边距加大后页脚可能只露一半 — 滚到完全可见再点,
+      // 否则 tap 会打偏 (真机上用户也是滑到底再点).
+      await tester.ensureVisible(find.text('加载更多'));
+      await tester.pump();
       return (state, prefs);
     }
 

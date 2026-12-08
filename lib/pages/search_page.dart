@@ -365,7 +365,7 @@ class _SearchPageState extends State<SearchPage> {
                         // 醒目搜索框: 柔和红色发光
                         Container(
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(AppTheme.buttonRadius),
                             boxShadow: [
                               BoxShadow(
                                 color: AppTheme.ctaRed.withOpacity(
@@ -672,8 +672,7 @@ class _SearchPageState extends State<SearchPage> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: AppTheme.card,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppTheme.border),
+            borderRadius: BorderRadius.circular(AppTheme.tileRadius),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

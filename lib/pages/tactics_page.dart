@@ -163,14 +163,13 @@ class _TacticsPageState extends State<TacticsPage> {
                 onTap: () => Navigator.of(context).pop(m),
                 child: Container(
                   decoration: BoxDecoration(
-                    border: Border.all(color: AppTheme.border),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppTheme.cardRadius),
                   ),
                   child: Column(
                     children: [
                       Expanded(
                         child: ClipRRect(
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(AppTheme.cardRadius)),
                           child: _MapThumb(map: m),
                         ),
                       ),
@@ -527,7 +526,7 @@ class _TacticsPageState extends State<TacticsPage> {
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppTheme.tileRadius),
                 child: map == null || map.minimapUrl.isEmpty
                     ? Container(width: 64, height: 64, color: AppTheme.bgSecondary, alignment: Alignment.center, child: Text(GameTerms.localizeMap(plan.mapName, widget.state.locale), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)))
                     : Image.network(map.minimapUrl, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (context, _, __) => const SizedBox(width: 64, height: 64)),

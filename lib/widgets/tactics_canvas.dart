@@ -125,7 +125,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
         center: _drawStart,
         rx: (_drawCurrent!.x - _drawStart!.x).abs(),
         ry: (_drawCurrent!.y - _drawStart!.y).abs(),
-        color: '#E63329',
+        color: '#FF2D55',
         width: 3,
       ));
       setState(() {
@@ -193,7 +193,7 @@ class _TacticsCanvasState extends State<TacticsCanvas> {
         center: _drawStart,
         rx: (_drawCurrent!.x - _drawStart!.x).abs(),
         ry: (_drawCurrent!.y - _drawStart!.y).abs(),
-        color: '#E63329',
+        color: '#FF2D55',
         width: 3,
       );
     }

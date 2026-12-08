@@ -272,8 +272,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _cardBackground(),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -355,8 +354,7 @@ class _PlayerCardPageState extends State<PlayerCardPage> {
               padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
                 color: AppTheme.bgSecondary,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.border),
+                borderRadius: BorderRadius.circular(AppTheme.buttonRadius),
               ),
               alignment: Alignment.center,
               child: Text(

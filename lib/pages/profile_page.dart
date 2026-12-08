@@ -333,7 +333,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
-                          color: Colors.red,
+                          color: AppTheme.ctaRed,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
@@ -606,7 +606,7 @@ class _ProfilePageState extends State<ProfilePage> {
         onTap: _bindingLoading
             ? null
             : (binding != null ? _openMyPlayerPage : null),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -877,8 +877,7 @@ class _ProfilePageState extends State<ProfilePage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(AppTheme.tileRadius),
         ),
         child: const Icon(Icons.shield_outlined,
             size: 28, color: AppTheme.textMuted),
@@ -895,8 +894,7 @@ class _ProfilePageState extends State<ProfilePage> {
         height: 56,
         decoration: BoxDecoration(
           color: AppTheme.bgSecondary,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(AppTheme.tileRadius),
         ),
         child: const Icon(Icons.shield_outlined,
             size: 28, color: AppTheme.textMuted),
@@ -955,7 +953,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       state: st,
                       prefs: widget.prefs,
                       historyEntry: e)),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppTheme.cardRadius),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
