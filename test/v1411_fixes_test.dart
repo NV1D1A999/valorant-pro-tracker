@@ -388,7 +388,7 @@ void main() {
       expect(prof.peakSeasonId, 'e11a6');
     });
 
-    test('无 highest_rank 时最高段位全空, 界面只显示暂无数据', () {
+    test('无 highest_rank 时最高段位取当前段位 (2.1.7: 按段位不按 RR)', () {
       const base = PlayerProfile(
         name: 'Alice',
         tag: '1111',
@@ -399,9 +399,12 @@ void main() {
           'current_data': {'currenttier': 15, 'ranking_in_tier': 37},
         },
       });
-      expect(prof.peakTier, isNull);
-      expect(prof.peakTierName, isNull);
+      // 当前段位就是最高段位 (没有更高记录), 不是「无数据」;
+      // 无赛季信息时不编造赛季; 最高就是当前时 RR 即当前 RR.
+      expect(prof.peakTier, 15);
+      expect(prof.peakTierName, 'Platinum 1');
       expect(prof.peakSeasonId, isNull);
+      expect(prof.peakRankingInTier, 37);
       expect(prof.rankingInTier, 37);
     });
   });

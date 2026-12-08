@@ -142,6 +142,9 @@ class PlayerProfile {
   final int? mmrChangeToLastGame;
   final String? peakTierName;
   final int? peakTier;
+  /// 最高段位的 RR — 只有最高段位就是当前段位时才有 (即当前 RR);
+  /// 历史最高没有 RR 数据, 不编造 (2.1.7).
+  final int? peakRankingInTier;
   final int? elo; // v2/v3
   /// MMR 端点是否成功返回过数据 (v1.4.8, 截图问题: 区分「未定级」
   /// 与「没拉到」— 404 无记录时 withMmrUnranked() 置 true;
@@ -172,6 +175,7 @@ class PlayerProfile {
     this.mmrChangeToLastGame,
     this.peakTierName,
     this.peakTier,
+    this.peakRankingInTier,
     this.elo,
     this.mmrLoaded = false,
     this.currentSeasonId,
@@ -264,19 +268,23 @@ class PlayerProfile {
     // RR: v2 ranking_in_tier; v3 rr / ranking_in_tier.
     final rankingInTier = asInt(current?['ranking_in_tier']) ??
         asInt(current?['rr']);
-    // 最高段位: v2 highest_rank.tier (num); v3 peak.tier.id 或名反查.
-    var peakTier = asInt(peak?['tier']);
-    var peakTierName = tierName(peakTier);
+    // Henrik 给的最高段位 (原始值): v2 highest_rank.tier (num);
+    // v3 peak.tier.id 或名反查. 注意 Henrik 的 highest_rank 是按
+    // RR 排的, 低段位高 RR 会压过高段位, 不能直接当最高段位用;
+    // 真正的最高段位在下面 (2.1.7) 从所有段位数据里按段位 id 取最大.
+    var henrikPeakTier = asInt(peak?['tier']);
+    var henrikPeakTierName = tierName(henrikPeakTier);
     final peakTierObj = _asMap(peak?['tier']);
-    if (peakTier == null && peakTierObj != null) {
-      peakTier = asInt(peakTierObj['id']) ??
+    if (henrikPeakTier == null && peakTierObj != null) {
+      henrikPeakTier = asInt(peakTierObj['id']) ??
           asInt(peakTierObj['tier']) ??
           _tierIdByName(asStr(peakTierObj['name']));
-      peakTierName = asStr(peakTierObj['name']) ?? tierName(peakTier);
+      henrikPeakTierName =
+          asStr(peakTierObj['name']) ?? tierName(henrikPeakTier);
     }
-    peakTierName ??= asStr(peak?['patched_tier']);
+    henrikPeakTierName ??= asStr(peak?['patched_tier']);
     final peakSeasonRaw = peak?['season'] ?? peak?['season_id'];
-    final peakSeasonId = asStr(peakSeasonRaw) ??
+    final henrikPeakSeasonId = asStr(peakSeasonRaw) ??
         asStr(_asMap(peakSeasonRaw)?['id']) ??
         asStr(_asMap(peakSeasonRaw)?['short']);
     // by_season: v2 是 {seasonId: {...}}; v3 可能是 [{season_id, ...}].
@@ -324,6 +332,36 @@ class PlayerProfile {
     // 「历史赛季表现」使用; 只保留当前赛季是 Phase 2 之前的做法.
     final seasons = bySeason.values.toList()
       ..sort((a, b) => (b.games ?? 0).compareTo(a.games ?? 0));
+    // 历史最高段位 (2.1.7): 按段位 id 取最大, 不按 RR.
+    // Henrik 的 highest_rank 是按 RR 排的, 低段位高 RR 会压过高段位
+    // (例: 当前 Radiant 1243 RR, Henrik 最高却给 Immortal 1, 只因
+    // EPISODE 1 ACT II 也有 1243 RR). 这里从所有可用段位数据里取
+    // 最高段位 id: 当前段位 / Henrik 最高 / 各赛季 final_rank.
+    // 段位 id 越大段位越高 (Radiant=27); 只认 Iron 1 (3) 及以上,
+    // Unranked (0-2) 不算段位. 同段位时当前优先 (最高就是现在).
+    // 最高段位的 RR 只有最高就是当前段位时才有 (即当前 RR); 历史
+    // 最高没有 RR 数据, 不编造.
+    int? peakTier;
+    String? peakTierName;
+    String? peakSeasonId;
+    int? peakRankingInTier;
+    bool ranked(int? t) => t != null && t >= 3;
+    void consider(int? tier, String? sid, String? name, int? rr) {
+      if (!ranked(tier)) return;
+      if (peakTier == null || tier! > peakTier!) {
+        peakTier = tier;
+        peakTierName = name;
+        peakSeasonId = sid;
+        peakRankingInTier = rr;
+      }
+    }
+
+    consider(currentTier, seasonId, currentTierName, rankingInTier);
+    consider(henrikPeakTier, henrikPeakSeasonId, henrikPeakTierName, null);
+    for (final s in seasons) {
+      consider(s.finalRank, s.seasonId, s.finalRankName, null);
+    }
+    peakTierName ??= peakTier == null ? null : _tierName(peakTier!);
     return PlayerProfile(
       name: name,
       tag: tag,
@@ -340,6 +378,7 @@ class PlayerProfile {
       elo: asInt(current?['elo']),
       peakTier: peakTier,
       peakTierName: peakTierName,
+      peakRankingInTier: peakRankingInTier,
       peakSeasonId: peakSeasonId,
       currentSeasonId: seasonId,
       currentSeason: season,

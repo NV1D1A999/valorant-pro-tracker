@@ -15,6 +15,7 @@ import '../widgets/acs_chart.dart';
 import '../widgets/agent_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
+import '../widgets/season_history_groups.dart';
 import 'history_page.dart';
 import 'match_detail_page.dart';
 
@@ -37,33 +38,15 @@ import 'match_detail_page.dart';
 /// 传入 UUID 时直接按 uuid 查表; 映射不上 (未知 id / 越界, 如
 /// "e12aV27" — act 部分不是数字, 不符合 e{ep}a{act} 形态) 时返回
 /// unknownLabel (默认 "未知赛季"), 绝不把原始 id 显示给用户.
+/// [locale] (2.1.7): App 语言, 赛季名跟随语言本地化
+/// (简体/繁体中文显示 "第一章 第二幕" / "V26 第六幕", 英文保持原样);
+/// 默认 'en' (旧调用保持英文输出).
 /// 纯函数, 可单测.
 String seasonDisplayName(String seasonId, List<SeasonAct> acts,
-    {String unknownLabel = '未知赛季'}) {
-  final id = seasonId.trim();
-  for (final a in acts) {
-    if (a.uuid.toLowerCase() == id.toLowerCase()) return a.label;
-  }
-  final m =
-      RegExp(r'^e(\d+)a(\d+)$', caseSensitive: false).firstMatch(id);
-  if (m == null) return unknownLabel;
-  final ep = int.tryParse(m.group(1)!);
-  final act = int.tryParse(m.group(2)!);
-  if (ep == null || act == null || ep < 1 || act < 1) return unknownLabel;
-  // 按首次出现顺序给 Episode 分组 (acts 保证按时间升序).
-  final groups = <String, List<SeasonAct>>{};
-  final order = <String>[];
-  for (final a in acts) {
-    if (!groups.containsKey(a.episode)) {
-      groups[a.episode] = [];
-      order.add(a.episode);
-    }
-    groups[a.episode]!.add(a);
-  }
-  if (ep > order.length) return unknownLabel;
-  final group = groups[order[ep - 1]]!;
-  if (act > group.length) return unknownLabel;
-  return group[act - 1].label;
+    {String unknownLabel = '未知赛季', String locale = 'en'}) {
+  final act = findSeasonAct(seasonId, acts);
+  if (act != null) return act.labelForLocale(locale);
+  return unknownLabel;
 }
 
 /// 历史赛季表现里值得显示的行 (v2.0.2): 只留至少有一项真实数据的赛季
@@ -932,20 +915,25 @@ class _PlayerPageState extends State<PlayerPage> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  profile.rankingInTier != null
-                                      ? '${profile.rankingInTier} RR'
-                                      : st.t('noData'),
-                                  style: AppTheme.num(18, w: FontWeight.w500),
-                                ),
+                                // 最高段位的 RR (2.1.7): 只有最高就是当前段位时
+                                // 才有 (即当前 RR); 历史最高没有 RR 数据, 不把
+                                // 当前 RR 当成历史最高的 RR 显示, 也不编造.
+                                if (profile.peakRankingInTier != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${profile.peakRankingInTier} RR',
+                                    style:
+                                        AppTheme.num(18, w: FontWeight.w500),
+                                  ),
+                                ],
                                 if (profile.peakSeasonId != null) ...[
                                   const SizedBox(height: 8),
                                   Text(
                                     seasonDisplayName(profile.peakSeasonId!,
                                         widget.state.seasonTable.acts,
                                         unknownLabel:
-                                            st.t('unknownSeason')),
+                                            st.t('unknownSeason'),
+                                        locale: st.locale),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppTheme.textSecondary,
@@ -1006,8 +994,11 @@ class _PlayerPageState extends State<PlayerPage> {
                     if (profile.currentSeason != null ||
                         profile.peakTierName != null)
                       const SizedBox(height: 8),
-                    // Phase 3: 历史赛季表现 — by_season 全表 (按场次降序),
-                    // 每行: 赛季 id + 当季最终段位 + 胜率 + 场次;
+                    // 2.1.7: 历史赛季表现 — 按大版本折叠分组 (V25 /
+                    // EPISODE 9 ...), 默认全部收起, 点击展开对应 ACT;
+                    // 每 ACT 显示段位图标 + 段位名 + 场次 + 胜率.
+                    // Henrik by_season 不提供单 ACT 的 RR, 故 ACT 行
+                    // 不显示 RR, 绝不拿当前 RR 冒充历史数据.
                     // 上游未返回赛季数据时不显示本卡, 不编造.
                     // v2.0.2: 只显示有真实数据的行 (visibleSeasonRows),
                     // 全空的行 (如 e12aV27 占位条目) 直接隐藏.
@@ -1024,51 +1015,15 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            ...visibleSeasonRows(profile.seasons).map((s) {
-                              final isCurrent =
-                                  s.seasonId == profile.currentSeasonId;
-                              return Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${st.t('season')} ${seasonDisplayName(s.seasonId, widget.state.seasonTable.acts, unknownLabel: st.t('unknownSeason'))}'
-                                        '${isCurrent ? ' · ${st.t('seasonRank')}' : ''}',
-                                        style: const TextStyle(fontSize: 13),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    Text(
-                                      GameTerms.localizeRank(
-                                              tier: s.finalRank,
-                                              englishName: s.finalRankName,
-                                              locale: st.locale) ??
-                                          st.t('noData'),
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      s.winRate != null
-                                          ? '${(s.winRate! * 100).toStringAsFixed(1)}%'
-                                          : st.t('noData'),
-                                      style: AppTheme.num(13, w: FontWeight.w500),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      '${st.t('seasonGames')} ${s.games ?? '—'}',
-                                      style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.textSecondary),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
+                            SeasonHistoryGroups(
+                              groups: groupSeasonsByEpisode(
+                                visibleSeasonRows(profile.seasons),
+                                widget.state.seasonTable.acts,
+                              ),
+                              currentSeasonId: profile.currentSeasonId,
+                              locale: st.locale,
+                              t: st.t,
+                            ),
                           ],
                         ),
                       ),
@@ -1583,7 +1538,8 @@ class _PlayerPageState extends State<PlayerPage> {
           Flexible(
             child: Text(
               seasonDisplayName(seasonId, widget.state.seasonTable.acts,
-                  unknownLabel: widget.state.t('unknownSeason')),
+                  unknownLabel: widget.state.t('unknownSeason'),
+                  locale: widget.state.locale),
               style:
                   const TextStyle(fontSize: 11, color: AppTheme.textMuted),
               maxLines: 1,

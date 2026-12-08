@@ -287,6 +287,106 @@ void main() {
       expect(state.stats.avgAssists, closeTo(2.0, 0.001));
     });
   });
+  group('2.1.7 历史最高按段位不按 RR', () {
+    test('(a) 当前 Radiant + Henrik 最高 Immortal 1 → 最高 Radiant', () {
+      // 用户上报 (2026-12-09, 抖音Ruthlessness#1012): 当前 Radiant
+      // 1243 RR, Henrik 最高却给 Immortal 1 (EPISODE 1 ACT II 也有
+      // 1243 RR). 按段位排, Radiant 就是最高, 赛季取当前赛季.
+      const base = PlayerProfile(
+          name: 'Alice', tag: '1111', puuid: 'puuid-alice');
+      final withMmr = base.withMmr({
+        'data': {
+          'current_data': {
+            'season_id': 's-current',
+            'currenttier': 27,
+            'ranking_in_tier': 1243,
+          },
+          'highest_rank': {'tier': 24, 'season': 'ep1-act2'},
+          'by_season': {
+            's-current': {
+              'wins': 10,
+              'number_of_games': 50,
+              'final_rank': 27,
+            },
+            'ep1-act2': {
+              'wins': 5,
+              'number_of_games': 30,
+              'final_rank': 24,
+            },
+          },
+        },
+      });
+      expect(withMmr.currentTier, 27);
+      expect(withMmr.peakTier, 27);
+      expect(withMmr.peakTierName, 'Radiant');
+      expect(withMmr.peakSeasonId, 's-current');
+      // 最高就是当前段位时, 当前 RR 就是最高的 RR.
+      expect(withMmr.peakRankingInTier, 1243);
+    });
+
+    test('(b) Henrik 最高高于当前 → 最高保持 Henrik 的', () {
+      const base = PlayerProfile(
+          name: 'Alice', tag: '1111', puuid: 'puuid-alice');
+      final withMmr = base.withMmr({
+        'data': {
+          'current_data': {
+            'season_id': 's1',
+            'currenttier': 21,
+            'ranking_in_tier': 20,
+          },
+          'highest_rank': {'tier': 24, 'season': 's0'},
+          'by_season': {
+            's1': {'wins': 6, 'number_of_games': 10, 'final_rank': 21},
+            's0': {'wins': 22, 'number_of_games': 40, 'final_rank': 24},
+          },
+        },
+      });
+      expect(withMmr.currentTier, 21);
+      expect(withMmr.peakTier, 24);
+      expect(withMmr.peakTierName, 'Immortal 1');
+      expect(withMmr.peakSeasonId, 's0');
+      // 历史最高没有 RR 数据, 不拿当前 RR 充数.
+      expect(withMmr.peakRankingInTier, isNull);
+    });
+
+    test('(c) 某赛季终段位高于当前与 Henrik 最高 → 取该赛季', () {
+      const base = PlayerProfile(
+          name: 'Alice', tag: '1111', puuid: 'puuid-alice');
+      final withMmr = base.withMmr({
+        'data': {
+          'current_data': {
+            'season_id': 's1',
+            'currenttier': 21,
+            'ranking_in_tier': 20,
+          },
+          'highest_rank': {'tier': 24, 'season': 's0'},
+          'by_season': {
+            's1': {'wins': 6, 'number_of_games': 10, 'final_rank': 21},
+            's0': {'wins': 22, 'number_of_games': 40, 'final_rank': 24},
+            's-old': {'wins': 8, 'number_of_games': 25, 'final_rank': 27},
+          },
+        },
+      });
+      expect(withMmr.peakTier, 27);
+      expect(withMmr.peakTierName, 'Radiant');
+      expect(withMmr.peakSeasonId, 's-old');
+      expect(withMmr.peakRankingInTier, isNull);
+    });
+
+    test('(d) 无段位数据 → 最高全空 (不编造)', () {
+      const base = PlayerProfile(
+          name: 'Alice', tag: '1111', puuid: 'puuid-alice');
+      final withMmr = base.withMmr({
+        'data': {
+          'current_data': {'currenttier': 0},
+        },
+      });
+      expect(withMmr.peakTier, isNull);
+      expect(withMmr.peakTierName, isNull);
+      expect(withMmr.peakSeasonId, isNull);
+      expect(withMmr.peakRankingInTier, isNull);
+    });
+  });
 
   group('Phase 3: 每场 ADR', () {
     test('MatchSummary.adr: 伤害/回合数; 缺失为 null', () {

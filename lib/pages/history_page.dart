@@ -278,8 +278,9 @@ class _HistoryPageState extends State<HistoryPage> {
                           st,
                           value: effectiveSeason,
                           options: [null, ...seasonOptions],
-                          label: (v) =>
-                              v == null ? st.t('seasonAll') : v.label,
+                          label: (v) => v == null
+                              ? st.t('seasonAll')
+                              : v.labelForLocale(st.locale),
                           onChanged: (v) =>
                               setState(() => _seasonFilter = v),
                         ),

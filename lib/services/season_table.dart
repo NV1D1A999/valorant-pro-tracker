@@ -23,7 +23,103 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/game_terms.dart';
+import 'models.dart';
 import 'proxy_client.dart';
+
+/// 赛季名本地化 (2.1.7): 赛季名跟随 App 语言, 与段位名 (GameTerms.
+/// localizeRank) 同款规则.
+/// - 简体/繁体中文: "EPISODE 1 ACT II" -> "第一章 第二幕";
+///   "V26 ACT VI" -> "V26 第六幕" (V 编号保留原样, 只译 Act 部分).
+///   章/幕/第与中文数字在简繁体中写法相同, 故两岸输出一致.
+/// - 英文及其他语言: 保持 "EPISODE 1 ACT II" / "V26 ACT VI" 原样.
+/// episode/act 解析失败时原样返回, 绝不编造.
+/// 纯函数, 可单测.
+String localizeSeasonLabel(String episode, String act, String locale) {
+  if (!GameTerms.isHans(locale) && !GameTerms.isHant(locale)) {
+    return '${episode.trim()} ${act.trim()}';
+  }
+  return '${localizeEpisodeName(episode, locale)} '
+      '${localizeActName(act, locale)}';
+}
+
+/// 大版本名本地化 (2.1.7): "EPISODE 9" -> 简/繁体 "第九章", 英文原样;
+/// "V25"/"V26" 等保留原样. 供历史赛季分组标题使用.
+String localizeEpisodeName(String episode, String locale) {
+  if (!GameTerms.isHans(locale) && !GameTerms.isHant(locale)) {
+    return episode.trim();
+  }
+  return _episodeZh(episode);
+}
+
+/// ACT 名本地化 (2.1.7): "ACT VI" -> 简/繁体 "第六幕", 英文原样.
+/// 供历史赛季分组内的 ACT 行使用.
+String localizeActName(String act, String locale) {
+  if (!GameTerms.isHans(locale) && !GameTerms.isHant(locale)) {
+    return act.trim();
+  }
+  return _actZh(act);
+}
+
+/// "EPISODE N" -> "第N章" (中文数字); "V25"/"V26" 等保留原样.
+String _episodeZh(String ep) {
+  final m =
+      RegExp(r'^EPISODE\s+(\d+)$', caseSensitive: false).firstMatch(ep);
+  if (m != null) {
+    final n = int.tryParse(m.group(1)!);
+    if (n != null) return '第${_chineseNumeral(n)}章';
+  }
+  return ep;
+}
+
+/// "ACT M" (罗马数字) -> "第M幕" (中文数字).
+String _actZh(String ac) {
+  final m =
+      RegExp(r'^ACT\s+([IVXLCDM]+)$', caseSensitive: false).firstMatch(ac);
+  if (m != null) {
+    final n = _romanToInt(m.group(1)!.toUpperCase());
+    if (n != null) return '第${_chineseNumeral(n)}幕';
+  }
+  return ac;
+}
+
+/// 罗马数字 -> 整数 (I..M 通用; 含非法字符时返回 null).
+int? _romanToInt(String roman) {
+  const values = {
+    'I': 1,
+    'V': 5,
+    'X': 10,
+    'L': 50,
+    'C': 100,
+    'D': 500,
+    'M': 1000,
+  };
+  var total = 0;
+  var prev = 0;
+  for (var i = roman.length - 1; i >= 0; i--) {
+    final v = values[roman[i]];
+    if (v == null) return null;
+    if (v < prev) {
+      total -= v;
+    } else {
+      total += v;
+    }
+    prev = v;
+  }
+  return total;
+}
+
+/// 1-99 -> 中文数字 (一..九, 十, 十一, 二十, 二十一...); 超出范围回退阿拉伯数字.
+String _chineseNumeral(int n) {
+  const ones = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  if (n <= 0 || n >= 100) return '$n';
+  if (n == 10) return '十';
+  if (n < 10) return ones[n];
+  if (n < 20) return '十${ones[n - 10]}';
+  final tens = n ~/ 10;
+  final rem = n % 10;
+  return '${ones[tens]}十${rem == 0 ? '' : ones[rem]}';
+}
 
 /// 一个竞技赛季 (Act). label 如 "EPISODE 1 ACT I" / "V26 ACT VI".
 class SeasonAct {
@@ -43,12 +139,127 @@ class SeasonAct {
 
   String get label => '$episode $act';
 
+  /// 按 App 语言本地化的赛季名 (2.1.7): 简体/繁体中文显示
+  /// "第一章 第二幕" / "V26 第六幕", 英文保持原样.
+  String labelForLocale(String locale) =>
+      localizeSeasonLabel(episode, act, locale);
+
   @override
   bool operator ==(Object other) =>
       other is SeasonAct && other.uuid == uuid;
 
   @override
   int get hashCode => uuid.hashCode;
+}
+
+/// 历史赛季表现的一行 ACT 数据 (2.1.7): 原始 SeasonStats + 对应的
+/// SeasonAct 元数据 (用于分组/排序/本地化). act 为 null 表示赛季 id
+/// 无法对应赛季表 (如占位条目), 该行仍保留数据, 只显示未知赛季名.
+class SeasonActRow {
+  final SeasonStats stats;
+  final SeasonAct? act;
+  const SeasonActRow({required this.stats, required this.act});
+}
+
+/// 历史赛季表现的一个大版本分组 (2.1.7): 一组 ACT 赛季.
+/// episode 为 '' 表示未知大版本组 (赛季 id 无法对应赛季表).
+class SeasonEpisodeGroup {
+  final String episode;
+  final List<SeasonActRow> acts;
+
+  const SeasonEpisodeGroup({required this.episode, required this.acts});
+
+  /// 分组展开/收起的键; 未知组用固定键, 与真实大版本不冲突.
+  String get key => episode.isEmpty ? '__unknown__' : episode;
+
+  /// 组内最新 ACT 的开始时间 (用于分组按新旧排序); 全未知时为 null.
+  DateTime? get latestStart {
+    DateTime? latest;
+    for (final r in acts) {
+      final s = r.act?.start;
+      if (s != null && (latest == null || s.isAfter(latest))) latest = s;
+    }
+    return latest;
+  }
+}
+
+/// 按赛季 id 找 SeasonAct (2.1.7): 先按 uuid 匹配, 再按
+/// e{episode}a{act} 短 id 解析 (与 seasonDisplayName 同款规则);
+/// 找不到返回 null (调用方显示未知赛季, 绝不编造).
+/// 纯函数, 可单测.
+SeasonAct? findSeasonAct(String seasonId, List<SeasonAct> acts) {
+  final id = seasonId.trim();
+  for (final a in acts) {
+    if (a.uuid.toLowerCase() == id.toLowerCase()) return a;
+  }
+  final m =
+      RegExp(r'^e(\d+)a(\d+)$', caseSensitive: false).firstMatch(id);
+  if (m == null) return null;
+  final ep = int.tryParse(m.group(1)!);
+  final act = int.tryParse(m.group(2)!);
+  if (ep == null || act == null || ep < 1 || act < 1) return null;
+  // 按首次出现顺序给 Episode 分组 (acts 保证按时间升序).
+  final groups = <String, List<SeasonAct>>{};
+  final order = <String>[];
+  for (final a in acts) {
+    if (!groups.containsKey(a.episode)) {
+      groups[a.episode] = [];
+      order.add(a.episode);
+    }
+    groups[a.episode]!.add(a);
+  }
+  if (ep > order.length) return null;
+  final group = groups[order[ep - 1]]!;
+  if (act > group.length) return null;
+  return group[act - 1];
+}
+
+/// 历史赛季按大版本分组 (2.1.7): seasons (通常已是 visibleSeasonRows
+/// 过滤后的有数据行) 按 episode 归组; 组按最新 ACT 开始时间倒序
+/// (最新大版本在前), 组内 ACT 按开始时间倒序 (ACT VI 在前);
+/// 无法对应赛季表的行归入最后的未知组, 数据不丢失.
+/// 注意: Henrik by_season 不提供单 ACT 的 RR, 分组只搬运已有字段
+/// (段位/场次/胜场), 绝不补 RR.
+/// 纯函数, 可单测.
+List<SeasonEpisodeGroup> groupSeasonsByEpisode(
+    List<SeasonStats> seasons, List<SeasonAct> acts) {
+  final byEpisode = <String, List<SeasonActRow>>{};
+  final order = <String>[];
+  void add(String episode, SeasonActRow row) {
+    if (!byEpisode.containsKey(episode)) {
+      byEpisode[episode] = [];
+      order.add(episode);
+    }
+    byEpisode[episode]!.add(row);
+  }
+
+  for (final s in seasons) {
+    final act = findSeasonAct(s.seasonId, acts);
+    add(act?.episode ?? '', SeasonActRow(stats: s, act: act));
+  }
+  final groups = order
+      .map((ep) {
+        final rows = byEpisode[ep]!;
+        rows.sort((a, b) {
+          final sa = a.act?.start;
+          final sb = b.act?.start;
+          if (sa == null && sb == null) return 0;
+          if (sa == null) return 1;
+          if (sb == null) return -1;
+          return sb.compareTo(sa);
+        });
+        return SeasonEpisodeGroup(episode: ep, acts: rows);
+      })
+      .toList()
+    ..sort((a, b) {
+      final sa = a.latestStart;
+      final sb = b.latestStart;
+      if (sa == null && sb == null) return 0;
+      if (sa == null) return 1;
+      if (sb == null) return -1;
+      return sb.compareTo(sa);
+    });
+  return groups;
 }
 
 /// 归属结果.
