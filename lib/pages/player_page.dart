@@ -242,10 +242,11 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// 本页刷新: 读已完成结果 (不扣次), 无已完成结果时回退新查询.
-  /// v2.0.1: 有旧数据时刷新不清空页面 — 旧数据继续显示, 顶部只显示
-  /// 一条细进度条; 30 秒超时 + 失败原因 + 重试 (横幅, 不丢旧数据).
-  /// 无旧数据时 (首开) 仍走整页骨架 + 错误页.
+  /// 本页刷新 (v2.1.7, 等级 38/60 问题): 先实时做一次新的完整查询
+  /// (成功扣 1 次; PRO 不限次), 失败时回退读已存结果; 无已完成结果时
+  /// 回退新查询. v2.0.1: 有旧数据时刷新不清空页面 — 旧数据继续显示,
+  /// 顶部只显示一条细进度条; 30 秒超时 + 失败原因 + 重试 (横幅,
+  /// 不丢旧数据). 无旧数据时 (首开) 仍走整页骨架 + 错误页.
   Future<void> _refresh() async {
     if (_loading || _refreshing) return;
     final hasData = _profile != null;
@@ -280,6 +281,14 @@ class _PlayerPageState extends State<PlayerPage> {
         _loading = false;
         _refreshing = false;
         _lastData = data;
+        // v2.1.7: 刷新本身已拉到完整数据时, 旧的补全失败横幅不再有意义
+        // (之前刷新只读已存, 必然走 _maybeComplete 补全并由它清横幅;
+        // 现在刷新先实时拉取, 数据已完整就不再触发补全, 须在此处清掉
+        // 残留的 _completeError, 否则「重试」横幅会一直挂着).
+        if (!data.needsCompletion) {
+          _completeError = null;
+          _completeBlocked = false;
+        }
       });
       _syncHistoryOverride();
       _maybeComplete(data);

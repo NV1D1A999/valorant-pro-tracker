@@ -113,7 +113,7 @@ void main() {
 
   group('seedProSettings', () {
     test('每条都有来源 + 核实日期 + 赛区, 代码/DPI/灵敏度非空且可解析', () {
-      expect(seedProSettings.length, 128);
+      expect(seedProSettings.length, 214);
       for (final e in seedProSettings) {
         expect(e.playerName, isNotEmpty);
         expect(e.team, isNotEmpty);
@@ -132,9 +132,9 @@ void main() {
       }
     });
 
-    test('2.1.5: 共 128 条, 无重名/重 id, Derke 转会 Vitality, '
+    test('2.1.6: 共 214 条, 无重名/重 id, Derke 转会 Vitality, '
         'd4v41 属 CN, 含 ZmjjKK, 各赛区数量正确', () {
-      expect(seedProSettings.length, 128);
+      expect(seedProSettings.length, 214);
       final names =
           seedProSettings.map((e) => e.playerName.toLowerCase()).toList();
       expect(names.toSet().length, names.length);
@@ -160,11 +160,11 @@ void main() {
       for (final e in seedProSettings) {
         byRegion[e.region] = (byRegion[e.region] ?? 0) + 1;
       }
-      expect(byRegion['Americas'], 26);
-      expect(byRegion['EMEA'], 49);
-      expect(byRegion['Pacific'], 25);
-      expect(byRegion['CN'], 13);
-      expect(byRegion['Streamer'], 15);
+      expect(byRegion['Americas'], 47);
+      expect(byRegion['EMEA'], 66);
+      expect(byRegion['Pacific'], 49);
+      expect(byRegion['CN'], 26);
+      expect(byRegion['Streamer'], 26);
     });
   });
 
@@ -259,7 +259,7 @@ void main() {
       );
       final items = await api.list(limit: 500);
       expect(api.lastUsedBackend, isTrue);
-      // 种子 128 + 后端新选手 1; TENZ 与种子 TenZ 去重, 后端版胜出.
+      // 种子 214 + 后端新选手 1; TENZ 与种子 TenZ 去重, 后端版胜出.
       expect(items.length, seedProSettings.length + 1);
       final tenz =
           items.where((e) => e.playerName.toLowerCase() == 'tenz').toList();

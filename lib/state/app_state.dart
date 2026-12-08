@@ -1804,8 +1804,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 刷新一页玩家档案 (v1.4.5): 读已完成的查询结果, 不扣次数;
-  /// 后端没有该玩家的已完成结果 (404) 时回退为一次新查询.
+  /// 刷新一页玩家档案 (v2.1.7, 等级 38/60 问题): 先做一次新的完整查询
+  /// (实时拉 Henrik, 成功扣 1 次; PRO 不限次), 再回退读已存数据.
+  /// 背景: 之前刷新只读已存结果 (refresh=true, 后端不调 Henrik),
+  /// 上游 Henrik 快照过期时 (如 LuoX#52025 等级 38、末场 09/23,
+  /// 而 DailyVal 显示 60) 点刷新也拿不到新数据, 刷新按钮形同虚设.
+  /// 新逻辑: 实时查询成功即返回新数据; 失败 (次数用完 / Henrik 限流
+  /// 或故障 / 超时 / 断网) 时回退读已存结果, 保证页面仍有数据可看
+  /// (「数据更新于」会显示已存数据的旧时间, 如实反映未拉到新数据).
+  /// 实时查询加 20 秒内层超时, 避免它拖满玩家页 30 秒总超时导致连
+  /// 已存数据都来不及回退. 后端没有该玩家的已完成结果 (404) 时回退
+  /// 为一次新查询 (fetchPlayerPage, 与之前一致).
   /// 同 fetchPlayerPage, 返回该页自持的数据, 不写共享档案.
   Future<PlayerPageData> refreshPlayerPage(PlayerIdentity identity,
       String regionCode, SharedPreferences prefs) async {
@@ -1817,6 +1826,29 @@ class AppState extends ChangeNotifier {
     final client = api;
     var fellBack = false;
     try {
+      // 先实时拉一次新的完整查询 (成功扣 1 次).
+      try {
+        final live = await client
+            .lookupComplete(identity.name, identity.tag, regionCode)
+            .timeout(const Duration(seconds: 20));
+        _applyQuota(live.quota);
+        lastNetDiag = client.lastDiag;
+        return PlayerPageData(
+          profile: live.profile,
+          matches: live.matches,
+          stats: _aggregate(live.matches),
+          dataUpdatedAt: live.updatedAt,
+          cacheStale: live.cacheStale,
+          lifetime:
+              await _fetchLifetimeBestEffort(client, live.profile.puuid),
+          fromComplete: true,
+        );
+      } on HenrikException {
+        // 实时查询失败 (次数用完 / Henrik 限流或故障 / 断网):
+        // 回退读已存结果, 页面仍有数据可看; 再失败才往下抛.
+      } on TimeoutException {
+        // 实时查询超时: 同样回退读已存结果.
+      }
       final result = await client.lookupComplete(
           identity.name, identity.tag, regionCode,
           refresh: true);
